@@ -57,3 +57,29 @@ def manejador(exc, context):
         datos["detalles"] = exc.detalles
     respuesta.data = datos
     return respuesta
+
+
+# --- Errores fuera de DRF (docs/DECISIONES.md S2) ----------------------------------------------
+# Una ruta que no existe o una excepción no controlada no pasan por el manejador de DRF: Django
+# usa handler404 y handler500 (config/urls.py). Bajo /api responden con el formato del contrato;
+# fuera de /api (por ejemplo /admin) se mantiene la respuesta normal de Django.
+from django.http import JsonResponse  # noqa: E402
+from django.views import defaults  # noqa: E402
+
+
+def _es_api(request) -> bool:
+    return request.path == "/api" or request.path.startswith("/api/")
+
+
+def no_encontrado(request, exception=None):
+    if _es_api(request):
+        return JsonResponse({"error": "no_encontrado", "mensaje": "El recurso no existe."}, status=404)
+    return defaults.page_not_found(request, exception)
+
+
+def error_interno(request):
+    # Nunca incluye la traza, montos ni datos de la persona
+    if _es_api(request):
+        return JsonResponse({"error": "error_interno", "mensaje": "Ocurrió un error. Intenta de nuevo."},
+                            status=500)
+    return defaults.server_error(request)

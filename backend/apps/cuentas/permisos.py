@@ -1,7 +1,7 @@
 """Permisos según la tabla "Quién puede llamar qué" (docs/contratos_api.md §2.4)."""
 from rest_framework.permissions import BasePermission
 
-from .autenticacion import es_bot
+from apps.telegram.autenticacion import es_bot
 
 
 def _autenticado(request) -> bool:

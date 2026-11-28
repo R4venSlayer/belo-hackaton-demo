@@ -1,0 +1,16 @@
+# Imagen para correr las pruebas de db/ contra el servicio db del docker compose.
+# Uso (desde infra/): docker compose --profile pruebas run --rm pruebas_db
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /db
+COPY requirements-dev.txt .
+RUN pip install -r requirements-dev.txt \
+ && useradd --create-home pruebas
+USER pruebas
+
+# db/ se monta en solo lectura; sin caché de pytest para no escribir en el montaje
+CMD ["python", "-m", "pytest", "-p", "no:cacheprovider", "-v", "tests"]

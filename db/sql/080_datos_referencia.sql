@@ -1,7 +1,12 @@
--- Datos de referencia (Hito 6). Idempotente: ON CONFLICT DO NOTHING.
+-- 080_datos_referencia.sql: países, monedas y categorías (db/PLAN.md, Hito 6).
+-- Valores idénticos a ml/data/semilla/{moneda,pais,categoria}.csv: cargar_csv.py (Hito 7) también
+-- los inserta con ON CONFLICT DO NOTHING, así que ambos caminos dejan los mismos datos.
+-- Idempotente: ejecutarlo varias veces no duplica ni modifica nada.
+-- Comercios y tasas de cambio vienen solo de los CSV del generador.
 BEGIN;
 SET search_path = mandale, public;
 
+-- moneda antes que pais (pais.moneda_local es FK)
 INSERT INTO moneda (codigo, nombre, decimales, es_digital) VALUES
     ('USD',  'Dólar estadounidense',   2, false),
     ('USDT', 'Tether (dólar digital)', 6, true),
@@ -31,4 +36,5 @@ INSERT INTO categoria (codigo, nombre) VALUES
     ('ingresos',      'Ingresos'),
     ('conversiones',  'Conversiones')
 ON CONFLICT (codigo) DO NOTHING;
+
 COMMIT;

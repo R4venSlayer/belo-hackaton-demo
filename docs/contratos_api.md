@@ -21,7 +21,8 @@
 | **Fechas** | ISO 8601 en UTC con `Z`: `2026-11-05T15:00:00Z`. Meses como `YYYY-MM`. La zona horaria de la persona la aplica el frontend al mostrar |
 | **Identificadores** | UUID en texto |
 | **Paginación** | `limite` (por defecto 20, máximo 100) y `cursor` (opaco). La respuesta trae `siguiente_cursor` o `null` |
-| **Idempotencia** | Las operaciones que mueven plata exigen `clave_idempotencia` (UUID generado por el cliente). Repetir la misma clave devuelve el mismo resultado, sin duplicar |
+| **Idempotencia** | Las operaciones que mueven plata exigen `clave_idempotencia` (UUID generado por el cliente). Repetir la misma clave con los mismos datos (`tipo`, `monto_origen`, `moneda_origen`, `destinatario_id` y `comercio_id`) devuelve el mismo resultado, sin duplicar; con otros datos, `409 clave_repetida_otros_datos` (`docs/DECISIONES.md` D6) |
+| **Tasa vigente** | La tasa vigente es la última registrada para cada par, sin importar la fecha. Con datos simulados, las cifras no cambian según el día (`docs/DECISIONES.md` D1) |
 | **Documentación viva** | drf-spectacular: OpenAPI en `/api/schema` y Swagger en `/api/docs`. Debe coincidir con este documento |
 
 ### Encabezados
@@ -122,6 +123,7 @@ Set-Cookie: __Host-mandale_refresh=<refresh nuevo>; HttpOnly; Secure; SameSite=S
 | `/api/auth/token`, `/api/auth/token/renovar`, `/api/auth/salir` | Sin token (credenciales o cookie) | No | No |
 | `/api/me`, `/api/me/*` (consultas) | Sí | Sí | No |
 | `/api/destinatarios`, `/api/envios/*`, `/api/me/preferencias` | Sí | **No** | No |
+| `GET /api/envios?estado=pausada` (solo lectura, 7.10) | Sí | Sí | No |
 | `/api/telegram/vincular`, `/api/telegram/estado` | Sí | No | No |
 | `/api/telegram/confirmar` | No | — | Sí |
 | `/api/telegram/desvincular` | Sí | Sí | No |
@@ -161,6 +163,7 @@ Formato único (lo produce el manejador de excepciones de DRF del proyecto):
 | 409 | `estado_invalido` | Acción no permitida en el estado actual (ej. confirmar algo cancelado) |
 | 409 | `clave_repetida_otros_datos` | Misma `clave_idempotencia` con datos distintos |
 | 429 | `demasiados_intentos` | Más de 5 intentos de inicio de sesión por minuto desde la misma IP |
+| 500 | `error_interno` | Error no controlado. Nunca incluye la traza, montos ni datos de la persona. Bajo `/api`, también las rutas inexistentes responden en JSON (`404 no_encontrado`) |
 | 503 | `servicio_no_disponible` | Falla del LLM u otro servicio externo (el cliente usa su respaldo) |
 
 ---
@@ -205,6 +208,7 @@ Todos cuentan **solo operaciones `completada`**, salvo que se indique.
 
 ### 5.3 `GET /api/me/movimientos`
 Parámetros: `desde`, `hasta` (fechas ISO), `tipo`, `categoria`, `limite`, `cursor`. Orden: más reciente primero.
+**Solo operaciones `completada`** (lo que movió dinero en el libro mayor). Los envíos en pausa se consultan con `GET /api/envios?estado=pausada` (7.10) y la PWA los muestra como aviso en el inicio ("Tienes un envío en pausa") (`docs/DECISIONES.md` D3).
 ```json
 {"movimientos": [
   {"id": "…", "fecha": "2026-11-25T14:00:00Z", "tipo": "ingreso", "estado": "completada",
@@ -428,6 +432,20 @@ Solo en nivel alto. Ejecuta ya una parte y deja el resto en pausa.
 ### 7.9 `GET /api/envios/{id}`
 Estado actual, resumen y última evaluación (mismo formato que 7.3 con `estado` actualizado). Sirve para retomar una pausa.
 
+### 7.10 `GET /api/envios?estado=pausada` (PWA o bot)
+Autenticación: JWT de la persona (PWA) o clave de servicio + `X-Chat-Id` vinculado (bot). Solo lectura.
+```json
+// salida 200
+{"resultados": [
+  {"id": "…", "destinatario": {"id": "…", "alias": "Carlos"},
+   "monto_origen": 300.0, "moneda_origen": "USD", "nivel": "alto",
+   "disponible_desde": "2026-11-28T19:45:00Z", "creado_en": "2026-11-28T19:30:00Z"}
+]}
+```
+- En el MVP solo se admite `estado=pausada`; otro valor o sin `estado`: `400 datos_invalidos`.
+- Orden: `creado_en` descendente. Sin paginación (una persona tiene pocos envíos en pausa).
+- `nivel` es el de la evaluación más reciente de la operación.
+
 ---
 
 ## 8. Telegram
@@ -452,6 +470,7 @@ Token aleatorio, de un solo uso, válido 10 minutos. Se guarda solo su hash.
 {"vinculado": true, "nombre": "Valeria"}
 ```
 Errores: `400 token_invalido | token_vencido | token_usado`.
+Una persona tiene como máximo un chat activo: **vincular un chat nuevo desactiva el anterior** en la misma transacción (`docs/DECISIONES.md` D4).
 
 ### 8.4 `POST /api/telegram/desvincular` (bot o PWA)
 ```json
@@ -517,12 +536,8 @@ Los campos desconocidos son nulos. `fuente` es `gemini` o `local` (respaldo de r
 
 ## 10. Demo (solo hackatón)
 
-**`POST /api/demo/reiniciar`** (requiere `X-Service-Key`)
-Borra las operaciones creadas durante la demo y deja a Valeria como en la semilla. Sirve para repetir la demo sin reconstruir la base.
-```json
-{"reiniciado": true}
-```
-Se desactiva con `DJANGO_DEBUG=false` **y** `DEMO_HABILITADA=false` en producción.
+No hay endpoint para reiniciar la demo (`docs/DECISIONES.md` D2). Se reinicia restaurando un respaldo con
+`db/herramientas/reiniciar_demo.sh` en el servidor (sección 11).
 
 ---
 
@@ -536,7 +551,8 @@ Se desactiva con `DJANGO_DEBUG=false` **y** `DEMO_HABILITADA=false` en producci�
 | 7.3–7.4 Riesgo (lógica) | IA y datos (`backend/apps/riesgo/`) | Backend lo expone |
 | 8 Telegram | Backend (endpoints y avisos) | PWA (8.1, 8.2), bot (8.3, 8.4) |
 | 9 IA (lógica) | IA y datos (`backend/apps/ia/`) | Bot, PWA (9.2) |
-| 10 Demo | Backend | Equipo |
+
+El reinicio de la demo es una tarea de administración (`db/herramientas/reiniciar_demo.sh`), no un endpoint.
 
 ## 12. Datos de prueba esperados (semilla de Valeria)
 

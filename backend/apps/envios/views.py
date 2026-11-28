@@ -1,16 +1,18 @@
 """Módulo 2: envío seguro (docs/contratos_api.md §7). Solo la PWA: el bot nunca crea, confirma ni cancela envíos."""
 from django.db import transaction
+from django.db.models import OuterRef, Subquery
 from django.shortcuts import get_object_or_404
-from drf_spectacular.utils import extend_schema
-from rest_framework import status
+from drf_spectacular.utils import OpenApiParameter, extend_schema, inline_serializer
+from rest_framework import serializers, status
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.cuentas.models import Destinatario
 from apps.cuentas.perfil import perfil_de
+from apps.cuentas.permisos import PersonaOBotVinculado, SoloPersona
 from apps.operaciones.models import Operacion
-from apps.telegram.permisos import SoloPersona
+from apps.riesgo.models import EvaluacionRiesgo
 
 from . import servicios
 from .serializers import ClaveEntrada, CotizarEntrada, EvaluarEntrada, ParcialEntrada, PropositoEntrada
@@ -50,6 +52,33 @@ class EvaluarView(EnvioBase):
         d = self.validar(EvaluarEntrada, request)
         cuerpo, _ = servicios.evaluar(perfil_de(request.user), huella=request.headers.get("X-Dispositivo"), **d)
         return Response(cuerpo, status=status.HTTP_201_CREATED)
+
+
+class EnviosPausadosView(APIView):
+    """§7.10 (docs/DECISIONES.md D3): envíos en pausa. Solo lectura, PWA o bot vinculado."""
+
+    permission_classes = [PersonaOBotVinculado]
+
+    @extend_schema(
+        summary="Envíos en pausa",
+        parameters=[OpenApiParameter("estado", str, required=True, enum=["pausada"])],
+        responses=inline_serializer("EnviosPausados", {"resultados": serializers.ListField(child=serializers.DictField())}),
+    )
+    def get(self, request):
+        if request.query_params.get("estado") != "pausada":
+            raise ValidationError({"estado": ["En el MVP solo se admite estado=pausada."]})
+        nivel = EvaluacionRiesgo.objects.filter(operacion=OuterRef("pk")).order_by("-creado_en").values("nivel")[:1]
+        ops = (Operacion.objects.filter(usuario=perfil_de(request.user), tipo="envio", estado="pausada")
+               .select_related("destinatario").annotate(nivel=Subquery(nivel)).order_by("-creado_en"))
+        return Response({"resultados": [{
+            "id": str(o.id),
+            "destinatario": {"id": str(o.destinatario_id), "alias": o.destinatario.nombre} if o.destinatario_id else None,
+            "monto_origen": float(o.monto_origen),
+            "moneda_origen": o.moneda_origen_id,
+            "nivel": o.nivel,
+            "disponible_desde": o.disponible_desde,
+            "creado_en": o.creado_en,
+        } for o in ops]})
 
 
 class EnvioView(EnvioBase):

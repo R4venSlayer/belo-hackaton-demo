@@ -2,7 +2,7 @@
 
 Las tablas del negocio no las crea migrate (managed = False): las crean los scripts de db/sql/.
 La base de prueba la crea el usuario de DATABASES, así que las pruebas corren con un usuario que pueda
-crear bases (en Docker: POSTGRES_APP_USER=mandale_admin, ver README).
+crear bases (en Docker: DATABASE_URL="$DATABASE_ADMIN_URL", ver README).
 """
 import sys
 from pathlib import Path
@@ -36,8 +36,8 @@ class RunnerConEsquemaMandale(DiscoverRunner):
 
         s = connection.settings_dict
         url = make_conninfo(dbname=s["NAME"], user=s["USER"], password=s["PASSWORD"], host=s["HOST"], port=s["PORT"])
-        crear_bd.crear(url)
+        crear_bd.aplicar(url, s["NAME"])
         semilla = carpeta_semilla()
         if semilla:
-            cargar_csv.cargar(semilla, url)
+            cargar_csv.cargar(url, semilla)
         return config

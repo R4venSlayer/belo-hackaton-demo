@@ -19,7 +19,7 @@ from apps.cuentas.errores import ErrorNegocio
 from apps.cuentas.perfil import perfil_de
 from apps.envios.dominio.destinatario import sin_tildes
 from apps.referencia import consultas
-from apps.telegram.permisos import PersonaOBotVinculado
+from apps.cuentas.permisos import PersonaOBotVinculado
 
 
 def n(valor, decimales: int = 6) -> Decimal:
@@ -107,7 +107,7 @@ class MovimientosView(GestionView):
             raise ValidationError({"limite": ["Debe ser un número."]})
         cf, ci = _leer_cursor(p["cursor"]) if p.get("cursor") else (None, None)
         filas = consultas.ejecutar(
-            "movimientos", usuario_id=perfil_de(request.user).id, categoria=p.get("categoria") or None,
+            "movimientos_pagina", usuario_id=perfil_de(request.user).id, categoria=p.get("categoria") or None,
             tipo=p.get("tipo") or None, desde=_fecha(p.get("desde"), "desde"), hasta=_fecha(p.get("hasta"), "hasta", fin=True),
             cursor_fecha=cf, cursor_id=ci, limite=limite + 1)
         hay_mas = len(filas) > limite
@@ -116,7 +116,7 @@ class MovimientosView(GestionView):
             "movimientos": [{
                 "id": str(f["id"]), "fecha": f["fecha"], "tipo": f["tipo"], "estado": f["estado"], "categoria": f["categoria"],
                 "descripcion": f["descripcion"], "contraparte": f["contraparte"], "monto_usd": n(f["monto_usd"]),
-                "moneda": f["moneda"], "monto": n(f["monto"]), "alerta": "cobro_duplicado" if f["cobro_duplicado"] else None,
+                "moneda": f["moneda"], "monto": n(f["monto"]), "alerta": f["alerta"],
             } for f in filas],
             "siguiente_cursor": _cursor(filas[-1]) if hay_mas and filas else None,
         })
@@ -139,7 +139,7 @@ class PorDestinatarioView(GestionView):
             anio = int(request.query_params.get("anio") or timezone.now().year)
         except ValueError:
             raise ValidationError({"anio": ["Debe ser un número."]})
-        filas = consultas.ejecutar("por_destinatario", usuario_id=perfil_de(request.user).id, anio=anio)
+        filas = consultas.ejecutar("por_destinatario", usuario_id=perfil_de(request.user).id, anio=anio, destinatario=None)
         buscado = (request.query_params.get("destinatario") or "").strip()
         if not buscado:
             return Response({"anio": anio, "destinatarios": [
@@ -162,7 +162,7 @@ class RendimientoView(GestionView):
     def get(self, request):
         u = perfil_de(request.user)
         moneda = u.pais_residencia.moneda_local_id
-        r = consultas.una("conversiones_a_usd", usuario_id=u.id, moneda_origen=moneda, desde=date(2000, 1, 1)) or {}
+        r = consultas.una("conversiones_a_usd_por_moneda", usuario_id=u.id, moneda_origen=moneda, desde=date(2000, 1, 1)) or {}
         guardado, pagado = Decimal(r.get("guardado_usd") or 0), Decimal(r.get("pagado_origen") or 0)
         if not guardado:
             return Response({"guardado_usd": 0.0, "desde": None, "moneda_local": moneda, "supuesto": "pesos sin intereses"})

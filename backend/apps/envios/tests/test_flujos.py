@@ -20,7 +20,7 @@ ORIGEN = {"HTTP_X_REQUESTED_WITH": "mandale-pwa"}
 
 
 @override_settings(INTEGRACIONES_OFFLINE=True, GEMINI_API_KEY=None, TELEGRAM_TOKEN=None,
-                   SERVICE_KEY="clave-servicio", DEMO_PASSWORD=CLAVE, DEMO_HABILITADA=True)
+                   SERVICE_KEY="clave-servicio", DEMO_PASSWORD=CLAVE)
 class FlujosTest(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -89,8 +89,7 @@ class FlujosTest(TestCase):
         segunda = get("movimientos?limite=1&cursor=" + pagina["siguiente_cursor"])
         self.assertNotEqual(pagina["movimientos"][0]["id"], segunda["movimientos"][0]["id"])
 
-    def test_envio_y_reinicio(self):
-        saldo = self.app.get("/api/me/saldo").json()
+    def test_envio(self):
         cot = self.post("envios/cotizar", {"destinatario_id": self.mama, "monto": 200})
         self.assertEqual(cot["referencia_banco_tradicional"]["costo_usd"], 21)
         clave = {"clave_idempotencia": "primer-envio"}
@@ -102,20 +101,25 @@ class FlujosTest(TestCase):
         self.assertEqual(self.post(url, clave)["saldos"]["USD"], 1741)
         self.assertEqual(self.post(url, clave)["estado"], "completada")
         self.assertEqual(Asiento.objects.filter(operacion_id=op["operacion_id"]).count(), 1)
-        self.assertEqual(self.post("demo/reiniciar", status=403)["error"], "prohibido")
-        for _ in range(2):
-            self.assertEqual(self.bot.post("/api/demo/reiniciar").json(), {"reiniciado": True})
-        self.assertEqual(self.app.get("/api/me/saldo").json(), saldo)
+        # D2: no hay endpoint de reinicio
+        self.assertEqual(self.bot.post("/api/demo/reiniciar").status_code, 404)
 
     def test_riesgo_alto_parcial_y_pausa(self):
         nuevo = self.post("destinatarios", {"nombre": "Contacto nuevo", "pais": "PE", "metodo": "qr",
                                             "identificador": "qr-de-prueba"}, 201)
         datos = {"destinatario_id": nuevo["id"], "monto_usd": 800, "clave_idempotencia": "alto",
                  "senales": {"pego_cuenta": True, "cambios_pestana": 3}}
-        op = self.post("envios/evaluar", datos, 201)
-        self.assertEqual(op["riesgo"]["puntaje"], 85)
+        r = self.app.post("/api/envios/evaluar", datos, format="json", HTTP_X_DISPOSITIVO="navegador-nuevo")
+        self.assertEqual(r.status_code, 201, r.content)
+        op = r.json()
+        self.assertEqual(op["riesgo"]["nivel"], "alto")
+        self.assertIn("Estás usando un dispositivo que no reconocemos.", op["riesgo"]["senales"])
         url = "envios/" + op["operacion_id"] + "/"
         self.assertEqual(self.post(url + "esperar")["estado"], "pausada")
+        pausados = self.app.get("/api/envios?estado=pausada").json()["resultados"]
+        self.assertEqual([(p["id"], p["nivel"], p["monto_origen"]) for p in pausados], [(op["operacion_id"], "alto", 800)])
+        self.assertEqual(pausados[0]["destinatario"]["alias"], "Contacto nuevo")
+        self.assertEqual(self.app.get("/api/envios?estado=pendiente").json()["error"], "datos_invalidos")
         self.assertEqual(self.post(url + "confirmar", {"clave_idempotencia": "alto"}, 409)["error"], "en_pausa")
         parte = {"monto_usd": 100, "clave_idempotencia": "parte"}
         r = self.post(url + "parcial", parte)
@@ -160,5 +164,6 @@ class FlujosTest(TestCase):
         r = self.bot.post("/api/ia/analizar-estafa", {"texto": "hola"})
         self.assertEqual((r.status_code, r.json()["error"]), (503, "servicio_no_disponible"))
         enlace = self.post("telegram/vincular", status=201)
-        TokenVinculacion.objects.update(expira_en=timezone.now() - timedelta(seconds=1))
+        antes = timezone.now() - timedelta(minutes=11)  # ck_token_vigencia: expira_en > creado_en
+        TokenVinculacion.objects.update(creado_en=antes, expira_en=antes + timedelta(minutes=10))
         self.assertEqual(confirmar(parse_qs(urlparse(enlace["enlace"]).query)["start"][0]).json()["error"], "token_vencido")

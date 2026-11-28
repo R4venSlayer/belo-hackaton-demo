@@ -42,7 +42,7 @@ erDiagram
     COMERCIO }o--|| CATEGORIA : "pertenece a"
     OPERACION }o--o| CATEGORIA : "clasifica"
     OPERACION }o--o| DISPOSITIVO : "desde"
-    OPERACION ||--o| EVALUACION_RIESGO : "se evalúa"
+    OPERACION ||--o{ EVALUACION_RIESGO : "se evalúa"
     OPERACION ||--o{ REPORTE_FRAUDE : "puede tener"
     TASA_CAMBIO }o--|| MONEDA : "cotiza"
     USUARIO ||--o| PREFERENCIA : "configura"
@@ -55,7 +55,18 @@ erDiagram
 
 ## 3. Tablas
 
-Convenciones: `id` UUID salvo que se indique; `creado_en` y `actualizado_en` (UTC) en todas las tablas transaccionales; **MVP** = se implementa en la hackatón; **Futuro** = queda diseñada para después.
+Convenciones: `id` UUID salvo que se indique; fechas en UTC; JSON se guarda como `JSONB`; **MVP** = se implementa en la hackatón; **Futuro** = queda diseñada para después.
+
+**Fechas de auditoría** (`docs/DECISIONES.md` D7). `actualizado_en` lo pone un trigger en cada `UPDATE`.
+
+| Grupo | Tablas | Columnas |
+|---|---|---|
+| Se editan | `usuario`, `cuenta`, `destinatario`, `operacion`, `preferencia` | `creado_en` y `actualizado_en` |
+| Solo se insertan | `asiento`, `evaluacion_riesgo`, `reporte_fraude`, `notificacion`, `token_vinculacion` | `creado_en` |
+| Catálogos y referencia | `pais`, `moneda`, `categoria`, `comercio`, `tasa_cambio` | Ninguna (la tasa usa `vigente_desde`) |
+| Fechas propias | `dispositivo`, `vinculo_telegram` | Las de su propio dato (`primer_uso`/`ultimo_uso`, `vinculado_en`/`desvinculado_en`) |
+
+En las tablas de abajo las columnas `creado_en` y `actualizado_en` se omiten cuando vienen de esta regla.
 
 ### 3.1 Referencia
 
@@ -100,6 +111,8 @@ Convenciones: `id` UUID salvo que se indique; `creado_en` y `actualizado_en` (UT
 | fuente | VARCHAR(30) | No | `simulada`, o el proveedor real |
 | **Único** | (moneda, vigente_desde) | | |
 | **Índice** | (moneda, vigente_desde DESC) | | Buscar la tasa vigente en una fecha |
+
+**Tasa vigente** (`docs/DECISIONES.md` D1): la última registrada para cada moneda, sin compararla con la fecha actual (`v_tasa_vigente`). Con datos simulados, las cifras de la demo no cambian según el día. Con tasas reales (fuera del MVP) se filtraría por `vigente_desde <= now()`.
 
 ### 3.2 Usuarios y cuentas
 
@@ -207,20 +220,20 @@ Ejemplo: "Recargar 80,10 USD desde pesos y enviar 200,50 USD a Mamá" son 2 oper
 
 ### 3.4 Riesgo y fraude
 
-**EVALUACION_RIESGO** (MVP): una por cada intento de envío evaluado.
+**EVALUACION_RIESGO** (MVP): una o varias por operación (por ejemplo, al reevaluar con el propósito). **Vale la más reciente** (`creado_en` mayor); las anteriores quedan como historial (`docs/DECISIONES.md` D5).
 | Columna | Tipo | Nulo | Descripción |
 |---|---|---|---|
 | id | UUID PK | No | |
 | operacion | FK → OPERACION | No | |
 | puntaje | SMALLINT | No | 0–100 |
 | nivel | VARCHAR(10) | No | `bajo`, `medio`, `alto` |
-| reglas_cumplidas | JSON | No | `[{"regla": "R1", "puntos": 25}, …]` |
-| senales_texto | JSON | No | Frases mostradas a la persona |
+| reglas_cumplidas | JSONB | No | `[{"regla": "R1", "puntos": 25}, …]` |
+| senales_texto | JSONB | No | Frases mostradas a la persona |
 | probabilidad_modelo | DECIMAL(5,4) | Sí | Salida de XGBoost (R11) |
 | version_reglas | VARCHAR(20) | No | `reglas-v1` |
 | version_modelo | VARCHAR(40) | Sí | Nombre o hash del `.joblib` |
-| perfil_snapshot | JSON | No | Promedio, umbral, conteos usados al evaluar (reproducibilidad) |
-| senales_comportamiento | JSON | No | `{"pego_cuenta": true, "cambios_pestana": 3}` |
+| perfil_snapshot | JSONB | No | Promedio, umbral, conteos usados al evaluar (reproducibilidad) |
+| senales_comportamiento | JSONB | No | `{"pego_cuenta": true, "cambios_pestana": 3}` |
 | proposito | VARCHAR(30) | Sí | Respuesta de la pregunta del nivel medio |
 | decision | VARCHAR(20) | Sí | `confirmo`, `cancelo`, `espero`, `envio_parcial` |
 | creado_en | TIMESTAMPTZ | No | |
@@ -247,6 +260,7 @@ Ejemplo: "Recargar 80,10 USD desde pesos y enviar 200,50 USD a Mamá" son 2 oper
 | ocultar_montos_telegram | BOOLEAN | No | |
 | umbral_alerta_usd | DECIMAL(20,6) | Sí | Umbral que configura la persona |
 | idioma | VARCHAR(5) | No | `es` |
+| creado_en / actualizado_en | TIMESTAMPTZ | No | Fechas de auditoría (D7) |
 
 **TOKEN_VINCULACION** (MVP)
 | Columna | Tipo | Nulo | Descripción |
@@ -256,6 +270,7 @@ Ejemplo: "Recargar 80,10 USD desde pesos y enviar 200,50 USD a Mamá" son 2 oper
 | token_hash | CHAR(64) | No | Se guarda el hash, nunca el token |
 | expira_en | TIMESTAMPTZ | No | creado + 10 min |
 | usado_en | TIMESTAMPTZ | Sí | Un solo uso |
+| creado_en | TIMESTAMPTZ | No | |
 
 **VINCULO_TELEGRAM** (MVP)
 | Columna | Tipo | Nulo | Descripción |
@@ -266,6 +281,8 @@ Ejemplo: "Recargar 80,10 USD desde pesos y enviar 200,50 USD a Mamá" son 2 oper
 | activo | BOOLEAN | No | |
 | vinculado_en | TIMESTAMPTZ | No | |
 | desvinculado_en | TIMESTAMPTZ | Sí | |
+| **Único parcial** | (chat_id) WHERE activo | | Un chat activo pertenece a una sola persona |
+| **Único parcial** | (usuario) WHERE activo | | Una persona tiene como máximo un chat activo (`docs/DECISIONES.md` D4); al vincular uno nuevo, el backend desactiva el anterior en la misma transacción |
 
 **NOTIFICACION** (MVP: la usan los avisos del bot)
 | Columna | Tipo | Nulo | Descripción |
@@ -274,7 +291,7 @@ Ejemplo: "Recargar 80,10 USD desde pesos y enviar 200,50 USD a Mamá" son 2 oper
 | usuario | FK → USUARIO | No | |
 | canal | VARCHAR(20) | No | `telegram`, `push`, `email` |
 | tipo | VARCHAR(30) | No | `envio_entregado`, `cobro_duplicado`, `pausa_lista` |
-| payload | JSON | No | |
+| payload | JSONB | No | |
 | estado | VARCHAR(20) | No | `pendiente`, `enviada`, `fallida` |
 | creado_en / enviada_en | TIMESTAMPTZ | | |
 

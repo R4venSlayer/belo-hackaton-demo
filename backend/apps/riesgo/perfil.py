@@ -32,7 +32,9 @@ def armar_perfil(usuario_id, destinatario, huella_hash: str | None) -> Perfil:
     total_24h = consultas.una("total_a_destinatario_24h", usuario_id=usuario_id, destinatario_id=destinatario.id)["total"]
     disp = None
     if huella_hash:
-        disp = consultas.una("dispositivo_es_conocido", usuario_id=usuario_id, huella_hash=huella_hash)["conocido"]
+        # Sin filas = dispositivo nuevo; con fila, cuenta como conocido solo si es confiable (R4).
+        fila = consultas.una("dispositivo_es_conocido", usuario_id=usuario_id, huella_hash=huella_hash)
+        disp = bool(fila and fila["confiable"])
     return Perfil(
         n_envios=p.get("n_envios") or 0,
         promedio_usd=p.get("promedio_usd"),

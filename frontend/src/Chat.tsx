@@ -21,7 +21,10 @@ const COUNTRIES: Record<string, string> = {
   PE: "Perú",
 };
 const LOCAL_CURRENCY: Record<string, string> = { AR: "ARS", BO: "BOB", BR: "BRL", CL: "CLP", CO: "COP", PE: "PEN" };
-const SEND_WORDS = /\b(mand|envi|enví|transf|gir|pas[aá]le|pag[aá]le|deposit)/i;
+const SEND_WORDS = /(mand|envi|enví|transf|gir[aá]|pas[aá]le|pag[aá]le|deposit)/i;
+// Preguntas y verbos en pasado ("¿cuánto le mandé…?") son consultas, no pedidos de envío.
+const QUESTION =
+  /[?¿]|^\s*(y\s+)?(cu[aá]nto|cu[aá]l|qu[eé]|c[oó]mo|d[oó]nde|mis?|me sirvi)(?![a-záéíóúñ])|(mand[eé]|envi[eé]|gast[eé]|recib[ií]|ahorr[eé])(?![a-záéíóúñ])/i;
 const HELP =
   "Puedo consultar tu saldo, tu resumen del mes, tus últimos movimientos, cuánto le enviaste a alguien o si te sirvió ahorrar en dólares. También te ayudo a preparar un envío o a revisar un mensaje sospechoso. Yo no envío dinero: tú confirmas cada envío.";
 const plain = (s: string) =>
@@ -312,21 +315,22 @@ export function Chat({ onDraft, onClose }: { onDraft: (d: Draft) => void; onClos
         await scam(t);
         return;
       }
-      // Con un borrador abierto, el mensaje completa o corrige ese envío.
-      if (draft.current) {
-        await fill(t, false);
-        return;
-      }
-      if (!SEND_WORDS.test(t)) {
+      // Primero se intenta como consulta, salvo un pedido de envío claro ("mandale 200 a…").
+      if (QUESTION.test(t) || !SEND_WORDS.test(t)) {
         let tool: Tool = { herramienta: null };
         try {
           tool = await api<Tool>("/ia/interpretar", { texto: t });
         } catch (e) {
           if (!(e instanceof ApiError && e.code === "servicio_no_disponible")) throw e;
         }
-        if (await answer(tool)) return;
+        if (await answer(tool)) {
+          if (draft.current)
+            say({ text: "Sigo con tu envío cuando quieras. " + (missing(draft.current) || "¿Confirmas los datos de arriba?") });
+          return;
+        }
       }
-      await fill(t, true);
+      // Con un borrador abierto, el mensaje completa o corrige ese envío.
+      await fill(t, !draft.current);
     } catch (e) {
       say({ tone: "warn", text: message(e) });
     } finally {

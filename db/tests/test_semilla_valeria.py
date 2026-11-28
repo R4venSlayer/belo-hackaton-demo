@@ -1,92 +1,111 @@
-"""Cifras de Valeria = mockups (db/PLAN.md §9), con las consultas de db/consultas/consultas.sql."""
-import re
+"""Semilla de Valeria (db/PLAN.md §9 y docs/contratos_api.md §12): cifras exactas de los mockups.
+
+Si no hay semilla, las pruebas se saltan (fixture carpeta_semilla).
+"""
+from __future__ import annotations
+
 from decimal import Decimal
-from pathlib import Path
 
-import pytest
+import consultas
+import verificar
 
-from conftest import DB, VALERIA, cargar_csv, requiere_semilla, SEMILLA, verificar
-
-pytestmark = requiere_semilla
-
-
-def consultas() -> dict[str, str]:
-    texto = (DB / "consultas" / "consultas.sql").read_text(encoding="utf-8")
-    partes = re.split(r"^-- name: (\w+)\s*$", texto, flags=re.M)
-    return {partes[i]: partes[i + 1].strip().rstrip(";") for i in range(1, len(partes), 2)}
+VALERIA = "00000000-0000-4000-8000-00000000a1e1"
+Q = consultas.cargar()
 
 
-Q = consultas()
+def consulta(conn, nombre, **params):
+    return conn.execute(Q[nombre], {"usuario_id": VALERIA, **params}).fetchall()
 
 
-def uno(con, nombre, **p):
-    return con.execute(Q[nombre], p).fetchone()
+def test_resumen_noviembre(conn_semilla):
+    # recibido 2.400 (2 pagos); enviado 400 (2 envíos); gastado 610 (9 cobros); comisiones 1,00
+    fila = consulta(conn_semilla, "resumen_mes", mes="2026-11-01")[0]
+    assert fila[1:] == (Decimal("2400"), 2, Decimal("400"), 2, Decimal("610"), 9, Decimal("1.0"))
 
 
-def test_resumen_noviembre(con):
-    r = uno(con, "resumen_mes", usuario_id=VALERIA, mes="2026-11-01")
-    recibido, n_rec, enviado, n_env, gastado, n_gas, comisiones = r
-    assert (recibido, n_rec) == (Decimal("2400"), 2)
-    assert (enviado, n_env) == (Decimal("400"), 2)
-    assert (gastado, n_gas) == (Decimal("610"), 9)
-    assert comisiones == Decimal("1")
+def test_por_destinatario_mama_2026(conn_semilla):
+    # 2.200 USD en 11 envíos; comisiones 5,50
+    filas = consulta(conn_semilla, "por_destinatario", anio=2026, destinatario="Mamá")
+    assert [(f[1], f[2], f[3], f[4]) for f in filas] == [("Mamá", Decimal("2200"), 11, Decimal("5.50"))]
 
 
-def test_por_destinatario_mama_2026(con):
-    filas = con.execute(Q["por_destinatario"], {"usuario_id": VALERIA, "anio": 2026}).fetchall()
-    mama = next(f for f in filas if f[1] == "Mamá")
-    assert (mama[2], mama[3], mama[4]) == (Decimal("2200"), 11, Decimal("5.5"))
+def test_por_destinatario_todos_2026(conn_semilla):
+    filas = consulta(conn_semilla, "por_destinatario", anio=2026, destinatario=None)
+    assert [(f[1], f[2], f[3], f[4]) for f in filas] == [
+        ("Mamá", Decimal("2200"), 11, Decimal("5.50")), ("Carlos", Decimal("300"), 2, Decimal("1.0"))]
 
 
-def test_cobro_duplicado(con):
-    filas = con.execute(Q["cobros_duplicados"], {"usuario_id": VALERIA, "mes": "2026-11-01"}).fetchall()
-    assert len(filas) == 1
-    _, nombre, monto, _, veces = filas[0]
-    assert (monto, veces) == (Decimal("11.99"), 2)
-    assert "sica" in nombre.lower()  # suscripción de música
+def test_cobros_duplicados_noviembre(conn_semilla):
+    # 1 fila: suscripción de música, 11,99, 2 veces
+    filas = consulta(conn_semilla, "cobros_duplicados", mes="2026-11-01")
+    # columnas: comercio_id, comercio, mes, monto, moneda, veces, operaciones
+    assert [(f[1], f[3], f[4], f[5]) for f in filas] == [("Música streaming", Decimal("11.99"), "USD", 2)]
 
 
-def test_saldos(con):
-    saldos = {m: s for m, _, s, _ in con.execute(Q["saldos"], {"usuario_id": VALERIA}).fetchall()}
+def test_saldos_con_total_en_usd(conn_semilla):
+    # 1.941,50 USD y 1.629.400 ARS (≈ 1.163,86 USD); total ≈ 3.105,36
+    filas = {f[0]: (f[2], f[4]) for f in consulta(conn_semilla, "saldos")}
+    assert filas == {"USD": (Decimal("1941.5"), Decimal("1941.5")), "ARS": (Decimal("1629400"), Decimal("1163.857143"))}
+    assert round(sum(usd for _, usd in filas.values()), 2) == Decimal("3105.36")
+
+
+def test_conversiones_a_usd_desde_marzo(conn_semilla):
+    # 500 USD por 574.000 ARS (incluye la recarga de 80,10 USD del 5 nov)
+    guardado, pesos, n, moneda = consulta(conn_semilla, "conversiones_a_usd", desde="2026-03-01T00:00:00Z")[0]
+    assert (guardado, pesos, moneda) == (Decimal("500"), Decimal("574000"), "ARS")
+
+
+def test_rendimiento_del_contrato(conn_semilla):
+    # Contrato §5.6: valor hoy 700.000 ARS (500 × 1.400) y +21,95 % frente a 574.000 ARS
+    guardado, pesos, _, _ = consulta(conn_semilla, "conversiones_a_usd", desde="2026-03-01T00:00:00Z")[0]
+    tasa_hoy = conn_semilla.execute("SELECT unidades_por_usd FROM mandale.v_tasa_vigente WHERE moneda = 'ARS'").fetchone()[0]
+    valor_hoy = guardado * tasa_hoy
+    assert valor_hoy == Decimal("700000")
+    assert round((valor_hoy / pesos - 1) * 100, 2) == Decimal("21.95")
+
+
+def test_gasto_por_categoria_noviembre(conn_semilla):
+    # Contrato §12: total 1.010 (envíos 400, arriendo 320, servicios 140, compras 96, suscripciones 54)
+    filas = dict(consulta(conn_semilla, "gasto_por_categoria", mes="2026-11-01"))
+    assert filas == {"envios": Decimal("400"), "arriendo": Decimal("320"), "servicios": Decimal("140"),
+                     "compras": Decimal("96"), "suscripciones": Decimal("54")}
+    assert sum(filas.values()) == Decimal("1010")
+
+
+def test_movimientos_del_contrato(conn_semilla):
+    # Contrato §5.3: pago de 1.200, envío a Mamá −200,50 (con comisión) y cobro duplicado marcado
+    filas = {(f[1].isoformat(), f[2]): f for f in consulta(conn_semilla, "movimientos", categoria=None, limite=100)}
+    assert filas[("2026-11-25T14:00:00+00:00", "ingreso")][7] == Decimal("1200")
+    envio = filas[("2026-11-05T15:00:00+00:00", "envio")]
+    assert (envio[6], envio[7]) == ("Mamá", Decimal("-200.5"))
+    musica = filas[("2026-11-12T11:02:00+00:00", "gasto")]
+    assert (musica[6], musica[7], musica[10]) == ("Música streaming", Decimal("-11.99"), "cobro_duplicado")
+
+
+def test_serie_de_tasa_cierre_de_marzo(conn_semilla):
+    # Contrato §5.6 serie_tasa: marzo 1.017,05
+    tasa = conn_semilla.execute(
+        "SELECT unidades_por_usd FROM mandale.tasa_cambio WHERE moneda = 'ARS' AND vigente_desde < '2026-04-01' "
+        "ORDER BY vigente_desde DESC LIMIT 1").fetchone()[0]
+    assert round(tasa, 2) == Decimal("1017.05")
+
+
+def test_saldos_de_valeria(conn_semilla):
+    saldos = dict(conn_semilla.execute(
+        "SELECT moneda, saldo FROM mandale.cuenta WHERE usuario_id = %s", (VALERIA,)).fetchall())
     assert saldos == {"USD": Decimal("1941.50"), "ARS": Decimal("1629400")}
 
 
-def test_conversiones_a_usd(con):
-    guardado, pagado, _ = uno(con, "conversiones_a_usd", usuario_id=VALERIA, moneda_origen="ARS", desde="2026-03-01")
-    assert (guardado, pagado) == (Decimal("500"), Decimal("574000"))
+def test_verificar_pasa_con_la_semilla(conn_semilla):
+    resultados = verificar.verificar(conn_semilla)
+    assert [(r.nombre, r.estado) for r in resultados if r.estado != "OK"] == []
+    assert len(resultados) == 6
 
 
-def test_movimientos_marcan_cobro_duplicado(con):
-    p = {"usuario_id": VALERIA, "categoria": None, "tipo": None, "desde": None, "hasta": None,
-         "cursor_fecha": None, "cursor_id": None, "limite": 200}
-    filas = con.execute(Q["movimientos"], p).fetchall()
-    duplicados = [f for f in filas if f[-1]]
-    assert len(duplicados) == 2
-    # Paginación por cursor: la segunda página sigue exactamente después de la primera
-    pagina1 = con.execute(Q["movimientos"], {**p, "limite": 5}).fetchall()
-    pagina2 = con.execute(Q["movimientos"], {**p, "limite": 5, "cursor_fecha": pagina1[-1][1], "cursor_id": pagina1[-1][0]}).fetchall()
-    assert [f[0] for f in pagina1 + pagina2] == [f[0] for f in filas[:10]]
-
-
-def test_alertas_y_serie_tasa(con):
-    alertas = con.execute(Q["alertas_cobro_duplicado"], {"usuario_id": VALERIA}).fetchall()
-    assert [(str(a[0]), a[2], a[4], len(a[5])) for a in alertas] == [("2026-11-01", Decimal("11.99"), 2, 2)]
-    serie = con.execute(Q["serie_tasa"], {"moneda": "ARS", "desde": "2026-03-01"}).fetchall()
-    assert serie[0][0] == "2026-03" and serie[-1] == ("2026-11", Decimal("1400"))
-
-
-def test_perfil_envios(con):
-    n, promedio, umbral, paises = uno(con, "perfil_envios", usuario_id=VALERIA)
-    assert n == 13 and "BO" in paises
-    assert umbral > 0
-
-
-def test_verificar_pasa(url_base):
-    assert verificar.verificar(url_base)
-
-
-def test_carga_idempotente(url_base, con):
-    antes = con.execute("SELECT count(*), sum(saldo) FROM cuenta").fetchone()
-    nuevas = cargar_csv.cargar(SEMILLA, url_base)
-    assert sum(nuevas.values()) == 0
-    assert con.execute("SELECT count(*), sum(saldo) FROM cuenta").fetchone() == antes
+def test_verificar_detecta_un_saldo_descuadrado(conn_semilla):
+    # Se desincroniza el caché a propósito (sin asiento); se revierte al final de la prueba
+    conn_semilla.execute("UPDATE mandale.cuenta SET saldo = saldo + 1 WHERE usuario_id = %s AND moneda = 'USD'",
+                         (VALERIA,))
+    falla = {r.nombre: r for r in verificar.verificar(conn_semilla)}["1. Saldo de la cuenta igual a la suma de sus asientos"]
+    assert falla.estado == "FALLA"
+    assert falla.filas[0]["saldo"] - falla.filas[0]["suma_asientos"] == Decimal("1")

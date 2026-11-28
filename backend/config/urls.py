@@ -3,11 +3,9 @@ from django.urls import include, path
 from django.views.generic import RedirectView
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerSplitView
 
-from apps.cuentas.demo import ReiniciarDemoView
 from apps.cuentas.views import salud
 
 api = [
-    path("demo/reiniciar", ReiniciarDemoView.as_view(), name="demo-reiniciar"),
     path("salud", salud, name="salud"),
     path("schema", SpectacularAPIView.as_view(), name="schema"),
     # Split: el JavaScript de Swagger va en un archivo aparte (la CSP prohíbe scripts en línea)
@@ -27,3 +25,7 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/", include(api)),
 ]
+
+# 404 y 500 en JSON bajo /api (docs/DECISIONES.md S2)
+handler404 = "apps.cuentas.errores.no_encontrado"
+handler500 = "apps.cuentas.errores.error_interno"

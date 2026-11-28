@@ -26,11 +26,11 @@ El bot de Telegram es un **canal de solo consulta**:
 1. **No inventes endpoints ni campos.** Usa solo los contratos de la sección 5. Si necesitas algo que no está, detente y deja una nota en `bot/PENDIENTES.md`.
 2. **El bot no accede a la base de datos.** Todo pasa por la API HTTP del backend.
 3. **El LLM no calcula cifras.** Las cifras siempre vienen del backend.
-4. **Ningún secreto en el código ni en el repositorio.** Todo por variables de entorno; crea `.env.example` con valores vacíos.
+4. **Ningún secreto en el código ni en el repositorio.** Todo por variables de entorno; el ejemplo con valores vacíos es `infra/env/bot.env.example` (`docs/DECISIONES.md` S1).
 5. **Modo simulado obligatorio:** con `USE_MOCK=true`, el cliente de API devuelve las respuestas de ejemplo de la sección 5 sin llamar al backend. Así el bot funciona aunque el backend no exista todavía.
 6. **No agregues funciones fuera del alcance** (sección 9).
 7. **Cada hito termina con:** pruebas pasando (`pytest`), el bot corriendo en local y un commit con un mensaje claro (`feat(bot): ...`).
-8. Código en **Python 3.11+**, asíncrono, con type hints. Textos para el usuario en **español neutro latinoamericano**.
+8. Código en **Python 3.12** (igual que `app`, `docs/DECISIONES.md` D13), asíncrono, con type hints. Textos para el usuario en **español neutro latinoamericano**.
 
 ---
 
@@ -57,31 +57,36 @@ Fija las versiones exactas en `bot/requirements.txt`.
 | `BOT_USERNAME` | Nombre del bot sin `@`, para textos |
 | `LOG_LEVEL` | `INFO` por defecto |
 
+Van en `infra/env/bot.env` (solo las recibe el bot; no tiene acceso a la base ni a las claves del backend). `API_URL` la fija `docker-compose.yml`.
+
 ---
 
 ## 4. Estructura
 
+Paquete `bot/bot/` (`docs/DECISIONES.md` D12), como ya está en el repositorio:
+
 ```
 bot/
-├── __main__.py          # arranque: python -m bot (long polling)
-├── config.py            # lee y valida variables de entorno
-├── api.py               # cliente del backend (real o simulado según USE_MOCK)
-├── mocks.py             # respuestas de ejemplo (sección 5)
-├── modelos.py           # modelos pydantic de las respuestas
-├── textos.py            # TODAS las plantillas de texto
-├── formato.py           # formato de montos y fechas
-├── handlers/
-│   ├── start.py         # /start, vinculación, /desvincular, /ayuda
-│   ├── consultas.py     # /resumen, /saldo, /movimientos, /rendimiento + botones
-│   ├── estafa.py        # mensajes reenviados y /estafa
-│   ├── libre.py         # texto libre → interpretar → consultar
-│   └── privacidad.py    # /privacidad
-├── tests/
-├── requirements.txt
 ├── Dockerfile
-├── .env.example
-└── PENDIENTES.md
+├── requirements.txt
+├── PENDIENTES.md
+├── bot/                     # paquete: python -m bot
+│   ├── __main__.py          # arranque (long polling)
+│   ├── config.py            # lee y valida variables de entorno
+│   ├── api.py               # cliente del backend (real o simulado según USE_MOCK)
+│   ├── mocks.py             # respuestas de ejemplo (sección 5)
+│   ├── modelos.py           # modelos pydantic de las respuestas
+│   ├── textos.py            # TODAS las plantillas de texto
+│   ├── formato.py           # formato de montos y fechas
+│   └── handlers/
+│       ├── start.py         # /start, vinculación, /desvincular, /ayuda
+│       ├── consultas.py     # /resumen, /saldo, /movimientos, /rendimiento + botones
+│       ├── estafa.py        # mensajes reenviados y /estafa
+│       ├── libre.py         # texto libre → interpretar → consultar
+│       └── privacidad.py    # /privacidad
+└── tests/
 ```
+Variables: `infra/env/bot.env` (ejemplo en `infra/env/bot.env.example`).
 
 ---
 
@@ -132,7 +137,7 @@ Montos como número en USD salvo que se indique la moneda. Fechas en ISO 8601.
              {"moneda": "ARS", "saldo": 1629400.0, "saldo_usd": 1163.86}]}
 ```
 
-`GET /me/movimientos?limite=5`
+`GET /me/movimientos?limite=5` (solo operaciones `completada`; los envíos en pausa no aparecen, `docs/DECISIONES.md` D3)
 ```json
 {"movimientos": [
   {"fecha": "2026-11-25", "descripcion": "Pago de cliente · Canadá", "tipo": "ingreso", "monto_usd": 1200.0},
@@ -187,7 +192,7 @@ Herramientas posibles: `resumen_mes`, `saldo`, `movimientos`, `rendimiento`, `po
 ## 6. Hitos
 
 ### Hito 1. Esqueleto y arranque
-- Estructura de carpetas, `config.py` (falla con mensaje claro si falta `TELEGRAM_TOKEN`), `requirements.txt`, `Dockerfile`, `.env.example`.
+- Estructura de carpetas, `config.py` (falla con mensaje claro si falta `TELEGRAM_TOKEN`), `requirements.txt`, `Dockerfile` (el ejemplo de variables es `infra/env/bot.env.example`).
 - `python -m bot` arranca con long polling.
 - `/ayuda` lista los comandos.
 - Registrar los comandos en Telegram al arrancar (`set_my_commands`): `resumen`, `saldo`, `movimientos`, `rendimiento`, `estafa`, `privacidad`, `desvincular`, `ayuda`.
@@ -250,7 +255,7 @@ Herramientas posibles: `resumen_mes`, `saldo`, `movimientos`, `rendimiento`, `po
 **Aceptación:** prueba con `respx` de la llamada a `sendMessage`.
 
 ### Hito 9. Docker y despliegue
-- `Dockerfile` ligero (python:3.11-slim), usuario no root, `CMD ["python", "-m", "bot"]`.
+- `Dockerfile` ligero (python:3.12-slim), usuario no root, `CMD ["python", "-m", "bot"]`.
 - Servicio `bot` para el `docker-compose.yml` del proyecto (ver sección 8).
 - Logs con `chat_id` pero **sin** textos de mensajes ni montos.
 
@@ -314,7 +319,7 @@ TOKEN_USADO = "Ese enlace ya se usó. Si no fuiste tú, desvincula Telegram desd
 ```yaml
   bot:
     build: ./bot
-    env_file: .env
+    env_file: env/bot.env
     environment:
       - API_URL=http://app:8000/api
     depends_on:
@@ -340,7 +345,7 @@ TOKEN_USADO = "Ese enlace ya se usó. Si no fuiste tú, desvincula Telegram desd
 - [ ] Hitos 1 a 9 completos, con `pytest` en verde
 - [ ] Con `USE_MOCK=true`, todo el bot funciona sin backend
 - [ ] Con `USE_MOCK=false`, funciona contra el backend real en `docker-compose`
-- [ ] Ningún secreto en el repositorio; `.env.example` completo
+- [ ] Ningún secreto en el repositorio; `infra/env/bot.env.example` completo
 - [ ] `bot/README.md` con: cómo crear el bot en BotFather, variables de entorno, cómo correrlo y cómo probar la escena de la demo
 - [ ] `bot/PENDIENTES.md` con lo que quedó para producción o requiere coordinación
 

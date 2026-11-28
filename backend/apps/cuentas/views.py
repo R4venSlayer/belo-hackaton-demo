@@ -15,7 +15,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from apps.referencia.models import Categoria, Moneda, Pais
 from apps.riesgo.reglas import PROPOSITOS
 from apps.telegram.models import VinculoTelegram
-from apps.telegram.permisos import PersonaOBotVinculado, SoloPersona
+from apps.cuentas.permisos import PersonaOBotVinculado, SoloPersona
 
 from . import destinatarios as servicio_destinatarios
 from .errores import ErrorNegocio

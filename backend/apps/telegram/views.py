@@ -20,7 +20,7 @@ from apps.cuentas.perfil import perfil_de
 
 from .autenticacion import es_bot
 from .models import TokenVinculacion, VinculoTelegram
-from .permisos import SoloBot, SoloPersona
+from apps.cuentas.permisos import SoloBot, SoloPersona
 
 VIGENCIA_TOKEN = timedelta(minutes=10)
 

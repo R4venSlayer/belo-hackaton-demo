@@ -1,14 +1,18 @@
-"""Base de pruebas temporal: mandale_test_<aleatorio> en el PostgreSQL de docker compose.
+"""Bases de pruebas temporales en el PostgreSQL del docker compose (servicio db).
 
-Requiere DATABASE_URL con un usuario que pueda crear bases (mandale_admin).
-Correr desde infra/:
-    docker compose run --rm --no-deps --entrypoint sh app -c "pip install --user -q pytest && python -m pytest db/tests -q"
+Usa DATABASE_ADMIN_URL (usuario administrador) para crear bases mandale_test_<aleatorio>, aplica los
+scripts con crear_bd y las borra al terminar la sesión de pytest.
+
+- bd_prueba:   esquema completo y datos de referencia; las pruebas insertan sus propios datos.
+- bd_semilla:  base aparte con ml/data/semilla cargada con cargar_csv.py (Hito 7). Se salta si no
+               hay semilla (SEMILLA_PATH).
 """
 from __future__ import annotations
 
+import contextlib
 import os
+import secrets
 import sys
-import uuid
 from pathlib import Path
 
 import psycopg
@@ -16,62 +20,93 @@ import pytest
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
-DB = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(DB / "herramientas"))
-
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "herramientas"))
 import cargar_csv  # noqa: E402
 import crear_bd  # noqa: E402
-import verificar  # noqa: E402
-
-VALERIA = "00000000-0000-4000-8000-00000000a1e1"
-
-
-def _carpeta_semilla() -> Path:
-    candidatas = [os.environ.get("SEMILLA_PATH"), DB.parent / "ml" / "data" / "semilla"]
-    for c in candidatas:
-        if c and (Path(c) / "usuario.csv").exists():
-            return Path(c)
-    return Path("no-existe")
-
-
-SEMILLA = _carpeta_semilla()
 
 
 @pytest.fixture(scope="session")
 def url_admin() -> str:
-    url = os.environ.get("DATABASE_URL")
+    url = os.environ.get("DATABASE_ADMIN_URL")
     if not url:
-        pytest.skip("Falta DATABASE_URL")
+        pytest.exit("Falta DATABASE_ADMIN_URL (correr con: docker compose --profile pruebas run --rm pruebas_db)", 2)
     return url
 
 
-@pytest.fixture(scope="session")
-def url_base(url_admin):
-    nombre = f"mandale_test_{uuid.uuid4().hex[:8]}"
-    mantenimiento = make_conninfo(url_admin, dbname="postgres")
-    with psycopg.connect(mantenimiento, autocommit=True) as con:
-        con.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(nombre)))
-    url = make_conninfo(url_admin, dbname=nombre)
+@contextlib.contextmanager
+def base_temporal(url_admin: str):
+    """Crea una base con el esquema aplicado y la borra al salir. Entrega (conninfo, nombre)."""
+    nombre = f"mandale_test_{secrets.token_hex(4)}"
+    with psycopg.connect(url_admin, autocommit=True) as admin:
+        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(nombre)))
+    conninfo = make_conninfo(url_admin, dbname=nombre)
     try:
-        # En la app la crea `migrate`; aquí basta una tabla mínima para la FK usuario.auth_user_id (db/PLAN.md, Hito 2).
-        with psycopg.connect(url, autocommit=True) as con:
-            con.execute("CREATE TABLE IF NOT EXISTS public.auth_user (id SERIAL PRIMARY KEY)")
-        crear_bd.crear(url)
-        if SEMILLA.is_dir():
-            cargar_csv.cargar(SEMILLA, url)
-        yield url
+        # En el contenedor app, public.auth_user la crea Django con "migrate" antes de crear_bd.py.
+        # En la base de pruebas no hay Django: se crea una tabla mínima (db/PLAN.md, Hito 2).
+        with psycopg.connect(conninfo, autocommit=True) as c:
+            c.execute("CREATE TABLE IF NOT EXISTS public.auth_user (id SERIAL PRIMARY KEY)")
+        crear_bd.aplicar(conninfo, nombre)
+        yield conninfo, nombre
     finally:
-        with psycopg.connect(mantenimiento, autocommit=True) as con:
-            con.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(nombre)))
+        with psycopg.connect(url_admin, autocommit=True) as admin:
+            admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(nombre)))
+
+
+@pytest.fixture(scope="session")
+def bd_prueba(url_admin):
+    with base_temporal(url_admin) as bd:
+        yield bd
 
 
 @pytest.fixture
-def con(url_base):
-    """Conexión en una transacción que se deshace al terminar la prueba."""
-    with psycopg.connect(url_base) as c:
-        c.execute("SET search_path = mandale, public")
+def conn(bd_prueba):
+    """Conexión a la base de pruebas, en UTC. Lo que haga la prueba se revierte al final."""
+    conninfo, _ = bd_prueba
+    with psycopg.connect(conninfo) as c:
+        c.execute("SET TIME ZONE 'UTC'")
         yield c
         c.rollback()
 
 
-requiere_semilla = pytest.mark.skipif(not SEMILLA.is_dir(), reason="falta semilla")
+@pytest.fixture(scope="session")
+def carpeta_semilla() -> Path:
+    carpeta = os.environ.get("SEMILLA_PATH")
+    if not carpeta or not (Path(carpeta) / "usuario.csv").exists():
+        pytest.skip("falta semilla")
+    return Path(carpeta)
+
+
+@pytest.fixture(scope="session")
+def bd_semilla(url_admin, carpeta_semilla):
+    """Base aparte con la semilla de Valeria cargada. Entrega (conninfo, nombre, resumen_de_carga)."""
+    with base_temporal(url_admin) as (conninfo, nombre):
+        resumen = cargar_csv.cargar(conninfo, carpeta_semilla)
+        yield conninfo, nombre, resumen
+
+
+@pytest.fixture(scope="session")
+def bd_completo(url_admin, tmp_path_factory):
+    """Base aparte con el set completo (Valeria + 300 usuarios), generado al vuelo con
+    ml/generar_datos.py --semilla 42 y cargado con cargar_csv.py. Se usa para los EXPLAIN."""
+    import subprocess
+
+    generador = Path("/ml/generar_datos.py")
+    if not generador.exists():
+        pytest.skip("falta ml/generar_datos.py (montaje del servicio pruebas_db)")
+    salida = tmp_path_factory.mktemp("datos")
+    subprocess.run([sys.executable, str(generador), "--modo", "completo", "--usuarios", "300",
+                    "--semilla", "42", "--salida", str(salida)], check=True, capture_output=True)
+    with base_temporal(url_admin) as (conninfo, nombre):
+        cargar_csv.cargar(conninfo, salida / "completo")
+        with psycopg.connect(conninfo, autocommit=True) as c:
+            c.execute("ANALYZE")
+        yield conninfo, nombre
+
+
+@pytest.fixture
+def conn_semilla(bd_semilla):
+    """Conexión de solo consulta a la base con la semilla (se revierte al final)."""
+    with psycopg.connect(bd_semilla[0]) as c:
+        c.execute("SET TIME ZONE 'UTC'")
+        yield c
+        c.rollback()

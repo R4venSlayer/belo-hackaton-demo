@@ -26,7 +26,7 @@
 
 ```
 Internet ──HTTPS──▶ web (Caddy)
-                     ├─ /api/*, /admin/*, /static/*  ──▶ app:8000 (Django + Gunicorn)
+                     ├─ /api/*, /admin, /static/*    ──▶ app:8000 (Django + Gunicorn)
                      └─ /*                           ──▶ archivos de la PWA (/srv)
 
 bot ──long polling──▶ Telegram
@@ -83,14 +83,17 @@ mandale/
 ├── infra/
 │   ├── docker-compose.yml
 │   ├── Caddyfile
-│   └── .env                 # NO se sube (copiar de .env.example)
-└── .env.example
+│   ├── postgres/init/       # crea mandale_app la primera vez (volumen pgdata vacío)
+│   ├── .env.example         # solo DOMINIO (variables del compose, sin secretos)
+│   └── env/                 # un archivo por servicio (docs/DECISIONES.md S1)
+│       ├── db.env.example   app.env.example   bot.env.example
+│       └── *.env            # NO se suben (copiar de los ejemplos)
 ```
 
 **Convenciones de Django:**
 - Cada app tiene `models.py`, `serializers.py` (los contratos), `views.py` y `urls.py`.
 - La carga de datos de demo es un comando de administración: `apps/cuentas/management/commands/cargar_semilla.py`, que lee `SEMILLA_PATH` y es **idempotente** (si ya hay datos, no duplica).
-- La autenticación del bot es una clase de permiso de DRF (`apps/telegram/permisos.py`) que valida `X-Service-Key` y resuelve el usuario a partir de `X-Chat-Id`.
+- La autenticación del bot es una clase de autenticación de DRF (`apps/telegram/autenticacion.py`, `ClaveServicio`) que valida `X-Service-Key` y resuelve el usuario a partir de `X-Chat-Id`. Las vistas del bot usan `IsAuthenticated` con esa autenticación (no hay clase de permiso aparte, `docs/DECISIONES.md` D10).
 - El modelo `riesgo.joblib` se carga **una sola vez** al arrancar (en `RiesgoConfig.ready()` o con una función en caché), no en cada petición.
 
 ---
@@ -146,15 +149,20 @@ El backend debe tener `GET /api/salud` respondiendo `{"ok": true}`.
 ```sh
 #!/bin/sh
 set -e
-# Esperar a PostgreSQL (docker compose ya espera el healthcheck, esto es respaldo)
+# Esperar a PostgreSQL (DATABASE_URL es la de mandale_app)
 until python -c "import psycopg, os; psycopg.connect(os.environ['DATABASE_URL']).close()" 2>/dev/null; do
   echo "Esperando a PostgreSQL..."; sleep 2
 done
 python manage.py migrate --noinput          # tablas de Django en public (auth_user, lista negra de JWT)
-python db/herramientas/crear_bd.py          # esquema mandale (idempotente; referencia public.auth_user)
-python manage.py cargar_semilla             # datos de demo + usuario de Valeria con DEMO_PASSWORD (idempotente)
+python db/herramientas/crear_bd.py          # esquema mandale (idempotente; DATABASE_ADMIN_URL)
+python manage.py cargar_semilla             # datos de demo con cargar_csv.py (idempotente)
+unset DATABASE_ADMIN_URL POSTGRES_APP_PASSWORD POSTGRES_LECTURA_PASSWORD   # Gunicorn no las necesita
 exec "$@"
 ```
+
+- `migrate` va antes que `crear_bd.py` porque `mandale.usuario.auth_user_id` referencia `public.auth_user`.
+- El usuario `mandale_app` lo crea `infra/postgres/init/01_usuario_app.sh` la primera vez que se crea el volumen; `crear_bd.py` le asigna la contraseña de `POSTGRES_APP_PASSWORD` en cada arranque.
+- Detalle: `db/README.md` §1.
 
 ### 4.3 `bot/Dockerfile`
 
@@ -251,14 +259,16 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
 ]
 
+# DATABASE_URL = mandale_app (docs/DECISIONES.md S1)
+_bd = urlsplit(os.environ["DATABASE_URL"])
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.environ["POSTGRES_DB"],
-        "USER": os.environ["POSTGRES_APP_USER"],
-        "PASSWORD": os.environ["POSTGRES_APP_PASSWORD"],
-        "HOST": os.environ.get("POSTGRES_HOST", "db"),
-        "PORT": os.environ.get("POSTGRES_PORT", "5432"),
+        "NAME": _bd.path.lstrip("/"),
+        "USER": unquote(_bd.username or ""),
+        "PASSWORD": unquote(_bd.password or ""),
+        "HOST": _bd.hostname or "db",
+        "PORT": str(_bd.port or 5432),
         "CONN_MAX_AGE": 60,
         "OPTIONS": {"options": "-c search_path=mandale,public"},
     }
@@ -285,7 +295,12 @@ REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "EXCEPTION_HANDLER": "apps.cuentas.errores.manejador",  # formato {"error", "mensaje"}
 }
-SPECTACULAR_SETTINGS = {"TITLE": "Mándale API", "VERSION": "0.1.0"}
+# Swagger servido localmente: la CSP de Caddy (script-src 'self') bloquea el CDN y los scripts en línea.
+# En config/urls.py se usa SpectacularSwaggerSplitView (el JavaScript va en un archivo aparte).
+SPECTACULAR_SETTINGS = {"TITLE": "Mándale API", "VERSION": "0.1.0", "SWAGGER_UI_DIST": "SIDECAR",
+                        "SWAGGER_UI_FAVICON_HREF": "SIDECAR", "REDOC_DIST": "SIDECAR"}
+# INSTALLED_APPS incluye "drf_spectacular_sidecar".
+# config/urls.py: handler404 y handler500 responden JSON bajo /api (docs/DECISIONES.md S2).
 
 # Autenticación OAuth2 con JWT (docs/contratos_api.md, sección 2)
 from datetime import timedelta
@@ -335,7 +350,7 @@ TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN")
         Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
     }
 
-    @backend path /api/* /admin/* /static/*
+    @backend path /api/* /admin /admin/* /static/*
     handle @backend {
         reverse_proxy app:8000
     }
@@ -348,7 +363,7 @@ TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN")
 }
 ```
 
-- `/api`, `/admin` y `/static` van a Django; todo lo demás es la PWA.
+- `/api`, `/admin` (con y sin barra) y `/static` van a Django; todo lo demás es la PWA.
 - **Encabezados de seguridad:** la CSP (`Content-Security-Policy`) limita qué scripts pueden ejecutarse; es la principal defensa del token de acceso guardado en memoria. Si la PWA necesita otro origen (por ejemplo, otra fuente tipográfica), agregarlo aquí de forma explícita. El admin de Django usa estilos en línea: si se ve mal, ajustar `style-src` solo para `/admin/*`.
 - `try_files ... /index.html` permite recargar rutas de la PWA como `/movimientos`.
 - Con `DOMINIO=mandale.duckdns.org` (o `3-85-120-45.sslip.io`), Caddy obtiene el certificado HTTPS solo.
@@ -359,22 +374,24 @@ TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN")
 ## 7. `infra/docker-compose.yml`
 
 ```yaml
+# Variables: un archivo por servicio en infra/env/ (docs/DECISIONES.md S1). Cada servicio recibe
+# solo lo suyo; en el repositorio solo van los ejemplos (infra/env/*.env.example).
+# infra/.env (opcional) solo tiene DOMINIO, que usa este archivo para Caddy.
 services:
   db:
     image: postgres:16-alpine
-    env_file: .env
+    env_file: env/db.env
     environment:
-      - POSTGRES_DB=${POSTGRES_DB}
-      - POSTGRES_USER=${POSTGRES_USER}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
       - TZ=UTC
     command: >
       postgres -c shared_buffers=128MB -c work_mem=4MB
                -c max_connections=30 -c timezone=UTC
     volumes:
       - pgdata:/var/lib/postgresql/data
+      # Se ejecuta solo la primera vez (volumen vacío): crea el usuario de la app
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -385,7 +402,7 @@ services:
     build:
       context: ..
       dockerfile: backend/Dockerfile
-    env_file: .env
+    env_file: env/app.env
     depends_on:
       db:
         condition: service_healthy
@@ -397,7 +414,8 @@ services:
   bot:
     build:
       context: ../bot
-    env_file: .env
+    # Sin acceso a la base ni a las claves del backend
+    env_file: env/bot.env
     environment:
       - API_URL=http://app:8000/api
     depends_on:
@@ -405,11 +423,28 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Pruebas de db/ (no arranca con "up"): docker compose --profile pruebas run --rm pruebas_db
+  pruebas_db:
+    profiles: ["pruebas"]
+    build:
+      context: ../db
+      dockerfile: Dockerfile.pruebas
+    env_file: env/app.env          # usa DATABASE_ADMIN_URL
+    environment:
+      - SEMILLA_PATH=/semilla
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ../db:/db:ro
+      - ../ml/data/semilla:/semilla:ro
+      - ../ml/generar_datos.py:/ml/generar_datos.py:ro   # set completo para el EXPLAIN (Hito 8)
+
   web:
     build:
       context: ../frontend
     environment:
-      - DOMINIO=${DOMINIO}
+      - DOMINIO=${DOMINIO:-:80}   # sin secretos; se toma de infra/.env
     ports:
       - "80:80"
       - "443:443"
@@ -428,7 +463,9 @@ volumes:
 ```
 
 - **`pgdata`:** los datos de PostgreSQL persisten aunque se reconstruyan los contenedores. `docker compose down -v` los borra.
-- **`db` no expone puertos:** solo `app` lo alcanza por la red interna. Para consultarlo: `docker compose exec db psql -U $POSTGRES_USER -d $POSTGRES_DB`.
+- **`db` no expone puertos:** solo `app` lo alcanza por la red interna. Para consultarlo: `docker compose exec db psql -U mandale_admin -d mandale`.
+- **Un `env_file` por servicio** (sección 8): el bot no recibe credenciales de la base ni claves del backend; `web` no recibe secretos.
+- **`pruebas_db`** (perfil `pruebas`, no arranca con `up`): corre las pruebas de `db/` con `docker compose --profile pruebas run --rm pruebas_db`. Crea bases temporales y no toca la real.
 - **El backend se construye desde la raíz del repositorio** (`context: ..`) para poder copiar también la carpeta `db/` con los scripts SQL. Por eso hace falta un `.dockerignore` **en la raíz** que excluya `frontend/`, `bot/`, `ml/data/`, `**/node_modules`, `**/__pycache__` y `.env`.
 - **`caddy_data`:** guarda los certificados. No borrarlo, o Caddy los vuelve a pedir y puede chocar con los límites de Let's Encrypt.
 - **El modelo y la semilla se montan en solo lectura:** si cambia `riesgo.joblib`, basta con `docker compose restart app`.
@@ -436,51 +473,23 @@ volumes:
 
 ---
 
-## 8. Variables de entorno: `.env.example`
+## 8. Variables de entorno: un archivo por servicio
 
-Copiar a `infra/.env` y completar. **`infra/.env` nunca se sube al repositorio.**
+Cada servicio recibe solo sus variables (`docs/DECISIONES.md` S1). Copiar cada ejemplo y completar.
+**Los `infra/env/*.env` y `infra/.env` nunca se suben al repositorio** (están en `.gitignore`).
 
-```bash
-# Dominio público (local: ":80")
-DOMINIO=mandale.duckdns.org
+| Archivo | Servicio | Variables |
+|---|---|---|
+| `infra/env/db.env` | `db` | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_APP_USER`, `POSTGRES_APP_PASSWORD` |
+| `infra/env/app.env` | `app` (y `pruebas_db`) | `DATABASE_URL` (`mandale_app`), `DATABASE_ADMIN_URL` (solo scripts de arranque), `POSTGRES_APP_PASSWORD`, `POSTGRES_LECTURA_PASSWORD`, `DJANGO_*`, `JWT_SIGNING_KEY`, `DEMO_PASSWORD`, `SERVICE_KEY`, `GEMINI_API_KEY`, `TELEGRAM_TOKEN` (avisos, contrato §8.5), `MODELO_PATH`, `SEMILLA_PATH`, `LOG_LEVEL` |
+| `infra/env/bot.env` | `bot` | `TELEGRAM_TOKEN`, `SERVICE_KEY`, `BOT_USERNAME`, `USE_MOCK`, `LOG_LEVEL` |
+| `infra/.env` (opcional) | el compose | `DOMINIO` (por defecto `:80`) |
 
-# Django (generar la clave con: python -c "import secrets; print(secrets.token_urlsafe(50))")
-DJANGO_SECRET_KEY=
-DJANGO_DEBUG=false
-DJANGO_ALLOWED_HOSTS=mandale.duckdns.org,localhost,app
-DJANGO_CSRF_TRUSTED_ORIGINS=https://mandale.duckdns.org
-
-# PostgreSQL (generar contraseñas con: openssl rand -hex 24)
-POSTGRES_DB=mandale
-POSTGRES_USER=mandale_admin          # dueño de la base, solo para crear el esquema
-POSTGRES_PASSWORD=
-POSTGRES_APP_USER=mandale_app        # el que usa Django (permisos limitados)
-POSTGRES_APP_PASSWORD=
-POSTGRES_HOST=db
-POSTGRES_PORT=5432
-DATABASE_URL=postgresql://mandale_admin:<POSTGRES_PASSWORD>@db:5432/mandale   # para crear_bd.py y cargar_csv.py
-
-# Backend
-MODELO_PATH=/app/artefactos/riesgo.joblib
-SEMILLA_PATH=/app/semilla
-GEMINI_API_KEY=
-LOG_LEVEL=INFO
-
-# Autenticación (generar con: python -c "import secrets; print(secrets.token_urlsafe(64))")
-JWT_SIGNING_KEY=
-DEMO_PASSWORD=                       # contraseña de Valeria para la demo (mínimo 12 caracteres)
-
-# Compartido backend ↔ bot (generar con: openssl rand -hex 32)
-SERVICE_KEY=
-
-# Bot (el backend también lo usa para enviar avisos)
-TELEGRAM_TOKEN=
-BOT_USERNAME=MandaleBot
-USE_MOCK=false
-```
-
+- La contraseña de `mandale_app` va igual en `db.env` (`POSTGRES_APP_PASSWORD`), en `app.env` (`POSTGRES_APP_PASSWORD`) y dentro de `DATABASE_URL`.
+- `SERVICE_KEY` y `TELEGRAM_TOKEN` van con el mismo valor en `app.env` y `bot.env`.
 - **`app` en `DJANGO_ALLOWED_HOSTS`** es obligatorio: el bot llama al backend como `http://app:8000`.
 - En local: `DJANGO_ALLOWED_HOSTS=localhost,app` y `DJANGO_CSRF_TRUSTED_ORIGINS=http://localhost`.
+- Comprobar el aislamiento: `docker compose exec bot env` no muestra `POSTGRES_*`, `DATABASE_*`, `JWT_SIGNING_KEY`, `DEMO_PASSWORD` ni `GEMINI_API_KEY`.
 
 ---
 
@@ -490,7 +499,7 @@ USE_MOCK=false
 
 ```bash
 cd infra
-cp ../.env.example .env        # completar; DOMINIO=:80
+for s in db app bot; do cp env/$s.env.example env/$s.env; done   # completar
 docker compose up -d --build
 docker compose ps              # app "healthy", bot y web "running"
 curl http://localhost/api/salud
@@ -504,7 +513,8 @@ Requisitos previos: Docker instalado, swap de 2 GB, IP estática, firewall con 2
 ```bash
 git clone https://github.com/<equipo>/mandale.git
 cd mandale/infra
-cp ../.env.example .env && nano .env     # DOMINIO real y secretos
+cp .env.example .env && nano .env        # DOMINIO real
+for s in db app bot; do cp env/$s.env.example env/$s.env; done && nano env/*.env   # secretos
 docker compose up -d --build
 docker compose logs -f web               # confirmar que Caddy obtuvo el certificado
 curl https://<DOMINIO>/api/salud
@@ -533,8 +543,10 @@ cd infra && docker compose up -d --build
 docker compose logs -f app
 docker compose restart app                 # tras cambiar riesgo.joblib
 docker compose down                        # detener (los volúmenes se conservan)
-docker compose exec db pg_dump -U $POSTGRES_USER -Fc $POSTGRES_DB > respaldo-$(date +%F).dump   # respaldo
-docker compose exec db psql -U $POSTGRES_USER -d $POSTGRES_DB                                   # consola SQL
+sh ../db/herramientas/respaldar.sh                  # respaldo en respaldos/ (fuera del repositorio)
+sh ../db/herramientas/reiniciar_demo.sh --guardar   # una vez, con la base recién cargada
+sh ../db/herramientas/reiniciar_demo.sh             # reiniciar la demo (docs/DECISIONES.md D2)
+docker compose exec db psql -U mandale_admin -d mandale                            # consola SQL
 ```
 
 ---
@@ -546,9 +558,9 @@ docker compose exec db psql -U $POSTGRES_USER -d $POSTGRES_DB                   
 - **Cada worker de Gunicorn carga su copia del modelo** `riesgo.joblib`; es pequeño, pero no subir a más de 2 workers en 1 GB.
 - **`DJANGO_DEBUG=false` en el servidor:** con `true` se exponen trazas y configuración.
 - **Llamadas al LLM con tiempo de espera** (por ejemplo, 15 s) y respuesta de respaldo; Gunicorn corta a los 60 s.
-- **Sin secretos en imágenes:** las claves entran solo por `env_file`, nunca con `COPY` ni `ARG`. El `collectstatic` del Dockerfile usa una clave falsa solo para compilar.
+- **Sin secretos en imágenes:** las claves entran solo por `env_file` (uno por servicio), nunca con `COPY` ni `ARG`. El `collectstatic` del Dockerfile usa una clave falsa solo para compilar.
 - **Logs sin datos sensibles:** no registrar textos de mensajes, montos ni tokens.
-- **Snapshot de Lightsail** cuando todo funcione, antes de la demo.
+- **Snapshot de Lightsail** cuando todo funcione, antes de la demo, y `respaldos/semilla.dump` probado con `reiniciar_demo.sh`.
 - **Al terminar la evaluación:** `docker compose down -v` (borra también los volúmenes), y eliminar la instancia y la IP estática.
 
 ---
@@ -568,4 +580,4 @@ docker compose exec db psql -U $POSTGRES_USER -d $POSTGRES_DB                   
 - [ ] `docker compose ps`: `db` healthy
 - [ ] `docker compose exec db psql ... -c "\dt mandale.*"` lista las tablas del negocio
 - [ ] Tras `docker compose restart`, los datos siguen en la base
-- [ ] `infra/.env` no aparece en `git status`
+- [ ] `infra/.env` e `infra/env/*.env` no aparecen en `git status`

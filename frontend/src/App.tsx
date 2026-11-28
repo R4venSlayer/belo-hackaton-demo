@@ -164,6 +164,15 @@ function Home({
     [loading, setLoading] = useState(true),
     [retry, setRetry] = useState(0);
   const nextLock = useRef(false);
+  // §7.10 (D3): los envíos en pausa no son movimientos; se avisan aparte en el inicio.
+  const [paused, setPaused] = useState<
+    { id: string; destinatario: { alias: string } | null; monto_origen: number; moneda_origen: string }[]
+  >([]);
+  useEffect(() => {
+    api<{ resultados: typeof paused }>("/envios?estado=pausada")
+      .then((r) => setPaused(r.resultados))
+      .catch(() => setPaused([]));
+  }, [user.id, retry]);
   async function page(c: string | null) {
     const r = await api<{
       movimientos: { id: string; fecha: string; contraparte: string }[];
@@ -252,9 +261,9 @@ function Home({
       nextLock.current = false;
     }
   }
-  const pending = rows.find((x) =>
-    ["pendiente", "pausada"].includes(x.op.estado),
-  );
+  const pending = paused.length
+    ? null
+    : rows.find((x) => x.op.estado === "pendiente");
   return (
     <>
       <div className="heading">
@@ -279,6 +288,15 @@ function Home({
           </div>
           <Art />
         </section>
+      )}
+      {paused.length > 0 && (
+        <button className="resume" onClick={() => go("/envios/" + paused[0].id)}>
+          ◷　Tienes {paused.length === 1 ? "un envío" : paused.length + " envíos"} en
+          pausa
+          {paused[0].destinatario
+            ? ": " + money(paused[0].monto_origen, paused[0].moneda_origen) + " a " + paused[0].destinatario.alias
+            : ""}
+        </button>
       )}
       {pending && (
         <button className="resume" onClick={() => go("/envios/" + pending.id)}>

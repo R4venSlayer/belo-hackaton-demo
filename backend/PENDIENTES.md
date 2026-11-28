@@ -1,8 +1,58 @@
-# Integración del contrato de la API
+# Backend: estado del contrato
 
-- La PWA usa JWT. El bot usa la clave de servicio y el vínculo activo del chat para las consultas personales.
-- El bot puede confirmar un enlace con la clave de servicio. Un chat desvinculado obtiene 403 al consultar datos personales. El análisis de estafa admite chats sin vincular.
-- Los fallos de Gemini en los dos endpoints de IA devuelven 503. Los avisos de entrega se despachan después del commit.
-- El reinicio de la demo requiere la clave de servicio y que esté activa la depuración o DEMO_HABILITADA. Restaura las operaciones y los saldos de Valeria. Conserva sus preferencias, accesos y vínculo de Telegram.
-- Los endpoints anteriores de registro, recargas independientes, interpretación de envíos, países y mercado quedan fuera del contrato. Las integraciones del proveedor se usan internamente.
-- Swagger se sirve localmente para respetar la CSP de Caddy.
+Contrato vigente: `docs/contratos_api.md`. Decisiones: `docs/DECISIONES.md`. Configuración base: `infra/CONTENEDORES.md` §5.
+
+## Hecho al aplicar contratos_api.md (configuración, no endpoints)
+
+- `settings.py` según CONTENEDORES §5: JWT (simplejwt con rotación y lista negra), Argon2,
+  `IsAuthenticated` por defecto, tasa `auth` 5/min, `COERCE_DECIMAL_TO_STRING = False`,
+  cookies `Secure`, `DEMO_PASSWORD` y `JWT_SIGNING_KEY` desde el entorno.
+- `apps/telegram/autenticacion.py`: `ClaveServicio` valida `X-Service-Key` (401 `no_autorizado`)
+  y deja el `chat_id` en `request.user`.
+- `apps/cuentas/errores.py`: formato §3 (`error`, `mensaje`, `detalles`); traduce los códigos de DRF
+  a los del contrato (`no_autorizado`, `prohibido`, `no_encontrado`, `demasiados_intentos`,
+  `datos_invalidos`) y respeta los códigos propios de cada excepción.
+- **Decisión:** Swagger se sirve con `drf-spectacular-sidecar` y `SpectacularSwaggerSplitView`,
+  porque la CSP de Caddy (`script-src 'self'`) bloquea el CDN y los scripts en línea.
+- Orden de arranque (`entrypoint.sh`): `migrate` → `crear_bd.py` → `cargar_semilla` (db/PLAN.md, Hito 10).
+
+## Hecho al aplicar docs/DECISIONES.md (28-11-2026)
+
+- **D10:** se borró `apps/telegram/permisos.py` (`EsBot`). El bot se autentica solo con `ClaveServicio`.
+  Los permisos de la tabla §2.4 (`SoloPersona`, `PersonaOBotVinculado`, `SoloBot`, `Cualquiera`) viven en
+  `apps/cuentas/permisos.py`.
+- **S2:** `handler404` y `handler500` (`apps/cuentas/errores.py`, registrados en `config/urls.py`): bajo
+  `/api` responden `{"error": "no_encontrado" | "error_interno", "mensaje": ...}`; fuera de `/api`, la
+  respuesta normal de Django. El 500 no incluye traza ni datos. Pruebas: `apps/cuentas/tests/test_errores.py`
+  (`docker compose exec app python manage.py test apps`, 4 pruebas, sin base de datos).
+- **S1:** Django se conecta con `DATABASE_URL` (`mandale_app`); los scripts de arranque usan
+  `DATABASE_ADMIN_URL`. El `entrypoint.sh` quita `DATABASE_ADMIN_URL`, `POSTGRES_APP_PASSWORD` y
+  `POSTGRES_LECTURA_PASSWORD` del entorno antes de arrancar Gunicorn.
+- **D7:** `preferencia.actualizado_en` lo pone un trigger de la base; no hace falta escribirlo en el PATCH.
+
+- **D2/D11:** no hay `POST /api/demo/reiniciar` ni `DEMO_HABILITADA`; la demo se reinicia con
+  `db/herramientas/reiniciar_demo.sh`.
+- **D3:** `GET /api/me/movimientos` solo `completada`; `GET /api/envios?estado=pausada` (§7.10), PWA o bot
+  vinculado, con el nivel de la evaluación más reciente. La PWA lo muestra como aviso en el inicio.
+- **D4:** al confirmar el token se desactiva el vínculo activo del chat y el de la persona, en la misma transacción.
+
+## Contrato implementado
+
+- §2 autenticación: JWT con refresh solo en la cookie `__Host-mandale_refresh`, `X-Requested-With: mandale-pwa`,
+  límite `auth` 5/min, `token_expirado` y `sesion_expirada`. El bot: `X-Service-Key` + `X-Chat-Id` vinculado
+  (403 `no_vinculado`).
+- §2.1 `cargar_semilla`: crea el usuario de Django de Valeria con `DEMO_PASSWORD` (mínimo 12) y llena
+  `usuario.auth_user_id`.
+- §4 a §9: catálogos, gestión, destinatarios, envíos (cotizar, evaluar, propósito, confirmar, esperar, parcial,
+  cancelar, detalle y pausados), Telegram e IA. `POST /api/ia/interpretar` también lo usa la PWA (chat del asistente).
+- IA con Gemini (`GEMINI_MODEL` y cadena `GEMINI_MODELOS_RESPALDO`) y respaldo local; el LLM no calcula cifras.
+- Integraciones externas en `apps/proveedor/integraciones/` (CriptoYa, ExchangeRate-API, DolarApi, TRM, BrasilAPI,
+  Nager.Date), con `INTEGRACIONES_OFFLINE=true` para las pruebas.
+
+## Pendiente
+
+- **D6:** las operaciones y los asientos se crean con el ORM (`apps/envios/servicios.py`,
+  `apps/operaciones/servicios.py`), no con `fn_registrar_operacion`. La idempotencia ya cumple las reglas de D6
+  (misma clave y datos → la misma operación; otros datos → `409 clave_repetida_otros_datos`), pero falta pasar
+  a la función y el reintento único ante `UniqueViolation`.
+- Pruebas del backend: corren como `mandale_admin` porque Django crea la base de prueba (ver README).

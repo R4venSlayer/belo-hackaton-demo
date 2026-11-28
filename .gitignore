@@ -233,3 +233,8 @@ infra/.env
 # Datos generados (la semilla sí se versiona)
 ml/data/completo/
 *.dump
+respaldos/
+# Variables por servicio (docs/DECISIONES.md S1): solo se suben los ejemplos
+!infra/env/
+infra/env/*.env
+!infra/env/*.env.example

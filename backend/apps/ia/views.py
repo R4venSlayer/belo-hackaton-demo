@@ -6,7 +6,7 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.cuentas.perfil import perfil_de
-from apps.telegram.permisos import Cualquiera, PersonaOBotVinculado, SoloPersona
+from apps.cuentas.permisos import Cualquiera, PersonaOBotVinculado, SoloPersona
 
 from . import servicio
 
