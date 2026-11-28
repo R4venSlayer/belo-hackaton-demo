@@ -18,11 +18,66 @@ import {
 } from "./api";
 import { Chat } from "./Chat";
 import { setPais } from "./formato";
+import { Icon, type IconName } from "./iconos";
 import { Money } from "./Money";
 import { Safety } from "./Safety";
 import { Settings } from "./Settings";
 import { Send, Tracking } from "./Transfer";
+import "./tokens.css";
 import "./style.css";
+
+// Rutas viejas → rutas nuevas sin romper enlaces (03-MAPA-DE-PANTALLAS.md §1.3).
+const ALIAS: Record<string, string> = {
+  "/historial": "/actividad",
+  "/seguridad": "/radar",
+  "/ajustes": "/perfil",
+  "/dinero": "/analisis",
+};
+function canon(ruta: string): string {
+  const limpia = ruta.length > 1 ? ruta.replace(/\/+$/, "") : ruta;
+  return ALIAS[limpia] || limpia;
+}
+
+const TABS: { href: string; label: string; icon: IconName }[] = [
+  { href: "/", label: "Inicio", icon: "inicio" },
+  { href: "/enviar", label: "Enviar", icon: "enviar" },
+  { href: "/actividad", label: "Actividad", icon: "actividad" },
+  { href: "/radar", label: "Radar", icon: "radar" },
+];
+function tabActiva(path: string): string {
+  if (path === "/") return "/";
+  if (path.startsWith("/enviar") || path.startsWith("/envio")) return "/enviar";
+  if (path.startsWith("/actividad") || path.startsWith("/analisis")) return "/actividad";
+  if (path.startsWith("/radar")) return "/radar";
+  return "";
+}
+function TabBar({ path }: { path: string }) {
+  const activa = tabActiva(path);
+  return (
+    <nav className="tabbar" aria-label="Principal">
+      {TABS.map((tab) => {
+        const on = activa === tab.href;
+        return (
+          <a
+            key={tab.href}
+            href={tab.href}
+            className={on ? "on" : ""}
+            aria-current={on ? "page" : undefined}
+            onClick={(e) => {
+              e.preventDefault();
+              // Re-tocar la tab activa vuelve a su raíz (patrón nativo).
+              go(tab.href);
+            }}
+          >
+            <Icon name={tab.icon} size={24} filled={on} />
+            <span>{tab.label}</span>
+            {on && <i className="hilo" aria-hidden="true" />}
+          </a>
+        );
+      })}
+    </nav>
+  );
+}
 
 function Mark() {
   return (
@@ -268,10 +323,10 @@ function Home({
   return (
     <>
       <div className="heading">
-        <div className="kicker">Mi billetera</div>
+        <div className="kicker">{all ? "Movimientos" : "Mi billetera"}</div>
         <h1>
           {all
-            ? "Historial de envíos"
+            ? "Actividad"
             : "Hola, " + user.nombre.split(" ")[0] + "."}
         </h1>
       </div>
@@ -286,11 +341,15 @@ function Home({
               <button className="primary" onClick={() => go("/enviar")}>
                 Enviar dinero
               </button>
-              <ClipboardAction onDraft={onDraft} />
             </div>
           </div>
           <Art />
         </section>
+      )}
+      {!all && (
+        <div className="homeActions">
+          <ClipboardAction onDraft={onDraft} />
+        </div>
       )}
       {paused.length > 0 && (
         <button className="resume" onClick={() => go("/envios/" + paused[0].id)}>
@@ -308,10 +367,14 @@ function Home({
       )}
       <section className="history">
         <div className="sectionTitle">
-          <h2>{all ? "Tus transferencias" : "Últimos envíos"}</h2>
-          {!all && (
-            <button className="link" onClick={() => go("/historial")}>
-              Ver historial
+          <h2>{all ? "Todo lo que se movió" : "Últimos envíos"}</h2>
+          {all ? (
+            <button className="link" onClick={() => go("/analisis")}>
+              Ver análisis
+            </button>
+          ) : (
+            <button className="link" onClick={() => go("/actividad")}>
+              Ver actividad
             </button>
           )}
         </div>
@@ -341,12 +404,20 @@ function Home({
         ))}
         {loading && <p role="status">Consultando tus envíos…</p>}
         {!loading && !error && !rows.length && (
-          <p>
-            Aún no tienes envíos.{" "}
-            <button className="link" onClick={() => go("/enviar")}>
-              Hacer mi primer envío
+          <div className="empty">
+            <Icon name="enviar" size={28} />
+            <strong>
+              {all ? "Todavía no hay movimientos" : "Tu primer envío"}
+            </strong>
+            <p>
+              {all
+                ? "Cuando mandes o recibas dinero, lo ves acá."
+                : "Cuando mandes dinero, el envío aparece acá."}
+            </p>
+            <button className="primary" onClick={() => go("/enviar")}>
+              Enviar dinero
             </button>
-          </p>
+          </div>
         )}
         {all && cursor && (
           <button disabled={loading} onClick={next}>
@@ -359,7 +430,15 @@ function Home({
 }
 export default function App() {
   const [draft, setDraft] = useState<MessageDraft | null>(null);
-  const [path, setPath] = useState(location.pathname),
+  const [chatOpen, setChatOpen] = useState(false);
+  const chatButton = useRef<HTMLButtonElement>(null);
+  const wasChatOpen = useRef(false);
+  const [path, setPath] = useState(() => {
+    const inicial = canon(location.pathname);
+    if (inicial !== location.pathname)
+      history.replaceState({}, "", inicial + location.search);
+    return inicial;
+  }),
     [user, setUser] = useState<User | null>(null),
     [ready, setReady] = useState(false),
     [error, setError] = useState("");
@@ -383,8 +462,11 @@ export default function App() {
   useEffect(() => {
     void start();
     const nav = () => {
-        if (location.pathname !== "/enviar/mensaje") setDraft(null);
-        setPath(location.pathname);
+        const siguiente = canon(location.pathname);
+        if (siguiente !== location.pathname)
+          history.replaceState({}, "", siguiente + location.search);
+        if (siguiente !== "/enviar/mensaje") setDraft(null);
+        setPath(siguiente);
       },
       expired = () => {
         setDraft(null);
@@ -420,10 +502,22 @@ export default function App() {
     });
     return () => cancelAnimationFrame(frame);
   }, [path, user]);
-  // El envío es un flujo de atención completa: el asistente flotante no tapa el formulario.
-  const sendFlow = path.startsWith("/enviar") || path.startsWith("/envios/");
+  // El envío es un flujo de atención completa: sin tab bar ni asistente.
+  const sendFlow = path.startsWith("/enviar") || path.startsWith("/envio");
+  // El asistente es un panel del shell, no un FAB que tape contenido: se cierra al cambiar de pantalla.
+  useEffect(() => {
+    setChatOpen(false);
+  }, [path]);
+  // Cerrar con Esc o con el botón devuelve el foco al disparador.
+  useEffect(() => {
+    if (wasChatOpen.current && !chatOpen && !sendFlow) chatButton.current?.focus();
+    wasChatOpen.current = chatOpen;
+  }, [chatOpen, sendFlow]);
   return (
     <>
+      <a className="skip" href="#contenido">
+        Saltar al contenido
+      </a>
       <header>
         <div className="bar">
           <a
@@ -437,48 +531,40 @@ export default function App() {
             <Mark />
             Mándale<span>.</span>
           </a>
-          {user && (
-            <nav aria-label="Principal">
-              {[
-                ["/", "Inicio"],
-                ["/enviar", "Enviar"],
-                ["/historial", "Historial"],
-                ["/dinero", "Mi dinero"],
-                ["/seguridad", "¿Es estafa?"],
-                ["/ajustes", "Ajustes"],
-              ].map(([href, label]) => {
-                const active =
-                  href === "/"
-                    ? path === "/"
-                    : path === href || path.startsWith(href + "/");
-                return (
-                  <a
-                    className={active ? "active" : ""}
-                    aria-current={active ? "page" : undefined}
-                    key={href}
-                    href={href}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      go(href);
-                    }}
-                  >
-                    {label}
-                  </a>
-                );
-              })}
-            </nav>
-          )}
           <div className="userNav">
             <span className="demo">Demo</span>
-            {user && (
-              <button className="link" onClick={exit}>
-                Salir
+            {user && !sendFlow && (
+              <button
+                ref={chatButton}
+                className="iconButton"
+                aria-label={chatOpen ? "Cerrar asistente" : "Abrir asistente"}
+                aria-expanded={chatOpen}
+                aria-controls="asistente"
+                onClick={() => setChatOpen(!chatOpen)}
+              >
+                <Icon name={chatOpen ? "equis" : "asistente"} size={22} />
               </button>
+            )}
+            {user && (
+              <a
+                className={
+                  "profileButton" + (path.startsWith("/perfil") ? " on" : "")
+                }
+                href="/perfil"
+                aria-label="Tu perfil"
+                aria-current={path.startsWith("/perfil") ? "page" : undefined}
+                onClick={(e) => {
+                  e.preventDefault();
+                  go("/perfil");
+                }}
+              >
+                {user.nombre.trim().charAt(0).toUpperCase() || "V"}
+              </a>
             )}
           </div>
         </div>
       </header>
-      <main>
+      <main id="contenido">
         <Notice text={error} />
         {error && <button onClick={start}>Reintentar conexión</button>}
         {!ready ? (
@@ -487,18 +573,18 @@ export default function App() {
           <Entry done={identify} />
         ) : path === "/enviar" || (path === "/enviar/mensaje" && draft) ? (
           <Send key={path + location.search} user={user} draft={draft} />
-        ) : path === "/dinero" ? (
+        ) : path === "/analisis" ? (
           <Money />
-        ) : path === "/seguridad" ? (
+        ) : path === "/radar" ? (
           <Safety />
-        ) : path === "/ajustes" ? (
-          <Settings />
-        ) : path.startsWith("/envios/") ? (
+        ) : path === "/perfil" ? (
+          <Settings user={user} onExit={() => void exit()} />
+        ) : path.startsWith("/envios/") || path.startsWith("/envio/") ? (
           <Tracking key={path} id={path.slice(8)} user={user} />
         ) : (
           <Home
             user={user}
-            all={path === "/historial"}
+            all={path === "/actividad"}
             onDraft={(value) => {
               setDraft(value);
               go("/enviar/mensaje");
@@ -506,9 +592,12 @@ export default function App() {
           />
         )}
       </main>
+      {user && !sendFlow && <TabBar path={path} />}
       {user && !sendFlow && (
         <Chat
           key={user.id}
+          open={chatOpen}
+          onOpenChange={setChatOpen}
           onDraft={(value) => {
             setDraft(value);
             go("/enviar/mensaje");

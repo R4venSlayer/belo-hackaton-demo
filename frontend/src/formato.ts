@@ -134,3 +134,18 @@ export function amountInput(value: number | string | null | undefined): string {
   if (value === null || value === undefined || value === "") return "";
   return String(value).replace(".", ",");
 }
+
+const NOMBRES_PAIS: Record<string, string> = {
+  AR: "Argentina",
+  BO: "Bolivia",
+  BR: "Brasil",
+  CL: "Chile",
+  CO: "Colombia",
+  PE: "Perú",
+};
+/** Nombre del país para la UI ("AR" → "Argentina"). */
+export function countryName(code?: string | null): string {
+  if (!code) return "";
+  const key = code.toUpperCase();
+  return NOMBRES_PAIS[key] || key;
+}

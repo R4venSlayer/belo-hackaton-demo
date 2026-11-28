@@ -1,13 +1,13 @@
 import { FormEvent, useEffect, useState } from "react";
-import { api, date, message } from "./api";
+import { api, date, message, User } from "./api";
 import { Notice } from "./App";
-import { time } from "./formato";
+import { countryName, time } from "./formato";
 
 // §5.8 preferencias y §8.1, 8.2, 8.4 vinculación de Telegram.
 type Prefs = { ocultar_montos_telegram: boolean; umbral_alerta_usd: number | null; idioma: string };
 type Link = { vinculado: boolean; desde: string | null };
 
-export function Settings() {
+export function Settings({ user, onExit }: { user: User; onExit: () => void }) {
   const [prefs, setPrefs] = useState<Prefs>(),
     [limit, setLimit] = useState(""),
     [tg, setTg] = useState<Link>(),
@@ -59,7 +59,7 @@ export function Settings() {
   return (
     <>
       <div className="heading">
-        <div className="kicker">Ajustes</div>
+        <div className="kicker">Perfil</div>
         <h1>Tu cuenta.</h1>
       </div>
       <Notice text={error} />
@@ -69,6 +69,22 @@ export function Settings() {
         </p>
       )}
       <div className="cards">
+        <section className="panel">
+          <h2>Tus datos</h2>
+          <p>
+            {user.nombre}
+            {user.email ? " · " + user.email : ""}
+          </p>
+          <small>
+            {user.pais ? "País: " + countryName(user.pais) : "Cuenta de la demo"}
+            {user.segmento
+              ? " · " + user.segmento.charAt(0).toUpperCase() + user.segmento.slice(1)
+              : ""}
+          </small>
+          <button className="dangerLink" onClick={onExit}>
+            Cerrar sesión
+          </button>
+        </section>
         <section className="panel">
           <h2>Telegram</h2>
           {!tg ? (

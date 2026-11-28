@@ -48,7 +48,7 @@ export function Safety() {
   return (
     <>
       <div className="heading">
-        <div className="kicker">Seguridad</div>
+        <div className="kicker">Radar</div>
         <h1>¿Esto es estafa?</h1>
       </div>
       <div className="grid">
@@ -72,7 +72,7 @@ export function Safety() {
             </button>
           </form>
         </section>
-        <aside className="summary">
+        <aside className="summary safetyNote">
           {result ? (
             <div className={"verdict " + result.veredicto} role="status">
               <div className="kicker">{result.tipo ? kinds[result.tipo] || result.tipo : "Resultado"}</div>

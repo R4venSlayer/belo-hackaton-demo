@@ -56,9 +56,18 @@ const SCREENS: Record<string, [string, string]> = {
 };
 const HELLO = "Hola, soy tu asistente de Mándale. Te ayudo con tu dinero, tus envíos y la app. ¿En qué te ayudo?";
 
-export function Chat({ onDraft, onClose }: { onDraft: (d: MessageDraft) => void; onClose?: () => void }) {
-  const [open, setOpen] = useState(false),
-    [msgs, setMsgs] = useState<Msg[]>([{ from: "bot", text: HELLO }]),
+export function Chat({
+  open,
+  onOpenChange,
+  onDraft,
+  onClose,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onDraft: (d: MessageDraft) => void;
+  onClose?: () => void;
+}) {
+  const [msgs, setMsgs] = useState<Msg[]>([{ from: "bot", text: HELLO }]),
     [text, setText] = useState(""),
     [busy, setBusy] = useState(false),
     [mode, setMode] = useState<"" | "estafa">("");
@@ -74,10 +83,10 @@ export function Chat({ onDraft, onClose }: { onDraft: (d: MessageDraft) => void;
   useEffect(() => {
     if (!open) return;
     input.current?.focus();
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && onOpenChange(false);
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
-  }, [open]);
+  }, [open, onOpenChange]);
 
   // Lo que dice el asistente también va al historial que recibe el backend (solo texto visible, sin cifras de la app).
   const say = (m: Omit<Msg, "from">, remember = true) => {
@@ -232,7 +241,7 @@ export function Chat({ onDraft, onClose }: { onDraft: (d: MessageDraft) => void;
               fuente: "gemini",
               origen: "chat",
             });
-            setOpen(false);
+            onOpenChange(false);
             onClose?.();
           },
         },
@@ -354,23 +363,6 @@ export function Chat({ onDraft, onClose }: { onDraft: (d: MessageDraft) => void;
 
   return (
     <>
-      <button
-        className={"chatFab" + (open ? " open" : "")}
-        aria-label={open ? "Cerrar asistente" : "Abrir asistente"}
-        aria-expanded={open}
-        aria-controls="asistente"
-        onClick={() => setOpen(!open)}
-      >
-        {open ? (
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-            <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-          </svg>
-        ) : (
-          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-            <path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9.6 9.6 0 0 1-4.3-1L3 20l1.2-4A8.3 8.3 0 0 1 3 11.5a8.4 8.4 0 0 1 9-8.4 8.4 8.4 0 0 1 9 8.4Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
-          </svg>
-        )}
-      </button>
       {open && (
         <section id="asistente" className="chatPanel" role="dialog" aria-label="Asistente de Mándale">
           <header>

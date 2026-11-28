@@ -118,7 +118,13 @@ export const message = (e: unknown) =>
   e instanceof ApiError
     ? e.message
     : "No pudimos conectar. Comprueba tu conexión y vuelve a intentar.";
-export type User = { id: string; nombre: string; pais?: string };
+export type User = {
+  id: string;
+  nombre: string;
+  pais?: string;
+  email?: string;
+  segmento?: string;
+};
 export type Dest = {
   id: string;
   nombre: string;
