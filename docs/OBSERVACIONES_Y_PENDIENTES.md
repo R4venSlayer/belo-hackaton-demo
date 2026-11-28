@@ -3,6 +3,11 @@
 > Estado al 28-11-2026, después de la revisión final de `db/` (guía, sección 3.3).
 > Consolida lo anotado en `db/PENDIENTES.md`, `backend/PENDIENTES.md` y lo observado al montar Docker.
 > Los detalles técnicos de cada decisión siguen en el `PENDIENTES.md` de cada carpeta.
+>
+> **Actualización 28-11-2026:** las decisiones D1 a D13, los hallazgos de seguridad (S1 a S3) y las correcciones
+> a los documentos de este informe quedaron **resueltos en [DECISIONES.md](DECISIONES.md)** y aplicados (Hito 11
+> de `db/`, backend e infraestructura). Este documento se conserva como registro de la revisión; donde difiera,
+> manda `DECISIONES.md`.
 
 ## Resumen
 

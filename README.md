@@ -4,7 +4,8 @@ Backend Django + DRF sobre PostgreSQL 16, bot de Telegram y PWA (React + Vite), 
 Guía completa: [infra/CONTENEDORES.md](infra/CONTENEDORES.md).
 Contrato de la API (fuente de verdad para PWA, bot y backend): [docs/contratos_api.md](docs/contratos_api.md).
 Cómo trabajar con agentes de IA: [docs/INSTRUCCIONES_AGENTE.md](docs/INSTRUCCIONES_AGENTE.md).
-Estado, hallazgos y decisiones pendientes: [docs/OBSERVACIONES_Y_PENDIENTES.md](docs/OBSERVACIONES_Y_PENDIENTES.md).
+Decisiones vigentes (mandan sobre los planes): [docs/DECISIONES.md](docs/DECISIONES.md).
+Estado y hallazgos de la revisión: [docs/OBSERVACIONES_Y_PENDIENTES.md](docs/OBSERVACIONES_Y_PENDIENTES.md).
 
 ## Requisitos
 
@@ -15,7 +16,7 @@ Estado, hallazgos y decisiones pendientes: [docs/OBSERVACIONES_Y_PENDIENTES.md](
 
 ```bash
 cd infra
-cp ../.env.example .env   # completar: DOMINIO=:80, claves de Django, PostgreSQL y SERVICE_KEY
+for s in db app bot; do cp env/$s.env.example env/$s.env; done   # completar (ver abajo)
 docker compose up -d --build
 docker compose ps         # db y app "healthy", bot y web "running"
 curl http://localhost/api/salud
@@ -26,8 +27,21 @@ curl http://localhost/api/salud
 - Admin: http://localhost/admin (`docker compose exec app python manage.py createsuperuser`)
 - Consola SQL: `docker compose exec db psql -U mandale_admin -d mandale`
 
-En local usar `DJANGO_ALLOWED_HOSTS=localhost,app` y `DJANGO_CSRF_TRUSTED_ORIGINS=http://localhost`.
-En `DATABASE_URL` va la misma contraseña que en `POSTGRES_PASSWORD`.
+### Variables de entorno: un archivo por servicio
+
+Cada servicio recibe solo lo suyo ([docs/DECISIONES.md](docs/DECISIONES.md) S1). Ninguno de estos archivos se sube.
+
+| Archivo | Para | Qué lleva |
+|---|---|---|
+| `infra/env/db.env` | PostgreSQL | usuario y contraseña de administrador, contraseña de `mandale_app` |
+| `infra/env/app.env` | Django | `DATABASE_URL` (`mandale_app`), `DATABASE_ADMIN_URL` (solo scripts de arranque), claves de Django, JWT, `DEMO_PASSWORD`, `SERVICE_KEY`, Gemini y Telegram |
+| `infra/env/bot.env` | Bot | `TELEGRAM_TOKEN`, `SERVICE_KEY`, `BOT_USERNAME`, `USE_MOCK`, `LOG_LEVEL` |
+| `infra/.env` (opcional) | Caddy | `DOMINIO` (por defecto `:80`; en Lightsail el dominio real) |
+
+- La contraseña de `mandale_app` va igual en `db.env`, en `app.env` (`POSTGRES_APP_PASSWORD`) y dentro de `DATABASE_URL`;
+  la del administrador, dentro de `DATABASE_ADMIN_URL`. `SERVICE_KEY` y `TELEGRAM_TOKEN`, iguales en `app.env` y `bot.env`.
+- En local: `DJANGO_ALLOWED_HOSTS=localhost,app` y `DJANGO_CSRF_TRUSTED_ORIGINS=http://localhost`.
+- Comprobación: `docker compose exec bot env` no muestra variables de la base ni claves del backend.
 
 ## Estructura
 
@@ -44,11 +58,23 @@ En `DATABASE_URL` va la misma contraseña que en `POSTGRES_PASSWORD`.
 
 - Las tablas del negocio van en el esquema `mandale` y se crean con los scripts de `db/sql/`
   (`db/herramientas/crear_bd.py`). Django solo crea sus tablas (auth, admin, sesiones) en `public`.
-- Al arrancar, `app` espera a PostgreSQL, aplica el esquema, corre `migrate` y carga la semilla.
-  Mientras `crear_bd.py` y `cargar_csv.py` no existan (hitos 1 y 7 de `db/PLAN.md`), esos pasos se omiten.
+- Al arrancar, `app` espera a PostgreSQL y corre, en este orden: `migrate` (tablas de Django, incluida
+  `auth_user`) → `crear_bd.py` (esquema `mandale`, que referencia `auth_user`) → `cargar_semilla` → Gunicorn.
+  Todo es repetible. Detalle en [db/README.md](db/README.md).
 - `infra/postgres/init/01_usuario_app.sh` crea el usuario `mandale_app` **solo la primera vez**
   (volumen `pgdata` vacío). Si cambias su contraseña después, hazlo también con `ALTER ROLE`.
 - `docker compose down -v` borra la base completa.
+
+### Reiniciar la demo
+
+No hay endpoint para reiniciar ([docs/DECISIONES.md](docs/DECISIONES.md) D2): se restaura un respaldo.
+
+```bash
+sh db/herramientas/reiniciar_demo.sh --guardar   # una vez, con la base recién cargada → respaldos/semilla.dump
+sh db/herramientas/reiniciar_demo.sh             # detiene app y bot, restaura, arranca y verifica
+```
+
+`respaldos/` no se sube: los respaldos incluyen hashes de contraseñas.
 
 ## Datos de la demo
 
