@@ -1,4 +1,5 @@
 import os
+import tempfile
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -61,16 +62,22 @@ TEMPLATES = [
 
 DATABASES = {
     "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": os.environ.get("DB_PATH", BASE_DIR / "mandale.db"),
-        "OPTIONS": {"init_command": "PRAGMA journal_mode=WAL;", "timeout": 20},
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": os.environ["POSTGRES_DB"],
+        "USER": os.environ["POSTGRES_APP_USER"],
+        "PASSWORD": os.environ["POSTGRES_APP_PASSWORD"],
+        "HOST": os.environ.get("POSTGRES_HOST", "db"),
+        "PORT": os.environ.get("POSTGRES_PORT", "5432"),
+        "CONN_MAX_AGE": 60,
+        # Tablas del negocio en "mandale" (scripts de db/), las de Django en "public"
+        "OPTIONS": {"options": "-c search_path=mandale,public"},
     }
 }
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 LANGUAGE_CODE = "es"
-TIME_ZONE = "America/Bogota"
+TIME_ZONE = "UTC"  # docs/modelo_datos.md §5: todas las fechas en UTC
 USE_I18N = True
 USE_TZ = True
 
@@ -98,7 +105,14 @@ REST_FRAMEWORK = {
 }
 
 # Caché en memoria del proceso (1 worker): tasas, bancos y feriados de servicios externos.
-CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "mandale"}}
+CACHES = {
+    "default": {
+        # En archivos y no en memoria: Gunicorn corre 2 workers y todos deben ver los mismos códigos de
+        # vinculación, interpretaciones de la IA, límites de uso y tasas en caché.
+        "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
+        "LOCATION": os.environ.get("CACHE_DIR", str(Path(tempfile.gettempdir()) / "mandale-cache")),
+    }
+}
 
 # El frontend Angular lee la cookie csrftoken y la devuelve en X-CSRFToken.
 CSRF_COOKIE_HTTPONLY = False

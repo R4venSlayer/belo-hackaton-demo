@@ -10,7 +10,8 @@
 
 | Servicio | Contenedor | Imagen base | Tecnologías |
 |---|---|---|---|
-| **Backend** (API, riesgo, IA) | `app` | `python:3.12-slim` | Django 5, Django REST Framework, drf-spectacular (OpenAPI y Swagger), Gunicorn, WhiteNoise, ORM de Django + SQLite (modo WAL), pandas, NumPy, scikit-learn, XGBoost, joblib, httpx, `openai` (OpenAI) |
+| **Backend** (API, riesgo, IA) | `app` | `python:3.12-slim` | Django 5, Django REST Framework, drf-spectacular (OpenAPI y Swagger), Gunicorn, WhiteNoise, ORM de Django + psycopg 3, pandas, NumPy, scikit-learn, XGBoost, joblib, httpx, `openai` (OpenAI) |
+| **Base de datos** | `db` | `postgres:16-alpine` | PostgreSQL 16 (esquema `mandale` para el negocio, `public` para Django) |
 | **Bot de Telegram** | `bot` | `python:3.12-slim` | python-telegram-bot (v21+), httpx, Pydantic v2, python-dotenv |
 | **Frontend + HTTPS** | `web` | `node:22-alpine` (compilar) → `caddy:2-alpine` (servir) | React, Vite, vite-plugin-pwa; Caddy 2 como servidor web, proxy al backend y certificados HTTPS automáticos |
 | **Entrenamiento** (no es contenedor) | — | Tu computador o Colab | Python 3.12, pandas, scikit-learn, XGBoost, joblib |
@@ -31,7 +32,7 @@ Internet ──HTTPS──▶ web (Caddy)
 bot ──long polling──▶ Telegram
 bot ──HTTP interno──▶ app:8000/api/...
 
-app ──▶ volumen "datos"              (SQLite: /app/data/mandale.db)
+app ──▶ db:5432 (PostgreSQL, volumen "pgdata")
 app ──▶ ml/artefactos (solo lectura) (riesgo.joblib)
 app ──▶ ml/data/semilla (solo lectura) (set mínimo de datos)
 ```
@@ -112,18 +113,18 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY requirements.txt .
+# El contexto de construcción es la raíz del repositorio (ver docker-compose)
+COPY backend/requirements.txt .
 RUN pip install -r requirements.txt
 
-COPY . .
+COPY backend/ .
+COPY db/ ./db/
 
 # Archivos estáticos del admin (los sirve WhiteNoise)
 RUN DJANGO_SECRET_KEY=build-only python manage.py collectstatic --noinput
 
 # Usuario sin privilegios y carpeta de datos con permisos correctos
 RUN useradd --create-home appuser \
- && mkdir -p /app/data \
- && chown -R appuser:appuser /app/data \
  && chmod +x /app/entrypoint.sh
 USER appuser
 
@@ -132,9 +133,9 @@ HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/salud')" || exit 1
 
 ENTRYPOINT ["/app/entrypoint.sh"]
-# 1 worker (SQLite + modelo en memoria) con hilos; timeout amplio por las llamadas al LLM
+# 2 workers con hilos (PostgreSQL admite concurrencia); timeout amplio por las llamadas al LLM
 CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", \
-     "--workers", "1", "--threads", "4", "--timeout", "60", \
+     "--workers", "2", "--threads", "4", "--timeout", "60", \
      "--access-logfile", "-"]
 ```
 
@@ -145,8 +146,13 @@ El backend debe tener `GET /api/salud` respondiendo `{"ok": true}`.
 ```sh
 #!/bin/sh
 set -e
-python manage.py migrate --noinput
-python manage.py cargar_semilla
+# Esperar a PostgreSQL (docker compose ya espera el healthcheck, esto es respaldo)
+until python -c "import psycopg, os; psycopg.connect(os.environ['DATABASE_URL']).close()" 2>/dev/null; do
+  echo "Esperando a PostgreSQL..."; sleep 2
+done
+python db/herramientas/crear_bd.py          # esquema mandale (idempotente)
+python manage.py migrate --noinput          # tablas de Django en public
+python manage.py cargar_semilla             # datos de demo (idempotente)
 exec "$@"
 ```
 
@@ -247,9 +253,14 @@ MIDDLEWARE = [
 
 DATABASES = {
     "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": os.environ.get("DB_PATH", BASE_DIR / "mandale.db"),
-        "OPTIONS": {"init_command": "PRAGMA journal_mode=WAL;", "timeout": 20},
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": os.environ["POSTGRES_DB"],
+        "USER": os.environ["POSTGRES_APP_USER"],
+        "PASSWORD": os.environ["POSTGRES_APP_PASSWORD"],
+        "HOST": os.environ.get("POSTGRES_HOST", "db"),
+        "PORT": os.environ.get("POSTGRES_PORT", "5432"),
+        "CONN_MAX_AGE": 60,
+        "OPTIONS": {"options": "-c search_path=mandale,public"},
     }
 }
 
@@ -272,14 +283,12 @@ SPECTACULAR_SETTINGS = {"TITLE": "Mándale API", "VERSION": "0.1.0"}
 MODELO_PATH = os.environ.get("MODELO_PATH")
 SEMILLA_PATH = os.environ.get("SEMILLA_PATH")
 SERVICE_KEY = os.environ.get("SERVICE_KEY")
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
+OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY")
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN")
 ```
 
-> Si la versión de Django instalada no acepta `init_command` para SQLite, activar WAL con una señal `connection_created` que ejecute `PRAGMA journal_mode=WAL;`.
-
 **Paquetes mínimos en `backend/requirements.txt`** (fijar versiones exactas con `pip freeze`):
-`django`, `djangorestframework`, `drf-spectacular`, `gunicorn`, `whitenoise`, `pandas`, `numpy`, `scikit-learn`, `xgboost`, `joblib`, `httpx`, `google-genai`.
+`django`, `djangorestframework`, `psycopg[binary]`, `drf-spectacular`, `gunicorn`, `whitenoise`, `pandas`, `numpy`, `scikit-learn`, `xgboost`, `joblib`, `httpx`, `openai`.
 
 ---
 
@@ -313,12 +322,36 @@ TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN")
 
 ```yaml
 services:
+  db:
+    image: postgres:16-alpine
+    env_file: .env
+    environment:
+      - POSTGRES_DB=${POSTGRES_DB}
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - TZ=UTC
+    command: >
+      postgres -c shared_buffers=128MB -c work_mem=4MB
+               -c max_connections=30 -c timezone=UTC
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    # Sin "ports": solo accesible dentro de la red de Docker
+
   app:
     build:
-      context: ../backend
+      context: ..
+      dockerfile: backend/Dockerfile
     env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
     volumes:
-      - datos:/app/data
       - ../ml/artefactos:/app/artefactos:ro
       - ../ml/data/semilla:/app/semilla:ro
     restart: unless-stopped
@@ -351,15 +384,17 @@ services:
     restart: unless-stopped
 
 volumes:
-  datos:
+  pgdata:
   caddy_data:
   caddy_config:
 ```
 
-- **`datos`:** la base SQLite persiste aunque se reconstruyan los contenedores.
+- **`pgdata`:** los datos de PostgreSQL persisten aunque se reconstruyan los contenedores. `docker compose down -v` los borra.
+- **`db` no expone puertos:** solo `app` lo alcanza por la red interna. Para consultarlo: `docker compose exec db psql -U $POSTGRES_USER -d $POSTGRES_DB`.
+- **El backend se construye desde la raíz del repositorio** (`context: ..`) para poder copiar también la carpeta `db/` con los scripts SQL. Por eso hace falta un `.dockerignore` **en la raíz** que excluya `frontend/`, `bot/`, `ml/data/`, `**/node_modules`, `**/__pycache__` y `.env`.
 - **`caddy_data`:** guarda los certificados. No borrarlo, o Caddy los vuelve a pedir y puede chocar con los límites de Let's Encrypt.
 - **El modelo y la semilla se montan en solo lectura:** si cambia `riesgo.joblib`, basta con `docker compose restart app`.
-- Las migraciones y la carga de la semilla corren solas al arrancar `app` (por `entrypoint.sh`).
+- El esquema SQL, las migraciones de Django y la carga de la semilla corren solos al arrancar `app` (por `entrypoint.sh`), después de que `db` está sano.
 
 ---
 
@@ -377,11 +412,20 @@ DJANGO_DEBUG=false
 DJANGO_ALLOWED_HOSTS=mandale.duckdns.org,localhost,app
 DJANGO_CSRF_TRUSTED_ORIGINS=https://mandale.duckdns.org
 
+# PostgreSQL (generar contraseñas con: openssl rand -hex 24)
+POSTGRES_DB=mandale
+POSTGRES_USER=mandale_admin          # dueño de la base, solo para crear el esquema
+POSTGRES_PASSWORD=
+POSTGRES_APP_USER=mandale_app        # el que usa Django (permisos limitados)
+POSTGRES_APP_PASSWORD=
+POSTGRES_HOST=db
+POSTGRES_PORT=5432
+DATABASE_URL=postgresql://mandale_admin:<POSTGRES_PASSWORD>@db:5432/mandale   # para crear_bd.py y cargar_csv.py
+
 # Backend
-DB_PATH=/app/data/mandale.db
 MODELO_PATH=/app/artefactos/riesgo.joblib
 SEMILLA_PATH=/app/semilla
-GEMINI_API_KEY=
+OPENAI_API_KEY=
 LOG_LEVEL=INFO
 
 # Compartido backend ↔ bot (generar con: openssl rand -hex 32)
@@ -447,7 +491,8 @@ cd infra && docker compose up -d --build
 docker compose logs -f app
 docker compose restart app                 # tras cambiar riesgo.joblib
 docker compose down                        # detener (los volúmenes se conservan)
-docker compose cp app:/app/data/mandale.db ./respaldo-$(date +%F).db   # respaldo
+docker compose exec db pg_dump -U $POSTGRES_USER -Fc $POSTGRES_DB > respaldo-$(date +%F).dump   # respaldo
+docker compose exec db psql -U $POSTGRES_USER -d $POSTGRES_DB                                   # consola SQL
 ```
 
 ---
@@ -455,7 +500,8 @@ docker compose cp app:/app/data/mandale.db ./respaldo-$(date +%F).db   # respald
 ## 10. Cuidados
 
 - **Memoria (instancia de 1 GB):** `npm ci` y `npm run build` son lo más pesado. Si la compilación falla en el servidor, compilar la imagen `web` en un computador y subirla a un registro (por ejemplo, GitHub Container Registry).
-- **Un solo worker de Gunicorn con hilos:** varios workers duplican el modelo en memoria y pueden bloquear SQLite.
+- **Memoria (1 GB):** PostgreSQL configurado con `shared_buffers=128MB` y máximo 30 conexiones; Gunicorn con 2 workers. Con el swap de 2 GB alcanza; si la instancia se queda corta, pasar al plan de 2 GB.
+- **Cada worker de Gunicorn carga su copia del modelo** `riesgo.joblib`; es pequeño, pero no subir a más de 2 workers en 1 GB.
 - **`DJANGO_DEBUG=false` en el servidor:** con `true` se exponen trazas y configuración.
 - **Llamadas al LLM con tiempo de espera** (por ejemplo, 15 s) y respuesta de respaldo; Gunicorn corta a los 60 s.
 - **Sin secretos en imágenes:** las claves entran solo por `env_file`, nunca con `COPY` ni `ARG`. El `collectstatic` del Dockerfile usa una clave falsa solo para compilar.
@@ -475,5 +521,7 @@ docker compose cp app:/app/data/mandale.db ./respaldo-$(date +%F).db   # respald
 - [ ] `https://<DOMINIO>/admin` carga con estilos
 - [ ] La PWA se puede instalar en el celular (requiere HTTPS)
 - [ ] El bot responde `/ayuda` en Telegram
+- [ ] `docker compose ps`: `db` healthy
+- [ ] `docker compose exec db psql ... -c "\dt mandale.*"` lista las tablas del negocio
 - [ ] Tras `docker compose restart`, los datos siguen en la base
 - [ ] `infra/.env` no aparece en `git status`

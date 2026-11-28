@@ -1,7 +1,8 @@
 # Mándale
 
-Backend Django + DRF, bot de Telegram y PWA (React + Vite), todo en Docker.
-Guía completa: [docs/CONTENEDORES.md](docs/CONTENEDORES.md).
+Backend Django + DRF sobre PostgreSQL 16, bot de Telegram y PWA (React + Vite), todo en Docker.
+Guía completa: [infra/CONTENEDORES.md](infra/CONTENEDORES.md).
+Cómo trabajar con agentes de IA: [docs/INSTRUCCIONES_AGENTE.md](docs/INSTRUCCIONES_AGENTE.md).
 
 ## Requisitos
 
@@ -12,33 +13,49 @@ Guía completa: [docs/CONTENEDORES.md](docs/CONTENEDORES.md).
 
 ```bash
 cd infra
-cp ../.env.example .env   # completar: DOMINIO=:80, DJANGO_SECRET_KEY, SERVICE_KEY...
+cp ../.env.example .env   # completar: DOMINIO=:80, claves de Django, PostgreSQL y SERVICE_KEY
 docker compose up -d --build
-docker compose ps         # app "healthy", bot y web "running"
+docker compose ps         # db y app "healthy", bot y web "running"
 curl http://localhost/api/salud
 ```
 
 - PWA: http://localhost
 - Swagger: http://localhost/api/docs
 - Admin: http://localhost/admin (`docker compose exec app python manage.py createsuperuser`)
+- Consola SQL: `docker compose exec db psql -U mandale_admin -d mandale`
 
 En local usar `DJANGO_ALLOWED_HOSTS=localhost,app` y `DJANGO_CSRF_TRUSTED_ORIGINS=http://localhost`.
+En `DATABASE_URL` va la misma contraseña que en `POSTGRES_PASSWORD`.
 
 ## Estructura
 
 | Carpeta | Contenido |
 |---|---|
 | `backend/` | Django (`config/`, `apps/`), `Dockerfile`, `entrypoint.sh` |
-| `bot/` | Bot de Telegram (`python -m bot`) |
+| `db/` | Scripts SQL del esquema `mandale` y herramientas ([db/PLAN.md](db/PLAN.md)) |
+| `bot/` | Bot de Telegram (`python -m bot`, [bot/PLAN.md](bot/PLAN.md)) |
 | `frontend/` | PWA React + Vite, servida por Caddy |
 | `ml/` | `artefactos/riesgo.joblib` y `data/semilla/` (montados en solo lectura) |
-| `infra/` | `docker-compose.yml`, `Caddyfile`, `.env` (no se sube) |
+| `infra/` | `docker-compose.yml`, `Caddyfile`, `postgres/init/`, `.env` (no se sube) |
+
+## Base de datos
+
+- Las tablas del negocio van en el esquema `mandale` y se crean con los scripts de `db/sql/`
+  (`db/herramientas/crear_bd.py`). Django solo crea sus tablas (auth, admin, sesiones) en `public`.
+- Al arrancar, `app` espera a PostgreSQL, aplica el esquema, corre `migrate` y carga la semilla.
+  Mientras `crear_bd.py` y `cargar_csv.py` no existan (hitos 1 y 7 de `db/PLAN.md`), esos pasos se omiten.
+- `infra/postgres/init/01_usuario_app.sh` crea el usuario `mandale_app` **solo la primera vez**
+  (volumen `pgdata` vacío). Si cambias su contraseña después, hazlo también con `ALTER ROLE`.
+- `docker compose down -v` borra la base completa.
 
 ## Notas para el equipo
 
-- **Primer `npm install`:** subir `frontend/package-lock.json` al repo. Mientras no exista,
-  el Dockerfile usa `npm install` en lugar de `npm ci` y el build no es 100 % reproducible.
 - **Migraciones:** se generan en desarrollo (`makemigrations`) y se suben al repo.
+- **Pruebas del backend** (sobre PostgreSQL, dentro del contenedor; usan el usuario administrador
+  porque Django crea una base de prueba):
+  `docker compose exec -e POSTGRES_APP_USER=mandale_admin -e POSTGRES_APP_PASSWORD=<POSTGRES_PASSWORD> -e CACHE_DIR=/tmp/cache-tests app python manage.py test apps`
+- **Usuarios demo:** con `DEMO_PASSWORD` en `.env`, `valentina@demo.mandale.app` (y `carlos@…`, `lucia@…`)
+  pueden iniciar sesión. Sin esa variable se crean sin contraseña.
 - **Modelo de riesgo:** si `ml/artefactos/riesgo.joblib` no existe, el backend arranca
   igual (solo reglas). Tras cambiarlo: `docker compose restart app`.
 - Versiones de `xgboost`, `scikit-learn` y `joblib` en `backend/requirements.txt` deben ser

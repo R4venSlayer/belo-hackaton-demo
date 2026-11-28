@@ -1,18 +1,23 @@
-"""Carga el set mínimo de datos desde SEMILLA_PATH. Idempotente: se puede correr en cada arranque.
+"""Carga los datos iniciales. Idempotente: corre en cada arranque del contenedor (entrypoint.sh).
 
-- usuarios.csv: nombre, telegram_chat_id, email, alias, pais, saldo_usd
-  Si DEMO_PASSWORD está definido, los usuarios con email pueden iniciar sesión con esa contraseña.
-- registro_titulares.csv: pais, clave, titular, institucion, usuario_alias
-- Estado inicial "ok" para todas las redes.
+1. Sandbox de la app (tablas de Django), desde apps/cuentas/semilla/:
+   - usuarios.csv: nombre, telegram_chat_id, email, alias, pais, saldo_usd
+     Si DEMO_PASSWORD está definido, los usuarios con email pueden iniciar sesión con esa contraseña.
+   - registro_titulares.csv: pais, clave, titular, institucion, usuario_alias
+   - Estado inicial "ok" para todas las redes.
+2. Esquema "mandale" (db/PLAN.md): si existe db/herramientas/cargar_csv.py (Hito 7), lo ejecuta con
+   SEMILLA_PATH como único argumento. Mientras no exista, se omite.
 """
 import csv
 import os
+import subprocess
+import sys
 from decimal import Decimal
 from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from apps.cuentas.models import Usuario
@@ -21,26 +26,25 @@ from apps.envios.dominio.validadores import validar_clave
 from apps.gestion import libro
 from apps.proveedor.models import EstadoRed, RegistroTitular
 
+SEMILLA_APP = Path(__file__).resolve().parents[2] / "semilla"
+CARGADOR = Path(settings.BASE_DIR) / "db" / "herramientas" / "cargar_csv.py"
+
 
 class Command(BaseCommand):
-    help = "Carga los CSV de la semilla sin duplicar datos."
+    help = "Carga la semilla del sandbox y, si existe, la del esquema mandale (sin duplicar)."
 
     def handle(self, *args, **options):
+        self._sandbox()
+        self._esquema_mandale()
+
+    # ---------- 1. Sandbox (tablas de Django) ----------
+    def _sandbox(self):
         for codigo in PAISES:
             EstadoRed.objects.get_or_create(pais=codigo)
-
-        if not settings.SEMILLA_PATH:
-            self.stdout.write("SEMILLA_PATH no definido; se omite la semilla.")
-            return
-        carpeta = Path(settings.SEMILLA_PATH)
-        if not carpeta.is_dir():
-            self.stdout.write(f"No existe {carpeta}; se omite la semilla.")
-            return
-
         with transaction.atomic():
-            nu = self._usuarios(carpeta / "usuarios.csv")
-            nt = self._titulares(carpeta / "registro_titulares.csv")
-        self.stdout.write(self.style.SUCCESS(f"Semilla: {nu} usuarios nuevos, {nt} titulares nuevos."))
+            nu = self._usuarios(SEMILLA_APP / "usuarios.csv")
+            nt = self._titulares(SEMILLA_APP / "registro_titulares.csv")
+        self.stdout.write(self.style.SUCCESS(f"Semilla del sandbox: {nu} usuarios nuevos, {nt} titulares nuevos."))
 
     @staticmethod
     def _filas(archivo: Path) -> list[dict]:
@@ -50,7 +54,7 @@ class Command(BaseCommand):
             return [{k: (v or "").strip() for k, v in fila.items()} for fila in csv.DictReader(f)]
 
     def _usuarios(self, archivo: Path) -> int:
-        password = os.environ.get("DEMO_PASSWORD")
+        password = os.environ.get("DEMO_PASSWORD") or None
         User = get_user_model()
         nuevos = 0
         for fila in self._filas(archivo):
@@ -86,3 +90,17 @@ class Command(BaseCommand):
             )
             nuevos += creado
         return nuevos
+
+    # ---------- 2. Esquema mandale (db/PLAN.md, Hito 7) ----------
+    def _esquema_mandale(self):
+        carpeta = settings.SEMILLA_PATH
+        if not carpeta or not Path(carpeta).is_dir():
+            self.stdout.write(f"SEMILLA_PATH no disponible ({carpeta}); se omite la semilla del esquema mandale.")
+            return
+        if not CARGADOR.exists():
+            self.stdout.write("db/herramientas/cargar_csv.py aún no existe; se omite la semilla del esquema mandale.")
+            return
+        resultado = subprocess.run([sys.executable, str(CARGADOR), carpeta])
+        if resultado.returncode != 0:
+            raise CommandError("cargar_csv.py falló; revisa el mensaje anterior.")
+        self.stdout.write(self.style.SUCCESS("Semilla del esquema mandale cargada."))
