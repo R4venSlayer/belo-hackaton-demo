@@ -1,7 +1,13 @@
 import os
+import tempfile
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Desarrollo local sin Docker: lee backend/.env si existe. En Docker las variables vienen de infra/.env.
+load_dotenv(BASE_DIR / ".env")
 
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
 DEBUG = os.environ.get("DJANGO_DEBUG", "false").lower() == "true"
@@ -17,8 +23,10 @@ INSTALLED_APPS = [
     "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles",
     "rest_framework", "rest_framework_simplejwt.token_blacklist", "drf_spectacular",
     "drf_spectacular_sidecar",  # Swagger UI servido localmente (la CSP de Caddy no permite CDN)
-    "apps.cuentas", "apps.gestion", "apps.envios", "apps.riesgo",
-    "apps.ia", "apps.telegram", "apps.proveedor",
+    # Modelos del esquema mandale (managed = False), según docs/modelo_datos.md §5
+    "apps.referencia", "apps.cuentas", "apps.operaciones", "apps.riesgo", "apps.telegram",
+    # Casos de uso y API
+    "apps.gestion", "apps.envios", "apps.ia", "apps.proveedor",
 ]
 
 MIDDLEWARE = [
@@ -64,8 +72,12 @@ DATABASES = {
         "HOST": _bd.hostname or "db",
         "PORT": str(_bd.port or 5432),
         "CONN_MAX_AGE": 60,
-        # Tablas del negocio en "mandale" (scripts de db/), las de Django en "public"
-        "OPTIONS": {"options": "-c search_path=mandale,public"},
+        # Tablas del negocio en "mandale" (scripts de db/), las de Django en "public".
+        # public va primero: PostgreSQL crea los objetos en el primer esquema del search_path, y
+        # mandale_app no tiene CREATE sobre mandale (migrate fallaría). Los nombres no chocan, así que
+        # "operacion", "usuario", etc. se resuelven en mandale. Ver db/PENDIENTES.md.
+        "OPTIONS": {"options": "-c search_path=public,mandale"},
+        "TEST": {"NAME": "test_mandale"},
     }
 }
 
@@ -90,11 +102,11 @@ REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "EXCEPTION_HANDLER": "apps.cuentas.errores.manejador",  # formato {"error", "mensaje"}
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
-        "apps.telegram.autenticacion.ClaveServicio",       # bot: X-Service-Key + X-Chat-Id
+        "apps.telegram.autenticacion.AutenticacionJWT",     # PWA: Bearer (401 token_expirado si venció)
+        "apps.telegram.autenticacion.ClaveServicio",        # bot: X-Service-Key + X-Chat-Id
     ],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
-    "DEFAULT_THROTTLE_RATES": {"auth": "5/min"},           # ScopedRateThrottle en /api/auth/token
+    "DEFAULT_THROTTLE_RATES": {"auth": "5/min", "ia": "30/min"},  # ScopedRateThrottle
     "COERCE_DECIMAL_TO_STRING": False,
 }
 SPECTACULAR_SETTINGS = {
@@ -103,6 +115,15 @@ SPECTACULAR_SETTINGS = {
     "SWAGGER_UI_DIST": "SIDECAR",
     "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
     "REDOC_DIST": "SIDECAR",
+}
+
+# Caché en archivos y no en memoria: Gunicorn corre 2 workers y todos deben ver los mismos límites de uso
+# (5 intentos de inicio de sesión por minuto) y las tasas en caché.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
+        "LOCATION": os.environ.get("CACHE_DIR", str(Path(tempfile.gettempdir()) / "mandale-cache")),
+    }
 }
 
 # Autenticación OAuth2 con JWT (docs/contratos_api.md, sección 2)
@@ -115,6 +136,7 @@ SIMPLE_JWT = {
     "BLACKLIST_AFTER_ROTATION": True,
     "UPDATE_LAST_LOGIN": True,
     "ALGORITHM": "HS256",
+    "USER_ID_CLAIM": "sub",
     "SIGNING_KEY": os.environ["JWT_SIGNING_KEY"],          # distinta de DJANGO_SECRET_KEY
     "AUTH_HEADER_TYPES": ("Bearer",),
 }
@@ -133,7 +155,24 @@ MODELO_PATH = os.environ.get("MODELO_PATH")
 SEMILLA_PATH = os.environ.get("SEMILLA_PATH")
 SERVICE_KEY = os.environ.get("SERVICE_KEY")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+# Se prueban en orden si el principal está retirado (404), sin cuota (429) o saturado (500/503).
+GEMINI_MODELOS_RESPALDO = os.environ.get("GEMINI_MODELOS_RESPALDO", "gemini-3.8-flash,gemini-3.1-flash-lite")
+GEMINI_TIMEOUT = float(os.environ.get("GEMINI_TIMEOUT", "20"))
+
+# Pausa de seguridad de los envíos de riesgo alto (operacion.disponible_desde)
+PAUSA_RIESGO_ALTO_SEGUNDOS = int(os.environ.get("PAUSA_RIESGO_ALTO_SEGUNDOS", "900"))
+# Estado de las redes del proveedor sandbox, p. ej. "CO:degradado,BR:caido" (vacío = todas funcionando)
+REDES_ESTADO = os.environ.get("REDES_ESTADO", "")
+
+# Las pruebas crean el esquema mandale en la base de prueba con db/herramientas/crear_bd.py
+TEST_RUNNER = "config.test_runner.RunnerConEsquemaMandale"
+
+# Servicios externos (fase 2): tiempo máximo por llamada y vigencia de la caché.
+INTEGRACIONES_TIMEOUT = float(os.environ.get("INTEGRACIONES_TIMEOUT", "6"))
+INTEGRACIONES_OFFLINE = os.environ.get("INTEGRACIONES_OFFLINE", "false").lower() == "true"
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN")
+BOT_USERNAME = os.environ.get("BOT_USERNAME", "MandaleBot")
 
 # Logs a stdout (Docker los recoge). No registrar mensajes, montos ni tokens.
 LOGGING = {
@@ -141,4 +180,9 @@ LOGGING = {
     "disable_existing_loggers": False,
     "handlers": {"console": {"class": "logging.StreamHandler"}},
     "root": {"handlers": ["console"], "level": os.environ.get("LOG_LEVEL", "INFO")},
+    # httpx registra URLs completas en INFO (pueden incluir claves consultadas): solo advertencias.
+    "loggers": {
+        "httpx": {"level": "WARNING"},
+        "httpcore": {"level": "WARNING"},
+    },
 }

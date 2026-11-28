@@ -1,6 +1,6 @@
-# Pendientes de backend/
+# Backend: estado del contrato
 
-Contrato vigente: `docs/contratos_api.md`. Configuración base: `infra/CONTENEDORES.md` §5.
+Contrato vigente: `docs/contratos_api.md`. Decisiones: `docs/DECISIONES.md`. Configuración base: `infra/CONTENEDORES.md` §5.
 
 ## Hecho al aplicar contratos_api.md (configuración, no endpoints)
 
@@ -18,8 +18,9 @@ Contrato vigente: `docs/contratos_api.md`. Configuración base: `infra/CONTENEDO
 
 ## Hecho al aplicar docs/DECISIONES.md (28-11-2026)
 
-- **D10:** se borró `apps/telegram/permisos.py` (`EsBot`). El bot se autentica solo con `ClaveServicio`;
-  las vistas usan `IsAuthenticated`. Ninguna vista ni prueba lo importaba.
+- **D10:** se borró `apps/telegram/permisos.py` (`EsBot`). El bot se autentica solo con `ClaveServicio`.
+  Los permisos de la tabla §2.4 (`SoloPersona`, `PersonaOBotVinculado`, `SoloBot`, `Cualquiera`) viven en
+  `apps/cuentas/permisos.py`.
 - **S2:** `handler404` y `handler500` (`apps/cuentas/errores.py`, registrados en `config/urls.py`): bajo
   `/api` responden `{"error": "no_encontrado" | "error_interno", "mensaje": ...}`; fuera de `/api`, la
   respuesta normal de Django. El 500 no incluye traza ni datos. Pruebas: `apps/cuentas/tests/test_errores.py`
@@ -29,28 +30,29 @@ Contrato vigente: `docs/contratos_api.md`. Configuración base: `infra/CONTENEDO
   `POSTGRES_LECTURA_PASSWORD` del entorno antes de arrancar Gunicorn.
 - **D7:** `preferencia.actualizado_en` lo pone un trigger de la base; no hace falta escribirlo en el PATCH.
 
-## Por implementar (contrato)
+- **D2/D11:** no hay `POST /api/demo/reiniciar` ni `DEMO_HABILITADA`; la demo se reinicia con
+  `db/herramientas/reiniciar_demo.sh`.
+- **D3:** `GET /api/me/movimientos` solo `completada`; `GET /api/envios?estado=pausada` (§7.10), PWA o bot
+  vinculado, con el nivel de la evaluación más reciente. La PWA lo muestra como aviso en el inicio.
+- **D4:** al confirmar el token se desactiva el vínculo activo del chat y el de la persona, en la misma transacción.
 
-- §2.1 `POST /api/auth/token`, `/api/auth/token/renovar`, `/api/auth/salir` y `GET /api/me`:
-  refresh solo en la cookie `__Host-mandale_refresh` (settings `REFRESH_COOKIE`), nunca en el cuerpo;
-  `X-Requested-With: mandale-pwa` obligatorio (403 `origen_no_permitido`);
-  `ScopedRateThrottle` con `throttle_scope = "auth"`.
-- §3 `token_expirado` y `sesion_expirada`: simplejwt devuelve `token_not_valid` tanto si el token
-  venció como si es inválido; hay que distinguirlos en el manejador de errores.
-- §2.3 `ClaveServicio`: traducir `X-Chat-Id` al usuario vinculado (`vinculo_telegram`) y responder
-  403 `no_vinculado` en `/api/me/*`. Requiere las tablas del esquema `mandale`.
-- §2.1 `cargar_semilla`: después de `cargar_csv.py`, crear el usuario de Django de cada usuaria con
-  acceso (Valeria, `valeria@demo.mandale.test`) con `DEMO_PASSWORD` y llenar `usuario.auth_user_id`.
-  Validar que `DEMO_PASSWORD` tenga al menos 12 caracteres.
-- §4 a §9: catálogos, gestión, destinatarios, envíos, Telegram e IA. Ya no hay endpoint de demo (§10, D2).
+## Contrato implementado
 
-## Reglas de docs/DECISIONES.md para los endpoints que faltan
+- §2 autenticación: JWT con refresh solo en la cookie `__Host-mandale_refresh`, `X-Requested-With: mandale-pwa`,
+  límite `auth` 5/min, `token_expirado` y `sesion_expirada`. El bot: `X-Service-Key` + `X-Chat-Id` vinculado
+  (403 `no_vinculado`).
+- §2.1 `cargar_semilla`: crea el usuario de Django de Valeria con `DEMO_PASSWORD` (mínimo 12) y llena
+  `usuario.auth_user_id`.
+- §4 a §9: catálogos, gestión, destinatarios, envíos (cotizar, evaluar, propósito, confirmar, esperar, parcial,
+  cancelar, detalle y pausados), Telegram e IA. `POST /api/ia/interpretar` también lo usa la PWA (chat del asistente).
+- IA con Gemini (`GEMINI_MODEL` y cadena `GEMINI_MODELOS_RESPALDO`) y respaldo local; el LLM no calcula cifras.
+- Integraciones externas en `apps/proveedor/integraciones/` (CriptoYa, ExchangeRate-API, DolarApi, TRM, BrasilAPI,
+  Nager.Date), con `INTEGRACIONES_OFFLINE=true` para las pruebas.
 
-- **D1:** la tasa siempre desde `v_tasa_vigente` (la última de la serie); nunca `vigente_desde <= now()`.
-- **D3:** `GET /api/me/movimientos` solo `completada` (ya lo hace `v_movimiento`); endpoint nuevo
-  `GET /api/envios?estado=pausada` (contrato §7.10), PWA o bot vinculado, solo lectura.
-- **D4:** al confirmar el token de vinculación, desactivar el vínculo activo de la persona y crear el nuevo
-  en la misma transacción (la base lo exige con `uq_vinculo_usuario_activo`).
-- **D5:** la evaluación que vale es la más reciente de la operación.
-- **D6:** operaciones y asientos solo con `fn_registrar_operacion`; ante `UniqueViolation` (23505) por dos
-  llamadas simultáneas con la misma clave, reintentar una vez.
+## Pendiente
+
+- **D6:** las operaciones y los asientos se crean con el ORM (`apps/envios/servicios.py`,
+  `apps/operaciones/servicios.py`), no con `fn_registrar_operacion`. La idempotencia ya cumple las reglas de D6
+  (misma clave y datos → la misma operación; otros datos → `409 clave_repetida_otros_datos`), pero falta pasar
+  a la función y el reintento único ante `UniqueViolation`.
+- Pruebas del backend: corren como `mandale_admin` porque Django crea la base de prueba (ver README).

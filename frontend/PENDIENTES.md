@@ -1,0 +1,17 @@
+# PWA de envíos
+
+## Contratos disponibles
+
+- La PWA usa la API del mismo origen bajo `/api`. En desarrollo, Vite reenvía esas llamadas al Caddy local. Se puede configurar otra base con `VITE_API_URL` al compilar.
+- La persona inicia sesión con la cuenta demo y la contraseña de `DEMO_PASSWORD`. El acceso JWT vive en memoria. La renovación usa la cookie segura del backend y una promesa compartida.
+- La cotización empieza con `modo: recibe`. La evaluación recibe `monto_usd` y vuelve a cotizar. El monto definitivo de destino se presenta antes de confirmar. Los importes en USD y la comisión aparecen desglosados porque la API devuelve ambos valores por separado.
+- La transferencia pendiente vence a los 30 minutos según §7.1. El detalle no incluye la fecha de creación ni el vencimiento del pendiente. Para envíos iniciados aquí, el navegador estima el límite desde la evaluación. El servidor decide si admite la confirmación. Actualizar la cotización cancela el pendiente anterior y conserva el monto y el destinatario.
+- El historial de movimientos devuelve solo operaciones completadas. La PWA complementa el historial con las referencias creadas por la persona en este navegador y consulta el estado de cada una al backend. Para retomar pendientes en otro dispositivo haría falta un listado autenticado de operaciones pendientes y un mecanismo para confirmar allí con la clave original.
+- La PWA prepara borradores con el endpoint de §9.3. El texto del portapapeles y la cuenta propuesta solo se mantienen en memoria durante la revisión. Una moneda ambigua requiere selección explícita.
+- El proveedor es simulado. Un envío completado representa una acreditación dentro de la demo.
+- `evaluar` envía `senales` (§7.3): `pego_cuenta` solo si la cuenta se pegó al crear el destinatario en este envío, y `cambios_pestana` cuenta las vueltas a la app desde que se abrió "Enviar". También envía el `mensaje` opcional (máx. 200) y el encabezado `X-Dispositivo`, una huella aleatoria guardada en este navegador para la regla R4.
+- El acceso se renueva unos 60 s antes de `expires_in` (§2.2.3).
+- Riesgo alto: la PWA ofrece `parcial` hasta `monto_parcial_max_usd`, y al cancelar muestra `monto_protegido_usd` si `estafa_evitada`.
+- Pantallas nuevas: "Mi dinero" (§5.1–5.7), "¿Es estafa?" (§9.2, con respaldo propio ante `503`) y "Ajustes" (§5.8 y Telegram §8.1, 8.2, 8.4).
+- La cotización muestra el ahorro frente a `referencia_banco_tradicional`, que es un supuesto del prototipo.
+- Pendiente: verificar el registro del service worker en un navegador normal; el navegador integrado de pruebas lo rechaza aunque `/sw.js` responde 200.

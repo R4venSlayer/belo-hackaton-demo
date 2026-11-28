@@ -109,3 +109,65 @@ WHERE usuario_id = %(usuario_id)s
   AND tipo = 'conversion' AND estado = 'completada'
   AND moneda_destino = 'USD'
   AND fecha >= %(desde)s;
+
+-- ---------------------------------------------------------------------------
+-- Consultas que usa el backend (apps/gestion, apps/envios). Solo lectura sobre las vistas.
+-- ---------------------------------------------------------------------------
+
+-- name: movimientos_pagina
+-- Backend (contrato §5.3 completo): filtros tipo/desde/hasta y cursor (fecha, id), el cursor es la última fila de
+-- la página anterior. La consulta "movimientos" de arriba queda como la versión simple que usan las pruebas de db/.
+SELECT m.id, m.fecha, m.tipo, m.estado, m.categoria, m.descripcion, m.contraparte, m.monto_usd, m.moneda, m.monto,
+       m.alerta
+FROM mandale.v_movimiento m
+WHERE m.usuario_id = %(usuario_id)s
+  AND m.estado = 'completada'
+  AND (%(categoria)s::text IS NULL OR m.categoria = %(categoria)s::text)
+  AND (%(tipo)s::text IS NULL OR m.tipo = %(tipo)s::text)
+  AND (%(desde)s::timestamptz IS NULL OR m.fecha >= %(desde)s::timestamptz)
+  AND (%(hasta)s::timestamptz IS NULL OR m.fecha < %(hasta)s::timestamptz)
+  AND (%(cursor_fecha)s::timestamptz IS NULL OR (m.fecha, m.id) < (%(cursor_fecha)s::timestamptz, %(cursor_id)s::uuid))
+ORDER BY m.fecha DESC, m.id DESC
+LIMIT %(limite)s;
+
+-- name: alertas_cobro_duplicado
+-- Contrato §5.7: suscripciones cobradas más de una vez el mismo mes, con sus operaciones.
+SELECT d.mes, c.nombre AS comercio, d.monto, d.moneda, d.veces,
+       ARRAY(SELECT o.id FROM mandale.operacion o
+             WHERE o.usuario_id = d.usuario_id AND o.comercio_id = d.comercio_id AND o.tipo = 'gasto'
+               AND o.estado = 'completada' AND o.monto_origen = d.monto
+               AND date_trunc('month', o.fecha AT TIME ZONE 'UTC')::date = d.mes
+             ORDER BY o.fecha) AS operaciones
+FROM mandale.v_cobro_duplicado d
+JOIN mandale.comercio c ON c.id = d.comercio_id
+WHERE d.usuario_id = %(usuario_id)s
+ORDER BY d.mes DESC, c.nombre;
+
+-- name: serie_tasa
+-- Tasa de cierre por mes (la última del mes) desde una fecha, para el gráfico de rendimiento.
+SELECT to_char(date_trunc('month', vigente_desde AT TIME ZONE 'UTC'), 'YYYY-MM') AS mes,
+       (array_agg(unidades_por_usd ORDER BY vigente_desde DESC))[1] AS tasa
+FROM mandale.tasa_cambio
+WHERE moneda = %(moneda)s AND vigente_desde >= %(desde)s::timestamptz
+GROUP BY 1
+ORDER BY 1;
+
+-- name: tasa_vigente
+-- Misma regla que v_tasa_vigente (docs/DECISIONES.md D1: la última de la serie), con la fuente para la cotización.
+SELECT moneda, unidades_por_usd, vigente_desde, fuente
+FROM mandale.tasa_cambio
+WHERE moneda = %(moneda)s
+ORDER BY vigente_desde DESC
+LIMIT 1;
+
+-- name: conversiones_a_usd_por_moneda
+-- Rendimiento (contrato §5.6) por moneda de origen, con la fecha de la primera conversión.
+SELECT COALESCE(SUM(monto_destino), 0) AS guardado_usd,
+       COALESCE(SUM(monto_origen), 0)  AS pagado_origen,
+       MIN(fecha)                      AS desde
+FROM mandale.operacion
+WHERE usuario_id = %(usuario_id)s
+  AND tipo = 'conversion' AND estado = 'completada'
+  AND moneda_destino IN ('USD', 'USDT')
+  AND moneda_origen = %(moneda_origen)s
+  AND fecha >= %(desde)s;

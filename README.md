@@ -76,6 +76,16 @@ sh db/herramientas/reiniciar_demo.sh             # detiene app y bot, restaura, 
 
 `respaldos/` no se sube: los respaldos incluyen hashes de contraseñas.
 
+### Pruebas
+
+```bash
+cd infra
+docker compose --profile pruebas run --rm pruebas_db          # db/ (esquema, triggers, vistas, permisos, semilla)
+# backend: Django crea la base de prueba, así que corre como administrador
+docker compose exec app sh -c 'DATABASE_URL="$DATABASE_ADMIN_URL" python manage.py test apps --noinput'
+cd ../frontend && npm run typecheck && npm run build           # PWA
+```
+
 ## Datos de la demo
 
 Todos los datos son simulados. La semilla (solo Valeria, con las cifras de los mockups) ya está

@@ -61,7 +61,7 @@ mandale/
 │   │   ├── gestion/         # resumen, movimientos, por destinatario, rendimiento
 │   │   ├── envios/          # cotizar, evaluar, ejecutar, pausar, confirmar
 │   │   ├── riesgo/          # perfil, reglas R1–R11, plantillas, carga del .joblib
-│   │   ├── ia/              # interpretar preguntas y analizar estafas (Gemini)
+│   │   ├── ia/              # interpretar pedidos y analizar estafas (Gemini)
 │   │   ├── telegram/        # vinculación, clave de servicio, avisos
 │   │   └── proveedor/       # capa adaptadora: base.py, simulado.py
 │   ├── entrypoint.sh
