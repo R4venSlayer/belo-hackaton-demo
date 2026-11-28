@@ -80,6 +80,20 @@ services:
       - app
     restart: unless-stopped
 
+  # Túnel de Cloudflare para la demo temporal. No arranca con "up": usar
+  # "docker compose --profile tunnel up -d tunnel". Requiere TUNNEL_TOKEN en infra/.env y
+  # el hostname público configurado en el panel (Zero Trust → Networks → Tunnels).
+  # Detalle y límites en infra/DESPLIEGUE_TUNEL.md.
+  tunnel:
+    profiles: ["tunnel"]
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN:-}
+    depends_on:
+      - web
+    restart: unless-stopped
+
 volumes:
   pgdata:
   caddy_data:

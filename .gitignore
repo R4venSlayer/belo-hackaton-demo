@@ -238,3 +238,6 @@ respaldos/
 !infra/env/
 infra/env/*.env
 !infra/env/*.env.example
+
+# Túnel de demo: binario, certificado y credenciales de cloudflared
+.deploy/

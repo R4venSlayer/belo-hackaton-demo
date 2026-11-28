@@ -43,6 +43,12 @@ Cada servicio recibe solo lo suyo ([docs/DECISIONES.md](docs/DECISIONES.md) S1).
 - En local: `DJANGO_ALLOWED_HOSTS=localhost,app` y `DJANGO_CSRF_TRUSTED_ORIGINS=http://localhost`.
 - Comprobación: `docker compose exec bot env` no muestra variables de la base ni claves del backend.
 
+## Demo pública temporal
+
+Para mostrar la demo sin abrir puertos ni pagar hosting, se expone por un túnel de Cloudflare
+(HTTPS en `mandale.trebollabs.com` o en una URL `trycloudflare.com`). Pasos, límites y cómo
+apagarlo: [infra/DESPLIEGUE_TUNEL.md](infra/DESPLIEGUE_TUNEL.md).
+
 ## Estructura
 
 | Carpeta | Contenido |
