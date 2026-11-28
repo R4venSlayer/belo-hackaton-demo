@@ -295,9 +295,11 @@ def test_montos_exactos_con_6_decimales(base_op):
 
 # --- Asiento -------------------------------------------------------------------
 
-def crear_asiento(b, operacion_id, monto="-201.00", saldo="0"):
+def crear_asiento(b, operacion_id, monto="201.00"):
+    # Positivo: desde el Hito 4 el trigger rechaza dejar la cuenta (que nace en 0) en negativo,
+    # y calcula saldo_resultante (el valor enviado aquí se ignora).
     b["conn"].execute("INSERT INTO mandale.asiento (operacion_id, cuenta_id, monto, saldo_resultante) "
-                      "VALUES (%s, %s, %s, %s)", (operacion_id, b["cuenta"], monto, saldo))
+                      "VALUES (%s, %s, %s, 0)", (operacion_id, b["cuenta"], monto))
 
 
 def test_asiento_repetido_para_la_misma_cuenta_rechazado(base_op):

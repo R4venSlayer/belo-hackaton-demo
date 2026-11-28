@@ -83,6 +83,35 @@ Decisiones abiertas y diferencias con docs/modelo_datos.md.
 - Semilla y set completo revisados contra todas las reglas: 0 violaciones, sin claves de
   idempotencia ni pares (operación, cuenta) repetidos, padres antes que hijas.
 
+## Hito 4 (funciones y triggers)
+
+- **Errores para el backend:** el mensaje es el código del contrato (§3), así el backend lo puede
+  traducir directo. `saldo_insuficiente` y `asiento_inmutable` (SQLSTATE P0001, como pide el plan);
+  además `cuenta_inexistente` (23503), `cuenta_ajena` (23514) y `clave_repetida_otros_datos` (23505).
+  El detalle de los errores lleva solo ids, **nunca montos** (regla de logs sin cifras).
+- **Validación agregada en `fn_aplicar_asiento`:** el asiento solo puede mover cuentas del mismo
+  usuario de la operación (`cuenta_ajena`). No estaba en el plan; evita errores del backend.
+- **`saldo_resultante` lo calcula siempre el trigger:** si quien inserta envía un valor, se ignora.
+- **`fn_registrar_operacion(p_operacion JSONB, p_asientos JSONB DEFAULT '[]')` → UUID:** firma
+  propuesta (el plan solo decía "opcional pero recomendado"). Los montos van como texto en el JSON
+  para no perder precisión. Los asientos sin `creado_en` toman la `fecha` de la operación.
+  Idempotencia del contrato §1: misma clave y mismos datos esenciales (tipo, monto_origen,
+  moneda_origen, destinatario_id, comercio_id) → devuelve el id existente sin duplicar; datos
+  distintos → `clave_repetida_otros_datos`. → Confirmar con el backend la firma y los datos esenciales.
+  Si dos llamadas con la misma clave llegan **a la vez**, la segunda falla con la `UniqueViolation`
+  de `uq_operacion_idempotencia` (no devuelve el id): el backend debe reintentar una vez.
+- **Conflicto con el contrato §10 (`POST /api/demo/reiniciar`):** "borra las operaciones creadas
+  durante la demo", pero los asientos son inmutables (no se pueden borrar) y `mandale_app` no tendrá
+  `DELETE` sobre `asiento` ni `operacion` (Hito 9). → Decidir: (a) reiniciar con asientos inversos
+  (respeta el libro mayor, pero las operaciones quedan), o (b) un script de administración que corre
+  como `mandale_admin` y desactiva el trigger solo durante el reinicio.
+- **`TRUNCATE`** no dispara triggers de fila: la protección contra vaciar `asiento` queda a cargo de
+  los permisos del Hito 9 (`mandale_app` sin `TRUNCATE`).
+- **Pruebas de concurrencia:** con COMMIT real en conexiones separadas. Verifican que la segunda
+  transacción **queda esperando el bloqueo** (`pg_stat_activity.wait_event_type = 'Lock'`) y luego
+  recibe `saldo_insuficiente`, y que 10 gastos en paralelo no pierden ninguna actualización.
+  Repetidas 5 veces sin fallas.
+
 ## Indicaciones para hitos siguientes
 
 - **Hito 7:** `pais`, `moneda` y `categoria` también vienen en CSV: cargarlas con
