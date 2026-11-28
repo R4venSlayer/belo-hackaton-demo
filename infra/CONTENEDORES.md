@@ -10,7 +10,7 @@
 
 | Servicio | Contenedor | Imagen base | Tecnologías |
 |---|---|---|---|
-| **Backend** (API, riesgo, IA) | `app` | `python:3.12-slim` | Django 5, Django REST Framework, drf-spectacular (OpenAPI y Swagger), Gunicorn, WhiteNoise, ORM de Django + psycopg 3, pandas, NumPy, scikit-learn, XGBoost, joblib, httpx, `openai` (OpenAI) |
+| **Backend** (API, riesgo, IA) | `app` | `python:3.12-slim` | Django 5, Django REST Framework, drf-spectacular (OpenAPI y Swagger), Gunicorn, WhiteNoise, ORM de Django + psycopg 3, pandas, NumPy, scikit-learn, XGBoost, joblib, httpx, `google-genai` (Gemini) |
 | **Base de datos** | `db` | `postgres:16-alpine` | PostgreSQL 16 (esquema `mandale` para el negocio, `public` para Django) |
 | **Bot de Telegram** | `bot` | `python:3.12-slim` | python-telegram-bot (v21+), httpx, Pydantic v2, python-dotenv |
 | **Frontend + HTTPS** | `web` | `node:22-alpine` (compilar) → `caddy:2-alpine` (servir) | React, Vite, vite-plugin-pwa; Caddy 2 como servidor web, proxy al backend y certificados HTTPS automáticos |
@@ -61,7 +61,7 @@ mandale/
 │   │   ├── gestion/         # resumen, movimientos, por destinatario, rendimiento
 │   │   ├── envios/          # cotizar, evaluar, ejecutar, pausar, confirmar
 │   │   ├── riesgo/          # perfil, reglas R1–R11, plantillas, carga del .joblib
-│   │   ├── ia/              # interpretar pedidos y analizar estafas (OpenAI)
+│   │   ├── ia/              # interpretar pedidos y analizar estafas (Gemini)
 │   │   ├── telegram/        # vinculación, clave de servicio, avisos
 │   │   └── proveedor/       # capa adaptadora: base.py, simulado.py
 │   ├── entrypoint.sh
@@ -283,12 +283,12 @@ SPECTACULAR_SETTINGS = {"TITLE": "Mándale API", "VERSION": "0.1.0"}
 MODELO_PATH = os.environ.get("MODELO_PATH")
 SEMILLA_PATH = os.environ.get("SEMILLA_PATH")
 SERVICE_KEY = os.environ.get("SERVICE_KEY")
-OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY")
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN")
 ```
 
 **Paquetes mínimos en `backend/requirements.txt`** (fijar versiones exactas con `pip freeze`):
-`django`, `djangorestframework`, `psycopg[binary]`, `drf-spectacular`, `gunicorn`, `whitenoise`, `pandas`, `numpy`, `scikit-learn`, `xgboost`, `joblib`, `httpx`, `openai`.
+`django`, `djangorestframework`, `psycopg[binary]`, `drf-spectacular`, `gunicorn`, `whitenoise`, `pandas`, `numpy`, `scikit-learn`, `xgboost`, `joblib`, `httpx`, `google-genai`.
 
 ---
 
@@ -425,7 +425,7 @@ DATABASE_URL=postgresql://mandale_admin:<POSTGRES_PASSWORD>@db:5432/mandale   # 
 # Backend
 MODELO_PATH=/app/artefactos/riesgo.joblib
 SEMILLA_PATH=/app/semilla
-OPENAI_API_KEY=
+GEMINI_API_KEY=
 LOG_LEVEL=INFO
 
 # Compartido backend ↔ bot (generar con: openssl rand -hex 32)

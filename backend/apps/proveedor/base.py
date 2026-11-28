@@ -12,11 +12,10 @@ from dataclasses import dataclass
 @dataclass
 class ResultadoEjecucion:
     exito: bool
-    referencia: str
     detalle: str = ""
 
 
 class Proveedor(ABC):
     @abstractmethod
-    def ejecutar(self, envio) -> ResultadoEjecucion:
-        """Ejecuta un envío ya debitado del saldo. Si falla, el llamador revierte el débito."""
+    def ejecutar(self, operacion) -> ResultadoEjecucion:
+        """Liquida un envío. Se llama dentro de la transacción del débito: si falla, no queda nada asentado."""

@@ -43,6 +43,11 @@ FROM mandale.v_cobro_duplicado d
 JOIN mandale.comercio c ON c.id = d.comercio_id
 WHERE d.usuario_id = %(usuario_id)s AND d.mes = %(mes)s::date;
 
+-- name: tasa_vigente
+SELECT moneda, unidades_por_usd, vigente_desde, fuente
+FROM mandale.v_tasa_vigente
+WHERE moneda = %(moneda)s;
+
 -- name: perfil_envios
 SELECT n_envios, promedio_usd, umbral_p95, paises_conocidos
 FROM mandale.v_perfil_envios

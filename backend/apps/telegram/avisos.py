@@ -1,24 +1,27 @@
-"""Avisos al usuario por Telegram (Bot API sendMessage). Nunca bloquean ni rompen un envío si fallan."""
+"""Avisos por Telegram (Bot API sendMessage) registrados en mandale.notificacion.
+
+Nunca bloquean ni rompen un envío: se mandan después del commit y el resultado queda en notificacion.estado.
+"""
 from __future__ import annotations
 
 import logging
-import secrets
 
 import httpx
 from django.conf import settings
 from django.db import transaction
+from django.utils import timezone
+
+from .models import Notificacion, VinculoTelegram
 
 log = logging.getLogger(__name__)
 
 
-def enviar(chat_id: int, texto: str, botones: list[list[dict]] | None = None) -> bool:
+def enviar(chat_id: int, texto: str) -> bool:
     if not settings.TELEGRAM_TOKEN or not chat_id:
         return False
-    cuerpo: dict = {"chat_id": chat_id, "text": texto}
-    if botones:
-        cuerpo["reply_markup"] = {"inline_keyboard": botones}
     try:
-        r = httpx.post(f"https://api.telegram.org/bot{settings.TELEGRAM_TOKEN}/sendMessage", json=cuerpo, timeout=5)
+        r = httpx.post(f"https://api.telegram.org/bot{settings.TELEGRAM_TOKEN}/sendMessage",
+                       json={"chat_id": chat_id, "text": texto}, timeout=5)
         if r.status_code != 200:
             log.warning("Telegram respondió %s al enviar un aviso.", r.status_code)  # sin URL: contiene el token
             return False
@@ -28,39 +31,32 @@ def enviar(chat_id: int, texto: str, botones: list[list[dict]] | None = None) ->
         return False
 
 
-def _monto(valor, moneda) -> str:
-    return f"{moneda} {valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+def formato_monto(valor, moneda: str, decimales: int = 2) -> str:
+    """3.105,36 USD (formato de bot/PLAN.md §7)."""
+    texto = f"{valor:,.{decimales}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return f"{texto} {moneda}"
 
 
-def pedir_confirmacion(envio) -> None:
-    """Riesgo alto: manda botones para confirmar o cancelar desde Telegram. Se envía al confirmar la transacción."""
-    chat = envio.usuario.telegram_chat_id
-    if not chat:
+def notificar_envio_entregado(operacion) -> None:
+    """Plantilla de bot/PLAN.md (Hito 8): 'Tu envío a {destinatario} fue entregado: recibió {monto_destino}.'"""
+    vinculo = VinculoTelegram.objects.filter(usuario_id=operacion.usuario_id, activo=True).first()
+    if not vinculo:
         return
-    envio.token_segundo_canal = secrets.token_hex(8)
-    envio.save(update_fields=["token_segundo_canal", "actualizado"])
-    destino = envio.titular or envio.clave_ingresada
-    texto = (
-        "⚠️ Pausa de seguridad en Mándale\n\n"
-        f"Alguien quiere enviar {_monto(envio.monto, envio.moneda)} a {destino} desde tu cuenta, "
-        "y el envío tiene señales de estafa.\n\n"
-        f"{envio.evaluacion.get('riesgo', {}).get('pregunta', '')}\n\n"
-        "Si no fuiste tú, o no verificaste con la persona por otro medio, cancela."
-    )
-    botones = [[
-        {"text": "✅ Fui yo y lo verifiqué", "callback_data": f"conf:{envio.pk}:{envio.token_segundo_canal}"},
-        {"text": "❌ Cancelar envío", "callback_data": f"canc:{envio.pk}:{envio.token_segundo_canal}"},
-    ]]
-    transaction.on_commit(lambda: enviar(chat, texto, botones))
+    from apps.cuentas.models import Preferencia
 
-
-def avisar_completado(envio) -> None:
-    chat = envio.usuario.telegram_chat_id
-    if not chat:
-        return
-    texto = (
-        f"✅ Enviaste US$ {envio.envia_usd} a {envio.titular or envio.clave}.\n"
-        f"Recibe: {_monto(envio.recibe_monto, envio.recibe_moneda)}\n"
-        f"Comprobante: {envio.referencia}"
+    ocultar = Preferencia.objects.filter(usuario_id=operacion.usuario_id, ocultar_montos_telegram=True).exists()
+    dec = operacion.moneda_destino.decimales if operacion.moneda_destino_id else 2
+    monto = "•••" if ocultar else formato_monto(operacion.monto_destino, operacion.moneda_destino_id, dec)
+    nombre = operacion.destinatario.nombre
+    noti = Notificacion.objects.create(
+        usuario_id=operacion.usuario_id, canal="telegram", tipo="envio_entregado", estado="pendiente",
+        payload={"operacion_id": str(operacion.id), "destinatario": nombre,
+                 "monto_destino": str(operacion.monto_destino), "moneda_destino": operacion.moneda_destino_id},
     )
-    transaction.on_commit(lambda: enviar(chat, texto))
+    texto = f"Tu envío a {nombre} fue entregado: recibió {monto}."
+
+    def mandar():
+        ok = enviar(vinculo.chat_id, texto)
+        Notificacion.objects.filter(pk=noti.pk).update(estado="enviada" if ok else "fallida", enviada_en=timezone.now() if ok else None)
+
+    transaction.on_commit(mandar)

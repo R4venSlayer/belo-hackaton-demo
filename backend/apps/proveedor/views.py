@@ -8,12 +8,13 @@ from rest_framework.views import APIView
 
 from apps.envios.dominio.cotizacion import Tasa
 from apps.envios.dominio.paises import PAISES
+from apps.referencia.models import Pais
 
 from .integraciones import mercado
 from .integraciones.feriados import feriados
 from .integraciones.http import ServicioNoDisponible
-from .models import EstadoRed
 from .tasas import obtener_tasa
+from .titulares import estado_red
 
 
 def tasa_dict(t: Tasa) -> dict:
@@ -29,14 +30,13 @@ class PaisesView(APIView):
         responses=inline_serializer("Pais", {"codigo": serializers.CharField(), "nombre": serializers.CharField()}, many=True),
     )
     def get(self, request):
-        estados = {e.pais: e for e in EstadoRed.objects.all()}
         hoy = timezone.localdate()
         datos = []
-        for codigo, p in PAISES.items():
-            e = estados.get(codigo)
+        for pais in Pais.objects.filter(activo=True).order_by("codigo"):
+            codigo, p = pais.codigo, PAISES[pais.codigo]
             datos.append({
-                "codigo": codigo, **p,
-                "estado_red": e.estado if e else "ok", "nota_red": e.nota if e else "",
+                "codigo": codigo, **p, "nombre": pais.nombre, "moneda": pais.moneda_local_id,
+                "estado_red": estado_red(codigo),
                 "feriado_hoy": hoy in feriados(codigo, hoy.year),
                 "tasa": tasa_dict(obtener_tasa(p["moneda"])),
             })
@@ -64,7 +64,7 @@ class MercadoView(APIView):
             "colombia_trm": _seguro(mercado.trm_colombia),
             "referencia": _seguro(mercado.referencias_usd),
             "fuentes": [
-                {"nombre": "CriptoYa", "url": "https://criptoya.com", "uso": "Precio de USDC por exchange"},
+                {"nombre": "CriptoYa", "url": "https://criptoya.com", "uso": "Precio de USDT por exchange"},
                 {"nombre": "ExchangeRate-API", "url": "https://www.exchangerate-api.com", "uso": "Tasa de referencia"},
                 {"nombre": "DolarApi", "url": "https://dolarapi.com", "uso": "Dólar en Argentina"},
                 {"nombre": "datos.gov.co", "url": "https://www.datos.gov.co", "uso": "TRM oficial de Colombia"},

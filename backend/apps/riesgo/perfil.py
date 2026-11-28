@@ -1,52 +1,71 @@
-"""Perfil de la persona a partir de su historial real de envíos, y aporte opcional del modelo de ML."""
+"""Perfil de riesgo desde la base (v_perfil_envios y consultas con nombre) y aporte del modelo XGBoost (R11)."""
 from __future__ import annotations
 
 import logging
 from datetime import timedelta
 from decimal import Decimal
+from pathlib import Path
 
-from django.db.models import Avg
+from django.conf import settings
 from django.utils import timezone
+
+from apps.referencia import consultas
+
+from .reglas import Perfil
 
 log = logging.getLogger(__name__)
 
 # Contrato de features del modelo (ml/artefactos/riesgo.joblib). El orden importa.
 FEATURES = [
-    "envia_usd",            # monto del envío en USD
-    "ratio_promedio",       # envia_usd / promedio de los últimos 90 días (0 si no hay historial)
-    "destinatario_nuevo",   # 1 si nunca se le envió a esta cuenta
-    "nombre_no_coincide",   # 1 si el nombre escrito no coincide con el titular
-    "patrones_estafa",      # cantidad de patrones R1–R6 detectados
-    "hora_local",           # hora del día en que se evalúa (0–23)
-    "envios_24h",           # envíos completados en las últimas 24 h
+    "monto_usd",            # monto del envío en USD (sin comisión)
+    "ratio_promedio",       # monto / promedio de envíos (0 sin historial)
+    "destinatario_nuevo",   # 1 si el destinatario es nuevo (R2)
+    "pais_nuevo",           # 1 si nunca envió a ese país (R3)
+    "nombre_no_coincide",   # 1 si el nombre no coincide con el titular (R9)
+    "patrones_estafa",      # cantidad de patrones de estafa detectados en el texto (R6)
+    "hora_utc",             # hora del día (UTC) en que se evalúa
 ]
 
 
-def promedio_envios(usuario) -> Decimal | None:
-    desde = timezone.now() - timedelta(days=90)
-    prom = usuario.envios.filter(estado="completado", ejecutado_en__gte=desde).aggregate(p=Avg("envia_usd"))["p"]
-    return Decimal(prom).quantize(Decimal("0.01")) if prom else None
+def armar_perfil(usuario_id, destinatario_id, fecha_alta, huella_hash: str | None) -> Perfil:
+    p = consultas.una("perfil_envios", usuario_id=usuario_id) or {}
+    conocido = bool(destinatario_id) and consultas.una(
+        "destinatario_es_conocido", usuario_id=usuario_id, destinatario_id=destinatario_id
+    )["conocido"]
+    reciente = fecha_alta is None or timezone.now() - fecha_alta < timedelta(hours=24)
+    total_24h = Decimal("0")
+    if destinatario_id:
+        total_24h = consultas.una("total_a_destinatario_24h", usuario_id=usuario_id, destinatario_id=destinatario_id)["total"]
+    disp = None
+    if huella_hash:
+        disp = consultas.una("dispositivo_es_conocido", usuario_id=usuario_id, huella_hash=huella_hash)["conocido"]
+    return Perfil(
+        n_envios=p.get("n_envios") or 0,
+        promedio_usd=p.get("promedio_usd"),
+        umbral_usd=p.get("umbral_p95") or Decimal("300"),
+        paises_conocidos=list(p.get("paises_conocidos") or []),
+        destinatario_nuevo=reciente or not conocido,
+        total_24h_destinatario_usd=Decimal(total_24h),
+        dispositivo_conocido=disp,
+    )
 
 
-def destinatario_conocido(usuario, pais: str, clave: str | None) -> bool:
-    return bool(clave) and usuario.envios.filter(estado="completado", pais=pais, clave__iexact=clave).exists()
+def version_modelo() -> str | None:
+    from .apps import RiesgoConfig
+
+    return Path(settings.MODELO_PATH).name[:40] if RiesgoConfig.modelo is not None and settings.MODELO_PATH else None
 
 
-def envios_24h(usuario) -> int:
-    return usuario.envios.filter(estado="completado", ejecutado_en__gte=timezone.now() - timedelta(hours=24)).count()
-
-
-def puntos_modelo(features: dict) -> int:
-    """0–25 puntos según el modelo entrenado. Sin modelo, o si falla, aporta 0 (quedan las reglas)."""
+def probabilidad_modelo(features: dict) -> Decimal | None:
+    """Probabilidad 0–1 del modelo entrenado (R11). Sin modelo, o si falla, None (quedan las reglas)."""
     from .apps import RiesgoConfig
 
     modelo = RiesgoConfig.modelo
     if modelo is None:
-        return 0
+        return None
     try:
         fila = [[float(features[f]) for f in FEATURES]]
-        prob = float(modelo.predict_proba(fila)[0][1])
-        return max(0, min(25, round(prob * 25)))
+        return Decimal(str(round(float(modelo.predict_proba(fila)[0][1]), 4)))
     except Exception:  # un modelo incompatible no debe tumbar los envíos
         log.exception("El modelo de riesgo falló; se usan solo reglas.")
-        return 0
+        return None

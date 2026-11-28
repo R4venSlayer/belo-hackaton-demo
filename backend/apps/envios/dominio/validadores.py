@@ -21,7 +21,17 @@ class Validacion:
 
 
 # Tipos de clave cuya validez se comprueba con un dígito verificador.
-TIPOS_CON_VERIFICADOR = {"CBU", "CVU", "PIX_CPF", "PIX_CNPJ", "CLABE", "RUT"}
+TIPOS_CON_VERIFICADOR = {"CBU", "CVU", "PIX_CPF", "PIX_CNPJ", "RUT"}
+
+# Método del destinatario (destinatario.metodo) según el tipo de clave.
+METODO_POR_TIPO = {
+    "CBU": "cuenta_bancaria", "CVU": "billetera", "ALIAS": "billetera",
+    "BO_CELULAR": "billetera", "BO_CUENTA": "cuenta_bancaria",
+    "PIX_CPF": "cuenta_bancaria", "PIX_CNPJ": "cuenta_bancaria", "PIX_EMAIL": "cuenta_bancaria",
+    "PIX_CELULAR": "cuenta_bancaria", "PIX_ALEATORIA": "cuenta_bancaria",
+    "BREB_CELULAR": "billetera", "BREB_DOCUMENTO": "billetera", "BREB_CORREO": "billetera", "BREB_ALFANUMERICA": "billetera",
+    "CCI": "cuenta_bancaria", "RUT": "cuenta_bancaria",
+}
 
 
 def solo_digitos(s) -> str:
@@ -114,22 +124,16 @@ def validar_pix(raw) -> Validacion:
     return _mal("PIX", "No parece una clave Pix: usa CPF, CNPJ, e-mail, celular (+55…) o clave aleatoria.")
 
 
-# ---------- México: CLABE ----------
-def clabe_ok(v: str) -> bool:
-    if not re.fullmatch(r"\d{18}", v):
-        return False
-    pesos = [3, 7, 1]
-    s = sum((int(v[i]) * pesos[i % 3]) % 10 for i in range(17))
-    return (10 - s % 10) % 10 == int(v[17])
-
-
-def validar_clabe(raw) -> Validacion:
-    v = solo_digitos(raw)
-    if len(v) != 18:
-        return _mal("CLABE", f"Tiene {len(v)} dígitos y una CLABE lleva 18.")
-    if not clabe_ok(v):
-        return _mal("CLABE", "El dígito verificador no coincide: probablemente hay un número mal tipeado.", error_verificador=True)
-    return _ok("CLABE", v)
+# ---------- Bolivia: billeteras (celular) y cuentas bancarias ----------
+def validar_bolivia(raw) -> Validacion:
+    """Billetera móvil: celular de 8 dígitos que empieza con 6 o 7 (con o sin +591), normalizado como 591XXXXXXXX.
+    Cuenta bancaria: 10 a 15 dígitos; no hay verificador público uniforme, se valida la estructura."""
+    d = solo_digitos(raw)
+    if re.fullmatch(r"(591)?[67]\d{7}", d):
+        return _ok("BO_CELULAR", "591" + d[-8:])
+    if re.fullmatch(r"\d{10,15}", d):
+        return _ok("BO_CUENTA", d, solo_estructura=True)
+    return _mal("BO", "No parece un dato de Bolivia: usa el celular de la billetera (8 dígitos, empieza con 6 o 7) o el número de cuenta bancaria.")
 
 
 # ---------- Colombia: llaves Bre-B ----------
@@ -177,27 +181,17 @@ def validar_rut(raw) -> Validacion:
     return _ok("RUT", f"{cuerpo}-{dv}")
 
 
-# ---------- Usuario interno ($alias) ----------
-def validar_alias_interno(raw) -> Validacion:
-    s = str(raw or "").strip().lower().lstrip("$")
-    if not re.fullmatch(r"[a-z][a-z0-9_.]{2,19}", s):
-        return _mal("USUARIO", "Un usuario lleva de 3 a 20 caracteres y empieza con una letra.")
-    return _ok("USUARIO", s)
-
-
 def validar_clave(pais: str, raw) -> Validacion:
-    """Valida una clave según el país destino. Un "$usuario" es un usuario de Mándale en cualquier país."""
+    """Valida una clave según el país destino (países de docs/modelo_datos.md: AR, BO, BR, CL, CO, PE)."""
     s = str(raw or "").strip()
     if not s:
         return _mal("VACIA", "Falta el dato de la cuenta de destino.")
-    if s.startswith("$"):
-        return validar_alias_interno(s)
     if pais == "AR":
         d = solo_digitos(s)
         if re.fullmatch(r"[\d\s-]+", s) or len(d) >= 20:
             return validar_cbu(s)
         return validar_alias(s)
-    validadores = {"BR": validar_pix, "MX": validar_clabe, "CO": validar_breb, "PE": validar_cci, "CL": validar_rut}
+    validadores = {"BO": validar_bolivia, "BR": validar_pix, "CO": validar_breb, "PE": validar_cci, "CL": validar_rut}
     if pais in validadores:
         return validadores[pais](s)
     return _mal("PAIS", "Ese país todavía no está disponible.")
@@ -206,7 +200,7 @@ def validar_clave(pais: str, raw) -> Validacion:
 def verificador_para(tipo: str):
     """(longitud, función) del verificador para buscar typos, o None."""
     return {
-        "CBU": (22, cbu_ok), "CVU": (22, cbu_ok), "CLABE": (18, clabe_ok),
+        "CBU": (22, cbu_ok), "CVU": (22, cbu_ok),
         "PIX_CPF": (11, cpf_ok), "PIX_CNPJ": (14, cnpj_ok),
     }.get(tipo)
 

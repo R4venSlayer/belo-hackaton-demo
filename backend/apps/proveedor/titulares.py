@@ -1,40 +1,52 @@
-"""Búsqueda de titulares: registro sandbox y usuarios internos de Mándale."""
+"""Consulta de titularidad y estado de las redes del proveedor sandbox.
+
+No son tablas del modelo de datos: representan servicios externos. En producción, la titularidad la
+responde cada red (DICT de Pix, consulta de CBU/CVU, directorio Bre-B…) y el estado, un monitor.
+- Titulares: apps/proveedor/sandbox/titulares.csv (pais, clave normalizada, titular, institucion)
+- Claves Pix CNPJ: registro público de empresas (BrasilAPI)
+- Estado de redes: variable REDES_ESTADO, p. ej. "CO:degradado,BR:caido"
+"""
 from __future__ import annotations
 
+import csv
 import re
+from functools import lru_cache
+from pathlib import Path
 
-from apps.cuentas.models import Usuario
+from django.conf import settings
+
 from apps.envios.dominio.destinatario import Titular
 
 from .integraciones.bancos import empresa_por_cnpj
 from .integraciones.http import ServicioNoDisponible
-from .models import EstadoRed, RegistroTitular
+
+ARCHIVO_TITULARES = Path(__file__).resolve().parent / "sandbox" / "titulares.csv"
+
+
+@lru_cache(maxsize=1)
+def _registro() -> dict[tuple[str, str], Titular]:
+    with ARCHIVO_TITULARES.open(encoding="utf-8", newline="") as f:
+        return {(r["pais"], r["clave"].lower()): Titular(r["titular"], r["institucion"]) for r in csv.DictReader(f)}
 
 
 def buscar_en_registro(pais: str, clave: str) -> Titular | None:
-    reg = RegistroTitular.objects.filter(pais=pais, clave__iexact=clave).select_related("usuario_interno").first()
-    if not reg:
-        return None
-    alias = reg.usuario_interno.alias if reg.usuario_interno else None
-    return Titular(nombre=reg.titular, institucion=reg.institucion, usuario_interno=alias)
+    return _registro().get((pais, str(clave or "").lower()))
 
 
 def buscar_titular(pais: str, clave: str) -> Titular | None:
-    """Registro de titulares y, para claves Pix CNPJ, el registro público de empresas."""
+    """Registro sandbox y, para claves Pix CNPJ, el registro público de empresas."""
     t = buscar_en_registro(pais, clave)
     if t is None and pais == "BR" and re.fullmatch(r"\d{14}", clave or ""):
         return _empresa_brasil(clave)
     return t
 
 
-def buscar_usuario(alias: str) -> Titular | None:
-    u = Usuario.objects.filter(alias__iexact=alias).first()
-    return Titular(nombre=u.nombre, institucion="Mándale", usuario_interno=u.alias) if u else None
-
-
 def estado_red(pais: str) -> str:
-    e = EstadoRed.objects.filter(pais=pais).first()
-    return e.estado if e else "ok"
+    for par in (settings.REDES_ESTADO or "").split(","):
+        codigo, _, estado = par.strip().partition(":")
+        if codigo.upper() == pais and estado in ("ok", "degradado", "caido"):
+            return estado
+    return "ok"
 
 
 def _empresa_brasil(cnpj: str) -> Titular | None:

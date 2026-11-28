@@ -1,6 +1,6 @@
 """Precios de mercado del dólar digital y tasas de referencia.
 
-- CriptoYa (criptoya.com/api/usdc/{fiat}/1): precio de compra/venta de USDC en cada exchange de la región.
+- CriptoYa (criptoya.com/api/usdt/{fiat}/1): precio de compra/venta de USDT en cada exchange de la región.
   conversion = mejor precio neto de venta (totalBid, incluye comisiones); referencia = mediana del precio medio.
 - ExchangeRate-API (open.er-api.com/v6/latest/USD): tasa de referencia si CriptoYa no responde.
 - DolarApi (dolarapi.com/v1/dolares): cotizaciones del dólar en Argentina (oficial, blue, MEP, cripto…).
@@ -52,8 +52,9 @@ def resumir_criptoya(datos: dict, ahora: float | None = None) -> dict | None:
     }
 
 
-def usdc(moneda: str) -> tuple[dict | None, bool]:
-    return con_cache(f"criptoya:{moneda}", 60, lambda: resumir_criptoya(obtener_json(f"https://criptoya.com/api/usdc/{moneda.lower()}/1")))
+def usdt(moneda: str) -> tuple[dict | None, bool]:
+    """USDT es el dólar digital del modelo de datos (moneda USDT)."""
+    return con_cache(f"criptoya:usdt:{moneda}", 60, lambda: resumir_criptoya(obtener_json(f"https://criptoya.com/api/usdt/{moneda.lower()}/1")))
 
 
 def referencias_usd() -> tuple[dict | None, bool]:
@@ -62,7 +63,7 @@ def referencias_usd() -> tuple[dict | None, bool]:
         if not d or d.get("result") != "success":
             raise ServicioNoDisponible("open.er-api.com: respuesta inválida")
         return {
-            "tasas": {k: str(v) for k, v in d["rates"].items() if k in ("ARS", "BRL", "MXN", "COP", "PEN", "CLP")},
+            "tasas": {k: str(v) for k, v in d["rates"].items() if k in ("ARS", "BOB", "BRL", "CLP", "COP", "PEN")},
             "actualizada": datetime.fromtimestamp(d["time_last_update_unix"], tz.utc).isoformat(),
         }
 

@@ -1,4 +1,4 @@
-"""Parser sin IA: entiende pedidos simples en español. Respaldo cuando no hay clave de OpenAI o la llamada falla."""
+"""Parser sin IA: entiende pedidos simples en español. Respaldo cuando no hay clave de Gemini o la llamada falla."""
 from __future__ import annotations
 
 import re
@@ -9,7 +9,7 @@ from apps.envios.dominio.paises import PAISES
 PALABRAS_PAIS = [
     ("CO", ["colombia", "bogota", "medellin", "cali", "barranquilla", "cartagena", "bre-b", "breb", "nequi", "cop"]),
     ("BR", ["brasil", "brazil", "sao paulo", "rio de janeiro", "florianopolis", "pix", "reales", "reais", "brl"]),
-    ("MX", ["mexico", "cdmx", "guadalajara", "monterrey", "clabe", "spei", "mxn"]),
+    ("BO", ["bolivia", "la paz", "el alto", "santa cruz", "cochabamba", "sucre", "oruro", "potosi", "tarija", "bolivianos", "bob"]),
     ("PE", ["peru", "lima", "arequipa", "cusco", "cci", "soles", "pen"]),
     ("CL", ["chile", "santiago", "valparaiso", "rut", "clp"]),
     ("AR", ["argentina", "buenos aires", "cordoba", "rosario", "mendoza", "cvu", "cbu", "alias", "ars"]),
@@ -45,7 +45,7 @@ def parsear_numero(raw: str) -> float | None:
 MONEDAS = [
     ("USD", {"usd", "dolares", "dolar", "u$s", "us$", "usdc", "usdt", "dolares digitales", "verdes"}),
     ("BRL", {"reales", "reais", "brl", "r$"}),
-    ("MXN", {"mxn"}),
+    ("BOB", {"bob", "bolivianos", "boliviano"}),
     ("COP", {"cop"}),
     ("PEN", {"soles", "pen", "s/"}),
     ("CLP", {"clp"}),
@@ -54,18 +54,17 @@ MONEDAS = [
 ]
 
 CLAVES = [
-    re.compile(r"\$[a-z][a-z0-9_.]{2,19}\b", re.I),  # usuario interno (con letra, para no confundir con $50)
     re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b", re.I),
     re.compile(r"[^\s@]+@[^\s@]+\.[a-z]{2,}", re.I),
     re.compile(r"@[a-z0-9]{3,20}\b", re.I),
     re.compile(r"\b\d{1,2}\.?\d{3}\.?\d{3}-[\dkK]\b"),
     re.compile(r"\+\d[\d\s-]{9,16}\d"),
 ]
-NUMERO_LARGO = re.compile(r"\b\d[\d\s.-]{7,30}\d\b")
+NUMERO_LARGO = re.compile(r"\b\d[\d\s.-]{6,30}\d\b")  # desde 8 dígitos: celulares de Bolivia
 
 MONTO = re.compile(
     r"(?:(us\$|u\$s|r\$|s/|\$)\s*)?(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(mil|k|lucas|luca)?\s*"
-    r"(dolares digitales|dolares|dolar|usdc|usdt|usd|u\$s|us\$|verdes|reales|reais|brl|pesos|mxn|cop|soles|pen|clp|ars)?"
+    r"(dolares digitales|dolares|dolar|usdc|usdt|usd|u\$s|us\$|verdes|reales|reais|brl|bolivianos|boliviano|bob|pesos|cop|soles|pen|clp|ars)?"
 )
 
 NOMBRE = re.compile(r"\b(?:a|para|pra|pro)\s+((?:[A-ZÁÉÍÓÚÑ][a-záéíóúñü]+)(?:\s+(?:de\s+)?[A-ZÁÉÍÓÚÑ][a-záéíóúñü]+){0,3})")
@@ -80,7 +79,7 @@ def _extraer_clave(texto: str) -> str | None:
             return m.group(0).strip()
     for m in NUMERO_LARGO.finditer(texto):
         v = m.group(0).strip()
-        if len(re.sub(r"\D", "", v)) >= 9:
+        if len(re.sub(r"\D", "", v)) >= 8:
             return v
     return None
 
@@ -116,7 +115,7 @@ def interpretar(texto: str) -> dict:
     if palabra_moneda:
         moneda = next((c for c, ws in MONEDAS if palabra_moneda in ws), None)
     if moneda == "PESOS":
-        moneda = PAISES[pais]["moneda"] if pais in ("AR", "MX", "CO", "CL") else None
+        moneda = PAISES[pais]["moneda"] if pais in ("AR", "CO", "CL") else None
     # Sin moneda explícita asumimos dólares (el saldo está en dólares digitales).
     # Si dijo "pesos" y no sabemos el país, la dejamos vacía para preguntar en vez de adivinar.
     if monto is not None and not moneda and not palabra_moneda:

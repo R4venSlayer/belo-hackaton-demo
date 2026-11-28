@@ -2,24 +2,18 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from .models import Movimiento
 
-
-class MovimientoSerializer(serializers.ModelSerializer):
-    moneda = serializers.CharField(source="cuenta.moneda", read_only=True)
-
-    class Meta:
-        model = Movimiento
-        fields = ["id", "tipo", "monto", "saldo_resultante", "moneda", "descripcion", "envio", "creado"]
-
-
-class DepositoSerializer(serializers.Serializer):
-    monto = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("1"), max_value=Decimal("1000"))
+class RecargaSerializer(serializers.Serializer):
+    monto = serializers.DecimalField(max_digits=20, decimal_places=6, min_value=Decimal("1"))
+    moneda = serializers.CharField(max_length=4, default="USD")
 
 
 class ResumenSerializer(serializers.Serializer):
-    saldo_usd = serializers.CharField()
-    enviado_mes_usd = serializers.CharField()
-    envios_mes = serializers.IntegerField()
-    ahorro_total_usd = serializers.CharField()
-    estafas_frenadas = serializers.IntegerField()
+    mes = serializers.CharField()
+    recibido = serializers.FloatField()
+    n_recibidos = serializers.IntegerField()
+    enviado = serializers.FloatField()
+    n_envios = serializers.IntegerField()
+    gastado = serializers.FloatField()
+    n_gastos = serializers.IntegerField()
+    comisiones = serializers.FloatField()

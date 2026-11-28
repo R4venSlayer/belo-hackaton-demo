@@ -22,8 +22,10 @@ INSTALLED_APPS = [
     "django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes",
     "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles",
     "rest_framework", "drf_spectacular",
-    "apps.cuentas", "apps.gestion", "apps.envios", "apps.riesgo",
-    "apps.ia", "apps.telegram", "apps.proveedor",
+    # Modelos del esquema mandale (managed = False), según docs/modelo_datos.md §5
+    "apps.referencia", "apps.cuentas", "apps.operaciones", "apps.riesgo", "apps.telegram",
+    # Casos de uso y API
+    "apps.gestion", "apps.envios", "apps.ia", "apps.proveedor",
 ]
 
 MIDDLEWARE = [
@@ -69,8 +71,12 @@ DATABASES = {
         "HOST": os.environ.get("POSTGRES_HOST", "db"),
         "PORT": os.environ.get("POSTGRES_PORT", "5432"),
         "CONN_MAX_AGE": 60,
-        # Tablas del negocio en "mandale" (scripts de db/), las de Django en "public"
-        "OPTIONS": {"options": "-c search_path=mandale,public"},
+        # Tablas del negocio en "mandale" (scripts de db/), las de Django en "public".
+        # public va primero: PostgreSQL crea los objetos en el primer esquema del search_path, y
+        # mandale_app no tiene CREATE sobre mandale (migrate fallaría). Los nombres no chocan, así que
+        # "operacion", "usuario", etc. se resuelven en mandale. Ver db/PENDIENTES.md.
+        "OPTIONS": {"options": "-c search_path=public,mandale"},
+        "TEST": {"NAME": "test_mandale"},
     }
 }
 
@@ -95,7 +101,11 @@ REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "EXCEPTION_HANDLER": "apps.cuentas.errores.manejador",  # formato {"error", "mensaje"}
     # Frontend y API comparten dominio: sesión de Django con cookie HttpOnly + CSRF.
-    "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework.authentication.SessionAuthentication"],
+    # El bot se autentica con X-Service-Key + X-Chat-Id (bot/PLAN.md §5); la app, con sesión.
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "apps.telegram.autenticacion.AutenticacionBot",
+        "rest_framework.authentication.SessionAuthentication",
+    ],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_THROTTLE_CLASSES": [
         "rest_framework.throttling.AnonRateThrottle",
@@ -124,9 +134,17 @@ SPECTACULAR_SETTINGS = {"TITLE": "Mándale API", "VERSION": "0.1.0"}
 MODELO_PATH = os.environ.get("MODELO_PATH")
 SEMILLA_PATH = os.environ.get("SEMILLA_PATH")
 SERVICE_KEY = os.environ.get("SERVICE_KEY")
-OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY")
-OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
-OPENAI_TIMEOUT = float(os.environ.get("OPENAI_TIMEOUT", "20"))
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_TIMEOUT = float(os.environ.get("GEMINI_TIMEOUT", "20"))
+
+# Pausa de seguridad de los envíos de riesgo alto (operacion.disponible_desde)
+PAUSA_RIESGO_ALTO_SEGUNDOS = int(os.environ.get("PAUSA_RIESGO_ALTO_SEGUNDOS", "30"))
+# Estado de las redes del proveedor sandbox, p. ej. "CO:degradado,BR:caido" (vacío = todas funcionando)
+REDES_ESTADO = os.environ.get("REDES_ESTADO", "")
+
+# Las pruebas crean el esquema mandale en la base de prueba con db/herramientas/crear_bd.py
+TEST_RUNNER = "config.test_runner.RunnerConEsquemaMandale"
 
 # Servicios externos (fase 2): tiempo máximo por llamada y vigencia de la caché.
 INTEGRACIONES_TIMEOUT = float(os.environ.get("INTEGRACIONES_TIMEOUT", "6"))

@@ -11,9 +11,11 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
-from .models import Usuario
+from apps.referencia.models import Pais
+
+from .models import Preferencia, Usuario
 from .perfil import perfil_de
-from .serializers import DestinatarioSerializer, IngresoSerializer, PerfilSerializer, RegistroSerializer
+from .serializers import DestinatarioSerializer, IngresoSerializer, PerfilSerializer, PreferenciaSerializer, RegistroSerializer
 
 
 @extend_schema(
@@ -50,11 +52,13 @@ class RegistroView(APIView):
         s.is_valid(raise_exception=True)
         d = s.validated_data
         with transaction.atomic():
-            user = get_user_model().objects.create_user(username=d["email"], email=d["email"], password=d["password"])
-            perfil = Usuario.objects.create(user=user, nombre=d["nombre"], alias=d.get("alias"), pais=d["pais"])
-            perfil.cuenta("USD")
+            usuario = Usuario.objects.create(nombre=d["nombre"], pais_residencia_id=d["pais_residencia"], segmento=d["segmento"])
+            Preferencia.objects.create(usuario=usuario)
+            usuario.cuenta("USD")
+            usuario.cuenta(Pais.objects.get(codigo=d["pais_residencia"]).moneda_local_id)
+            user = get_user_model().objects.create_user(username=str(usuario.id), email=d["email"], password=d["password"])
         login(request, user)
-        return Response(PerfilSerializer(perfil).data, status=status.HTTP_201_CREATED)
+        return Response(PerfilSerializer(usuario, context={"user": user}).data, status=status.HTTP_201_CREATED)
 
 
 @method_decorator(csrf_protect, name="dispatch")
@@ -67,11 +71,12 @@ class IngresoView(APIView):
     def post(self, request):
         s = IngresoSerializer(data=request.data)
         s.is_valid(raise_exception=True)
-        user = authenticate(request, username=s.validated_data["email"].strip().lower(), password=s.validated_data["password"])
+        cuenta = get_user_model().objects.filter(email__iexact=s.validated_data["email"].strip()).first()
+        user = authenticate(request, username=cuenta.username, password=s.validated_data["password"]) if cuenta else None
         if user is None:
             raise AuthenticationFailed("Correo o contraseña incorrectos.")
         login(request, user)
-        return Response(PerfilSerializer(perfil_de(user)).data)
+        return Response(PerfilSerializer(perfil_de(user), context={"user": user}).data)
 
 
 class SalidaView(APIView):
@@ -82,9 +87,24 @@ class SalidaView(APIView):
 
 
 class MeView(APIView):
-    @extend_schema(summary="Mi perfil y saldo", responses=PerfilSerializer)
+    @extend_schema(summary="Mi perfil y cuentas", responses=PerfilSerializer)
     def get(self, request):
-        return Response(PerfilSerializer(perfil_de(request.user)).data)
+        return Response(PerfilSerializer(perfil_de(request.user), context={"user": request.user}).data)
+
+
+class PreferenciasView(APIView):
+    @extend_schema(summary="Mis preferencias", responses=PreferenciaSerializer)
+    def get(self, request):
+        pref, _ = Preferencia.objects.get_or_create(usuario=perfil_de(request.user))
+        return Response(PreferenciaSerializer(pref).data)
+
+    @extend_schema(summary="Cambiar preferencias", request=PreferenciaSerializer, responses=PreferenciaSerializer)
+    def patch(self, request):
+        pref, _ = Preferencia.objects.get_or_create(usuario=perfil_de(request.user))
+        s = PreferenciaSerializer(pref, data=request.data, partial=True)
+        s.is_valid(raise_exception=True)
+        s.save()
+        return Response(s.data)
 
 
 class DestinatariosView(generics.ListAPIView):
@@ -92,11 +112,4 @@ class DestinatariosView(generics.ListAPIView):
     pagination_class = None
 
     def get_queryset(self):
-        return perfil_de(self.request.user).destinatarios.all()
-
-
-class DestinatarioView(generics.DestroyAPIView):
-    serializer_class = DestinatarioSerializer
-
-    def get_queryset(self):
-        return perfil_de(self.request.user).destinatarios.all()
+        return perfil_de(self.request.user).destinatarios.exclude(estado="bloqueado")

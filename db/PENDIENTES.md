@@ -41,3 +41,40 @@ Decisiones abiertas y diferencias con docs/modelo_datos.md.
 - **JSON.** El modelo dice `JSON`; el plan `JSONB`. Se usa `JSONB` (el propio modelo §5 lo admite).
 - El generador solo usa la librería estándar de Python. Se corrigió la salida por consola en
   Windows (cp1252 no imprime `→`), sin cambiar los datos generados.
+
+## Implementación de los hitos 1–9 y del backend (28-11-2026)
+
+Decisiones tomadas (revisar con el equipo):
+
+- **`search_path` de Django = `public,mandale`** (no `mandale,public` como dice el plan §7). PostgreSQL crea los
+  objetos en el primer esquema del `search_path` **que exista**, sin mirar permisos: con `mandale` primero,
+  `migrate` falla con *permission denied for schema mandale* (probado). Con `public` primero, las tablas de
+  Django quedan en `public` y `operacion`, `usuario`, etc. se resuelven en `mandale` porque los nombres no chocan.
+- **Carga idempotente de asientos.** El trigger `fn_aplicar_asiento` corre *antes* de que PostgreSQL detecte el
+  conflicto, así que `ON CONFLICT DO NOTHING` duplicaría el saldo en una recarga. `cargar_csv.py` filtra con
+  `NOT EXISTS` antes de insertar (para todas las tablas, por coherencia).
+- **`v_tasa_vigente` filtra `vigente_desde <= now()`**: `tasa_cambio.csv` trae tasas con fecha futura (hasta el
+  30-11-2026) y sin el filtro la "tasa vigente" sería una del futuro.
+- **`v_movimiento`**: las conversiones se muestran con `monto_usd` positivo si compran USD/USDT y negativo si
+  los venden (el modelo no lo define).
+- **`dispositivo` sin `creado_en`**: el modelo no lo lista (tiene `primer_uso`).
+- **`fn_registrar_operacion`** (opcional) no se implementó: el backend usa `apps/operaciones/servicios.py`
+  dentro de `transaction.atomic()`, como pide el modelo §5.
+- **Vínculo con la autenticación**: `auth_user.username = str(usuario.id)`; el correo y la contraseña viven solo
+  en `auth_user` (el modelo no los tiene). Los accesos de la semilla usan `<nombre>@demo.mandale.app`.
+- **Tasas en vivo**: el backend guarda en `tasa_cambio` las de CriptoYa (`fuente = criptoya`, USDT) o
+  ExchangeRate-API (`exchangerate-api`), como mucho una cada 10 minutos por moneda.
+- **Reglas `reglas-v1`** (`backend/apps/riesgo/reglas.py`). El modelo solo menciona R2 (destinatario nuevo por
+  `fecha_alta`), R8 (fraccionamiento en 24 h) y R11 (XGBoost). Propuesta: R1 monto > umbral del perfil,
+  R2 destinatario nuevo, R3 país nuevo, R4 dispositivo nuevo, R5 cuenta pegada o cambios de pestaña,
+  R6 patrón de estafa en el texto, R7 urgencia o secreto, R8 fraccionamiento, R9 nombre ≠ titular,
+  R10 señal de la IA, R11 modelo. → **Confirmar con el equipo de datos.**
+- **Pregunta del riesgo medio** = `evaluacion_riesgo.proposito`. Si la respuesta es `inversion` o
+  `pedido_por_mensaje`, el envío pasa a `pausada` con `disponible_desde`.
+- **Fuera del modelo (no son tablas)**: la consulta de titularidad sandbox (`backend/apps/proveedor/sandbox/
+  titulares.csv`) y el estado de las redes (variable `REDES_ESTADO`) representan servicios externos.
+
+Abierto:
+
+- `envio_parcial` (decisión del modelo) no tiene flujo todavía.
+- `operacion` no tiene un campo de referencia del proveedor; el comprobante es `operacion.id`.

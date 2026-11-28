@@ -1,128 +1,98 @@
-"""Vinculación de Telegram y endpoints del bot (autenticados con X-Service-Key + X-Chat-Id)."""
-import hmac
+"""Vinculación de Telegram (bot/PLAN.md §5.1) sobre token_vinculacion y vinculo_telegram.
+
+1. La app pide un token (POST /telegram/vincular): se guarda solo su hash, vence en 10 minutos.
+2. El bot lo recibe con /start <token> y llama a POST /telegram/confirmar {token, chat_id}.
+"""
+import hashlib
 import secrets
+from datetime import timedelta
 
 from django.conf import settings
-from django.core.cache import cache
 from django.db import transaction
-from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema, inline_serializer
-from rest_framework import serializers, status
+from rest_framework import serializers
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.cuentas.errores import ErrorNegocio
-from apps.cuentas.models import Usuario
 from apps.cuentas.perfil import perfil_de
-from apps.envios import servicios
-from apps.envios.models import Envio
 
+from .autenticacion import chat_id_de, es_bot
+from .models import TokenVinculacion, VinculoTelegram
 from .permisos import EsBot
 
-TTL_CODIGO = 10 * 60
-MAX_INTENTOS = 5
+VIGENCIA_TOKEN = timedelta(minutes=10)
 
 
-class CodigoInvalido(ErrorNegocio):
+class ErrorToken(ErrorNegocio):
     status_code = 400
-    default_code = "codigo_invalido"
-    default_detail = "El código no es válido o venció. Genera uno nuevo desde la app."
+    default_code = "token_invalido"
 
 
-class SinVincular(ErrorNegocio):
-    status_code = 403
-    default_code = "sin_vincular"
-    default_detail = "Este chat no está vinculado a una cuenta de Mándale. Usa /vincular con el código de la app."
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
-def _usuario_bot(request) -> Usuario:
-    if request.usuario_bot is None:
-        raise SinVincular()
-    return request.usuario_bot
-
-
-# ---------- Desde la app (sesión) ----------
 class VincularView(APIView):
-    @extend_schema(
-        summary="Generar código para vincular Telegram",
-        request=None,
-        responses=inline_serializer("CodigoTelegram", {
-            "codigo": serializers.CharField(), "expira_en_segundos": serializers.IntegerField(), "enlace": serializers.URLField(),
-        }),
-    )
+    """Desde la app (sesión): genera el enlace para vincular Telegram."""
+
+    @extend_schema(summary="Generar enlace para vincular Telegram", request=None, responses=inline_serializer("TokenTelegram", {
+        "token": serializers.CharField(), "enlace": serializers.URLField(), "expira_en": serializers.DateTimeField(),
+    }))
     def post(self, request):
-        perfil = perfil_de(request.user)
-        codigo = f"{secrets.randbelow(10**6):06d}"
-        cache.set(f"tg:codigo:{codigo}", perfil.pk, TTL_CODIGO)
-        return Response({
-            "codigo": codigo, "expira_en_segundos": TTL_CODIGO,
-            "enlace": f"https://t.me/{settings.BOT_USERNAME}?start={codigo}",
-        })
-
-    @extend_schema(summary="Desvincular Telegram", responses={204: None})
-    def delete(self, request):
-        perfil = perfil_de(request.user)
-        perfil.telegram_chat_id = None
-        perfil.save(update_fields=["telegram_chat_id"])
-        return Response(status=status.HTTP_204_NO_CONTENT)
+        usuario = perfil_de(request.user)
+        token = secrets.token_urlsafe(12)  # caracteres válidos para /start de Telegram
+        expira = timezone.now() + VIGENCIA_TOKEN
+        TokenVinculacion.objects.create(usuario=usuario, token_hash=_hash(token), expira_en=expira)
+        return Response({"token": token, "enlace": f"https://t.me/{settings.BOT_USERNAME}?start={token}", "expira_en": expira})
 
 
-# ---------- Desde el bot ----------
-class BotView(APIView):
-    authentication_classes = []
+class ConfirmarView(APIView):
+    """Desde el bot: /start <token>."""
+
+    permite_bot_sin_vincular = True
     permission_classes = [EsBot]
 
-
-class BotVincularView(BotView):
-    @extend_schema(summary="(Bot) Vincular este chat con el código de la app",
-                   request=inline_serializer("CodigoEntrada", {"codigo": serializers.CharField()}))
+    @extend_schema(
+        summary="(Bot) Confirmar la vinculación con el token de la app",
+        request=inline_serializer("ConfirmarToken", {"token": serializers.CharField(), "chat_id": serializers.IntegerField()}),
+        responses=inline_serializer("Vinculado", {"vinculado": serializers.BooleanField(), "nombre": serializers.CharField()}),
+    )
     def post(self, request):
-        chat_id = request.headers.get("X-Chat-Id", "")
-        if not chat_id.lstrip("-").isdigit():
-            raise CodigoInvalido("Falta el chat de Telegram.")
-        intentos = cache.get_or_set(f"tg:intentos:{chat_id}", 0, TTL_CODIGO)
-        if intentos >= MAX_INTENTOS:
-            raise CodigoInvalido("Demasiados intentos. Espera unos minutos y genera un código nuevo.")
-        codigo = str(request.data.get("codigo", "")).strip()
-        usuario_id = cache.get(f"tg:codigo:{codigo}") if codigo.isdigit() and len(codigo) == 6 else None
-        if usuario_id is None:
-            cache.set(f"tg:intentos:{chat_id}", intentos + 1, TTL_CODIGO)
-            raise CodigoInvalido()
-        cache.delete(f"tg:codigo:{codigo}")
+        token = str(request.data.get("token") or "")
+        try:
+            chat_id = int(request.data.get("chat_id"))
+        except (TypeError, ValueError):
+            raise ErrorToken("Falta el chat de Telegram.")
+        encabezado = chat_id_de(request)
+        if encabezado is not None and encabezado != chat_id:
+            raise ErrorToken("El chat no coincide con el encabezado X-Chat-Id.")
+        ahora = timezone.now()
         with transaction.atomic():
-            Usuario.objects.filter(telegram_chat_id=int(chat_id)).exclude(pk=usuario_id).update(telegram_chat_id=None)
-            perfil = Usuario.objects.select_for_update().get(pk=usuario_id)
-            perfil.telegram_chat_id = int(chat_id)
-            perfil.save(update_fields=["telegram_chat_id"])
-        return Response({"nombre": perfil.nombre})
+            tv = TokenVinculacion.objects.select_for_update().filter(token_hash=_hash(token)).select_related("usuario").first()
+            if tv is None:
+                raise ErrorToken("Ese enlace no es válido. Genera uno nuevo desde la app.", extra={"error": "token_invalido"})
+            if tv.usado_en is not None:
+                raise ErrorToken("Ese enlace ya se usó.", extra={"error": "token_usado"})
+            if tv.expira_en < ahora:
+                raise ErrorToken("Ese enlace venció. Genera uno nuevo desde la app.", extra={"error": "token_vencido"})
+            TokenVinculacion.objects.filter(pk=tv.pk).update(usado_en=ahora)
+            # Un chat activo por persona y una persona por chat.
+            VinculoTelegram.objects.filter(activo=True, chat_id=chat_id).update(activo=False, desvinculado_en=ahora)
+            VinculoTelegram.objects.filter(activo=True, usuario=tv.usuario).update(activo=False, desvinculado_en=ahora)
+            VinculoTelegram.objects.create(usuario=tv.usuario, chat_id=chat_id, vinculado_en=ahora)
+        return Response({"vinculado": True, "nombre": tv.usuario.nombre.split()[0]})
 
 
-class BotResumenView(BotView):
-    @extend_schema(summary="(Bot) Saldo y últimos envíos")
-    def get(self, request):
-        u = _usuario_bot(request)
-        ultimos = u.envios.filter(estado="completado").order_by("-ejecutado_en")[:3]
-        return Response({
-            "nombre": u.nombre, "saldo_usd": str(u.cuenta("USD").saldo),
-            "ultimos": [{"titular": e.titular or e.clave, "envia_usd": str(e.envia_usd), "referencia": e.referencia} for e in ultimos],
-        })
+class DesvincularView(APIView):
+    """Desde el bot (chat vinculado) o desde la app (sesión)."""
 
-
-class BotDecisionView(BotView):
-    @extend_schema(summary="(Bot) Confirmar o cancelar un envío en pausa de seguridad",
-                   request=inline_serializer("Decision", {"token": serializers.CharField(), "decision": serializers.ChoiceField(["confirmar", "cancelar"])}))
-    def post(self, request, pk):
-        u = _usuario_bot(request)
-        envio = get_object_or_404(Envio, pk=pk, usuario=u)
-        token = str(request.data.get("token", ""))
-        if not envio.token_segundo_canal or not hmac.compare_digest(token, envio.token_segundo_canal):
-            raise CodigoInvalido("Este botón ya no es válido.")
-        if envio.estado != "en_pausa":
-            return Response({"estado": envio.estado, "mensaje": "Este envío ya no está pendiente."})
-        if request.data.get("decision") == "cancelar":
-            servicios.cancelar(envio)
-            return Response({"estado": "cancelado", "mensaje": "Cancelado. No se envió nada. 👍"})
-        envio.confirmado_segundo_canal = timezone.now()
-        envio.save(update_fields=["confirmado_segundo_canal", "actualizado"])
-        return Response({"estado": envio.estado, "mensaje": "Confirmado. Vuelve a la app para terminar el envío."})
+    @extend_schema(summary="Desvincular Telegram", request=None,
+                   responses=inline_serializer("Desvinculado", {"desvinculado": serializers.BooleanField()}))
+    def post(self, request):
+        ahora = timezone.now()
+        vinculos = VinculoTelegram.objects.filter(activo=True)
+        vinculos = vinculos.filter(chat_id=chat_id_de(request)) if es_bot(request) else vinculos.filter(usuario=perfil_de(request.user))
+        vinculos.update(activo=False, desvinculado_en=ahora)
+        return Response({"desvinculado": True})

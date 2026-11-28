@@ -1,6 +1,6 @@
 """Identificación del banco de destino y del titular de claves de empresas.
 
-- CBU (Argentina) y CLABE (México) llevan el código del banco en sus primeros 3 dígitos (catálogos BCRA y Banxico).
+- CBU (Argentina) lleva el código del banco en sus primeros 3 dígitos (catálogo BCRA).
 - CNPJ (Brasil) es un registro público de empresas: BrasilAPI devuelve la razón social para confirmar el titular.
 """
 from __future__ import annotations
@@ -15,21 +15,12 @@ BANCOS_AR = {
     "285": "Banco Macro", "299": "Banco Comafi",
 }
 
-# Catálogo parcial de participantes SPEI por código (Banxico).
-BANCOS_MX = {
-    "002": "Banamex", "012": "BBVA México", "014": "Santander México", "021": "HSBC México", "030": "BanBajío",
-    "036": "Inbursa", "044": "Scotiabank México", "058": "Banregio", "072": "Banorte", "127": "Banco Azteca",
-    "137": "BanCoppel", "646": "STP",
-}
-
 
 def banco_por_clave(pais: str, tipo: str, clave: str) -> str | None:
     if tipo == "CVU":
         return "Billetera virtual (CVU)"
     if tipo == "CBU":
         return BANCOS_AR.get(clave[:3])
-    if tipo == "CLABE":
-        return BANCOS_MX.get(clave[:3])
     return None
 
 

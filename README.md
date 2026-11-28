@@ -66,8 +66,11 @@ Solo usa la librería estándar de Python y verifica la integridad y las cifras 
 - **Pruebas del backend** (sobre PostgreSQL, dentro del contenedor; usan el usuario administrador
   porque Django crea una base de prueba):
   `docker compose exec -e POSTGRES_APP_USER=mandale_admin -e POSTGRES_APP_PASSWORD=<POSTGRES_PASSWORD> -e CACHE_DIR=/tmp/cache-tests app python manage.py test apps`
-- **Usuarios demo:** con `DEMO_PASSWORD` en `.env`, `valentina@demo.mandale.app` (y `carlos@…`, `lucia@…`)
-  pueden iniciar sesión. Sin esa variable se crean sin contraseña.
+- **Pruebas de la base** (scripts de `db/`, sobre una base temporal):
+  `docker compose run --rm --no-deps --entrypoint sh app -c "pip install --user -q pytest && python -m pytest db/tests -q"`
+- **Usuario demo:** la semilla crea el acceso de cada persona de `ml/data/semilla/usuario.csv`. Valeria inicia
+  sesión con `valeria@demo.mandale.app` y la contraseña de `DEMO_PASSWORD` (sin esa variable, no puede entrar).
+- **IA:** Gemini (`GEMINI_API_KEY`, `GEMINI_MODEL`). Sin clave, la app usa el respaldo local (reglas y parser).
 - **Modelo de riesgo:** si `ml/artefactos/riesgo.joblib` no existe, el backend arranca
   igual (solo reglas). Tras cambiarlo: `docker compose restart app`.
 - Versiones de `xgboost`, `scikit-learn` y `joblib` en `backend/requirements.txt` deben ser

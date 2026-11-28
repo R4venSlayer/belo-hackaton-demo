@@ -17,7 +17,6 @@ from .validadores import Validacion, candidatos_typo, solo_digitos, validar_clav
 class Titular:
     nombre: str
     institucion: str
-    usuario_interno: str | None = None  # alias de Mándale si la cuenta es de un usuario de la app
 
 
 @dataclass
@@ -72,12 +71,10 @@ def es_solo_vinculo(nombre) -> bool:
 
 
 BuscarTitular = Callable[[str, str], Titular | None]  # (pais, clave_normalizada) -> Titular
-BuscarUsuario = Callable[[str], Titular | None]  # (alias) -> Titular
 
 
 def verificar(
-    pais: str, clave: str, nombre: str, buscar_titular: BuscarTitular, buscar_usuario: BuscarUsuario,
-    buscar_sugerencia: BuscarTitular | None = None,
+    pais: str, clave: str, nombre: str, buscar_titular: BuscarTitular, buscar_sugerencia: BuscarTitular | None = None,
 ) -> Verificacion:
     """buscar_sugerencia: búsqueda barata (solo registro local) para probar candidatos de typo sin llamar a terceros."""
     if pais not in PAISES:
@@ -99,12 +96,9 @@ def verificar(
                 r.sugerencia = {"clave": c, "titular": t.nombre, "institucion": t.institucion}
         return r
 
-    titular = buscar_usuario(v.normalizada) if v.tipo == "USUARIO" else buscar_titular(pais, v.normalizada)
+    titular = buscar_titular(pais, v.normalizada)
     if not titular:
-        if v.tipo == "USUARIO":
-            r.avisos.append(Aviso("USUARIO_INEXISTENTE", "bloqueo", "No existe un usuario de Mándale con ese nombre."))
-        else:
-            r.avisos.append(Aviso("TITULAR_DESCONOCIDO", "aviso", "El formato es correcto, pero no pudimos confirmar el titular. Revisa el dato con la persona antes de enviar."))
+        r.avisos.append(Aviso("TITULAR_DESCONOCIDO", "aviso", "El formato es correcto, pero no pudimos confirmar el titular. Revisa el dato con la persona antes de enviar."))
         return r
 
     r.titular = titular
