@@ -135,7 +135,9 @@ MODELO_PATH = os.environ.get("MODELO_PATH")
 SEMILLA_PATH = os.environ.get("SEMILLA_PATH")
 SERVICE_KEY = os.environ.get("SERVICE_KEY")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+# Se prueban en orden si el principal está retirado (404), sin cuota (429) o saturado (500/503).
+GEMINI_MODELOS_RESPALDO = os.environ.get("GEMINI_MODELOS_RESPALDO", "gemini-3.8-flash,gemini-3.1-flash-lite")
 GEMINI_TIMEOUT = float(os.environ.get("GEMINI_TIMEOUT", "20"))
 
 # Pausa de seguridad de los envíos de riesgo alto (operacion.disponible_desde)

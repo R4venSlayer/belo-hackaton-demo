@@ -98,6 +98,33 @@ class GeminiTest(SimpleTestCase):
         with patch("apps.ia.gemini_cliente.generar_json", return_value=crudo):
             self.assertIsNone(servicio.interpretar_envio("Mándale 200 mil a mi mamá")["datos"]["moneda"])
 
+    def test_moneda_de_otro_pais_se_descarta(self):
+        # Caso real con Gemini: "200 lucas" a Bolivia volvió como 200.000 BOB.
+        crudo = {"monto": 200000, "moneda": "BOB", "pais": None, "nombre": "mi vieja", "clave": "71234567", "proposito": None,
+                 "estafa": {"nivel": "bajo", "tipo": None, "explicacion": "", "pregunta": ""}, "respuesta": ""}
+        with patch("apps.ia.gemini_cliente.generar_json", return_value=crudo):
+            d = servicio.interpretar_envio("Mándale 200 lucas a mi vieja en Santa Cruz, su celu es 71234567")["datos"]
+        self.assertEqual(d["pais"], "BO")  # BOB sí es de Bolivia: se respeta
+        crudo |= {"moneda": "ARS", "pais": "BO"}
+        with patch("apps.ia.gemini_cliente.generar_json", return_value=crudo):
+            self.assertIsNone(servicio.interpretar_envio("Mándale 200 lucas a mi vieja en Santa Cruz")["datos"]["moneda"])
+
+    def test_respaldo_entre_modelos(self):
+        from google.genai import errors
+
+        from apps.ia import gemini_cliente
+
+        class Resp:
+            text = '{"veredicto": "dudoso", "tipo": null, "senales": [], "que_hacer": "y"}'
+            candidates = []
+
+        saturado = errors.ServerError(503, {"error": {"code": 503, "message": "high demand", "status": "UNAVAILABLE"}})
+        with override_settings(GEMINI_MODEL="a", GEMINI_MODELOS_RESPALDO="b,c"), patch.object(gemini_cliente, "_cliente_gemini") as cliente:
+            cliente.return_value.models.generate_content.side_effect = [saturado, Resp()]
+            r = gemini_cliente.generar_json("x", "y", {})
+        self.assertEqual(r["veredicto"], "dudoso")
+        self.assertEqual([c.kwargs["model"] for c in cliente.return_value.models.generate_content.call_args_list], ["a", "b"])
+
     def test_estafa_la_ia_no_baja_el_veredicto(self):
         crudo = {"veredicto": "sin_senales", "tipo": None, "senales": [], "que_hacer": "Nada"}
         with patch("apps.ia.gemini_cliente.generar_json", return_value=crudo):

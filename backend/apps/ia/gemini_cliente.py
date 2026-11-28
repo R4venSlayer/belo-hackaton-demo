@@ -36,36 +36,53 @@ def nullable(schema: dict) -> dict:
     return {"anyOf": [schema, {"type": "null"}]}
 
 
+# Códigos con los que vale la pena probar el siguiente modelo: modelo retirado, cuota o demanda alta.
+CODIGOS_REINTENTABLES = {404, 429, 500, 503}
+
+
+def modelos() -> list[str]:
+    """GEMINI_MODEL y, en orden, GEMINI_MODELOS_RESPALDO (sin repetir)."""
+    lista = [settings.GEMINI_MODEL] + [m.strip() for m in settings.GEMINI_MODELOS_RESPALDO.split(",")]
+    return list(dict.fromkeys(m for m in lista if m))
+
+
 def generar_json(instrucciones: str, contenido: str, esquema: dict, max_tokens: int = 1024) -> dict | None:
-    """Llama a Gemini y devuelve el JSON parseado, o None ante cualquier problema (sin clave, red, bloqueo, JSON inválido)."""
+    """Llama a Gemini y devuelve el JSON parseado, o None ante cualquier problema (sin clave, red, bloqueo, JSON inválido).
+
+    Si un modelo está retirado, sin cuota o saturado, prueba el siguiente de la lista.
+    """
     if not habilitada():
         return None
-    try:
-        from google.genai import errors, types
+    from google.genai import errors, types
 
-        config = {
-            "system_instruction": instrucciones,
-            "response_mime_type": "application/json",
-            "response_json_schema": esquema,
-            "temperature": 0.1,
-            "max_output_tokens": max_tokens,
-        }
-        if "flash" in settings.GEMINI_MODEL:
-            config["thinking_config"] = types.ThinkingConfig(thinking_budget=0)  # respuestas rápidas
-        r = _cliente_gemini().models.generate_content(
-            model=settings.GEMINI_MODEL, contents=contenido, config=types.GenerateContentConfig(**config),
-        )
-        texto = r.text
-        if not texto:
-            motivo = getattr(r.candidates[0], "finish_reason", None) if r.candidates else getattr(r, "prompt_feedback", None)
-            log.warning("Gemini no devolvió texto (%s); uso el respaldo local.", motivo)
+    config = types.GenerateContentConfig(
+        system_instruction=instrucciones,
+        response_mime_type="application/json",
+        response_json_schema=esquema,
+        temperature=0.1,
+        max_output_tokens=max_tokens,
+    )
+    for modelo in modelos():
+        try:
+            r = _cliente_gemini().models.generate_content(model=modelo, contents=contenido, config=config)
+            texto = r.text
+            if not texto:
+                motivo = getattr(r.candidates[0], "finish_reason", None) if r.candidates else getattr(r, "prompt_feedback", None)
+                log.warning("Gemini (%s) no devolvió texto (%s); uso el respaldo local.", modelo, motivo)
+                return None
+            datos = json.loads(texto)
+            return datos if isinstance(datos, dict) else None
+        except errors.APIError as e:
+            codigo = getattr(e, "code", None)
+            log.warning("Gemini (%s) respondió %s.", modelo, codigo)
+            if codigo in CODIGOS_REINTENTABLES:
+                continue
             return None
-        datos = json.loads(texto)
-        return datos if isinstance(datos, dict) else None
-    except errors.APIError as e:
-        log.warning("Gemini no disponible (%s %s); uso el respaldo local.", getattr(e, "code", ""), type(e).__name__)
-    except (ValueError, TypeError, AttributeError, IndexError) as e:
-        log.warning("Respuesta de Gemini inválida (%s); uso el respaldo local.", type(e).__name__)
-    except Exception as e:  # errores de red del SDK (httpx) u otros: nunca romper la app por la IA
-        log.warning("Gemini falló (%s); uso el respaldo local.", type(e).__name__)
+        except (ValueError, TypeError, AttributeError, IndexError) as e:
+            log.warning("Respuesta de Gemini (%s) inválida (%s); uso el respaldo local.", modelo, type(e).__name__)
+            return None
+        except Exception as e:  # errores de red del SDK (httpx) u otros: nunca romper la app por la IA
+            log.warning("Gemini (%s) falló (%s); uso el respaldo local.", modelo, type(e).__name__)
+            return None
+    log.warning("Ningún modelo de Gemini respondió; uso el respaldo local.")
     return None

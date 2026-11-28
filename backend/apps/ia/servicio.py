@@ -15,6 +15,7 @@ import re
 from django.utils import timezone
 
 from apps.envios.dominio.destinatario import sin_tildes
+from apps.envios.dominio.paises import PAISES as PAISES_DOMINIO
 from apps.riesgo.reglas import detectar_patrones, hay_urgencia
 
 from . import gemini_cliente as g
@@ -72,7 +73,7 @@ INSTRUCCIONES_ENVIO = f"""Eres el copiloto de envíos de Mándale, una billetera
 
 1. Extrae los datos del envío del texto de la persona:
    - monto: el número que dijo ("200 mil" = 200000, "2k" = 2000). null si no dijo un monto.
-   - moneda: "dólares", "USDT", "verdes" = USD; "pesos" depende del país destino (ARS, COP o CLP); "bolivianos" = BOB; "reales" = BRL; "soles" = PEN. null si no se puede saber.
+   - moneda: "dólares", "USDT", "verdes" = USD; "bolivianos" = BOB; "reales" = BRL; "soles" = PEN; "pesos" = la moneda del país destino solo si ese país usa pesos (ARS, COP o CLP). "lucas" son miles de pesos argentinos. El monto solo puede estar en USD o en la moneda del país destino: si la persona habla de otra moneda (por ejemplo, pesos o lucas para enviar a Bolivia), moneda = null para que la app pregunte. Nunca la conviertas ni la cambies por otra. null si no se puede saber.
    - pais: país DESTINO (AR, BO, BR, CL, CO, PE), por la ciudad, la moneda o el tipo de cuenta (Pix = BR, Bre-B = CO, CCI = PE, RUT = CL, CBU/CVU/alias = AR, La Paz/Santa Cruz/Cochabamba = BO). null si no se sabe.
    - nombre: nombre o vínculo de quien recibe tal como lo dijo ("Ana Souza", "mi mamá").
    - clave: la cuenta, celular o clave de destino COPIADA EXACTAMENTE como aparece en el texto. Nunca la completes, corrijas ni inventes. null si no aparece.
@@ -82,7 +83,8 @@ INSTRUCCIONES_ENVIO = f"""Eres el copiloto de envíos de Mándale, una billetera
    - tipo: uno de {", ".join(TIPOS_ESTAFA)}, o null.
    - explicacion: una o dos frases simples, en segunda persona, sin tono alarmista.
    - pregunta: una pregunta concreta para verificar por otro canal.
-3. respuesta: una frase breve y cálida que confirme lo que entendiste o pida el dato que falta.
+3. respuesta: una frase breve y cálida que resuma lo que entendiste o pida el dato que falta. Tú no envías nada: nunca digas
+   "voy a enviar" ni "ya envié"; la persona revisa los datos y confirma en la app.
 {AISLAMIENTO}
 Responde en español neutro latinoamericano."""
 
@@ -97,6 +99,10 @@ def _sanear_envio(crudo: dict, texto: str) -> dict:
         "clave": _texto(crudo.get("clave"), 80),
         "proposito": _texto(crudo.get("proposito"), 120),
     }
+    # El monto solo puede estar en USD o en la moneda del país destino (igual que valida /envios/evaluar):
+    # cualquier otra combinación se descarta para preguntar, en vez de enviar 200.000 de la moneda equivocada.
+    if datos["moneda"] and datos["pais"] and datos["moneda"] not in ("USD", PAISES_DOMINIO[datos["pais"]]["moneda"]):
+        datos["moneda"] = None
     if datos["clave"]:  # tiene que estar literalmente en el texto; si la IA la "corrigió" o inventó, se descarta
         aplanar = lambda s: re.sub(r"[\s.\-+]", "", s).lower()  # noqa: E731
         if aplanar(datos["clave"]) not in aplanar(texto):
@@ -120,6 +126,8 @@ def interpretar_envio(texto: str, mensaje: str = "") -> dict:
     datos = {k: ia["datos"][k] if ia["datos"][k] is not None else local[k] for k in ia["datos"]}
     # Monto y moneda van juntos: si la IA leyó el monto pero no ubicó la moneda, se pregunta (no se asume USD).
     datos["moneda"] = ia["datos"]["moneda"] if ia["datos"]["monto"] is not None else local["moneda"]
+    if datos["moneda"] and datos["pais"] and datos["moneda"] not in ("USD", PAISES_DOMINIO[datos["pais"]]["moneda"]):
+        datos["moneda"] = None  # también sobre el resultado combinado (el país pudo venir del parser local)
     return {"datos": datos, "senal": ia["senal"], "respuesta": ia["respuesta"], "fuente": "gemini"}
 
 
