@@ -1,0 +1,24 @@
+from django.contrib import admin
+from django.urls import include, path
+from django.views.generic import RedirectView
+from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
+
+from apps.cuentas.views import salud
+
+api = [
+    path("salud", salud, name="salud"),
+    path("schema", SpectacularAPIView.as_view(), name="schema"),
+    path("docs", SpectacularSwaggerView.as_view(url_name="schema"), name="docs"),
+    path("", include("apps.gestion.urls")),
+    path("", include("apps.envios.urls")),
+    path("", include("apps.riesgo.urls")),
+    path("", include("apps.ia.urls")),
+    path("", include("apps.telegram.urls")),
+]
+
+urlpatterns = [
+    # APPEND_SLASH=False: /admin no redirige solo, así que se hace explícito
+    path("admin", RedirectView.as_view(url="/admin/", permanent=False)),
+    path("admin/", admin.site.urls),
+    path("api/", include(api)),
+]

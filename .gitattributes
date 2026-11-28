@@ -1,0 +1,8 @@
+# Scripts y configs que corren dentro de contenedores Linux: siempre LF
+*.sh        text eol=lf
+Dockerfile  text eol=lf
+Caddyfile   text eol=lf
+*.yml       text eol=lf
+.env.example text eol=lf
+*.joblib    binary
+*.png       binary

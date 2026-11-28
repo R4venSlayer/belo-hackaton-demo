@@ -1,0 +1,42 @@
+services:
+  app:
+    build:
+      context: ../backend
+    env_file: .env
+    volumes:
+      - datos:/app/data
+      - ../ml/artefactos:/app/artefactos:ro
+      - ../ml/data/semilla:/app/semilla:ro
+    restart: unless-stopped
+
+  bot:
+    build:
+      context: ../bot
+    env_file: .env
+    environment:
+      - API_URL=http://app:8000/api
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ../frontend
+    environment:
+      - DOMINIO=${DOMINIO}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+    restart: unless-stopped
+
+volumes:
+  datos:
+  caddy_data:
+  caddy_config:

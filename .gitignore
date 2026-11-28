@@ -221,3 +221,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Mándale
+*.db
+*.db-wal
+*.db-shm
+staticfiles/
+node_modules/
+infra/.env
