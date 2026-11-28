@@ -156,6 +156,7 @@ Todos los scripts siguientes empiezan con `SET search_path = mandale, public;`.
   - `operacion (usuario_id, destinatario_id, fecha)`
   - Parcial: `operacion (estado, disponible_desde) WHERE estado = 'pausada'`
   - `asiento (cuenta_id, creado_en)` y `asiento (operacion_id)`
+  - `UNIQUE (operacion_id, cuenta_id)` en `asiento`
 
 **Aceptación:** pruebas que rechazan un `envio` sin destinatario, un `gasto` con destinatario, una `pausada` sin `disponible_desde` y una clave de idempotencia repetida.
 
@@ -189,7 +190,8 @@ Todos los scripts siguientes empiezan con `SET search_path = mandale, public;`.
   - Orden: `comercio`, `tasa_cambio`, `usuario`, `cuenta`, `dispositivo`, `destinatario`, `operacion`, `asiento`, `reporte_fraude`.
   - **Asientos históricos:** cargar las cuentas con `saldo = 0` y dejar que el trigger acumule el saldo al insertar los asientos en orden cronológico. Como `COPY` dispara triggers fila a fila, el orden del CSV debe ser cronológico por cuenta.
   - Todo en una transacción: si algo falla, no se carga nada y se informa el archivo, la fila y el motivo.
-  - Idempotente: si los `id` ya existen, no duplica (cargar en tablas temporales y luego `INSERT ... ON CONFLICT DO NOTHING`).
+  - Idempotente: si los `id` ya existen, no duplica (cargar en tablas temporales y luego `INSERT ... ON CONFLICT DO NOTHING`). `tasa_cambio.csv` y `asiento.csv` no traen `id`: usar sus claves naturales `(moneda, vigente_desde)` y `(operacion_id, cuenta_id)`.
+  - Semántica de montos y asientos: sección 3.7 de `docs/modelo_datos.md`.
 - Este script lo reutiliza el comando de Django `cargar_semilla`.
 
 **Aceptación:** carga `ml/data/semilla/` sin errores y `verificar.py` pasa.
@@ -256,9 +258,9 @@ CREATE TABLE IF NOT EXISTS operacion (
     tipo                TEXT NOT NULL CHECK (tipo IN ('ingreso','envio','gasto','recarga','conversion')),
     estado              TEXT NOT NULL CHECK (estado IN ('pendiente','pausada','completada','cancelada','fallida')),
     monto_origen        NUMERIC(20,6) NOT NULL CHECK (monto_origen > 0),
-    moneda_origen       CHAR(4) NOT NULL REFERENCES moneda(codigo),
+    moneda_origen       VARCHAR(4) NOT NULL REFERENCES moneda(codigo),
     monto_destino       NUMERIC(20,6) CHECK (monto_destino > 0),
-    moneda_destino      CHAR(4) REFERENCES moneda(codigo),
+    moneda_destino      VARCHAR(4) REFERENCES moneda(codigo),
     monto_usd           NUMERIC(20,6) NOT NULL CHECK (monto_usd > 0),
     tasa_aplicada       NUMERIC(20,6),
     comision_usd        NUMERIC(20,6) NOT NULL DEFAULT 0 CHECK (comision_usd >= 0),
@@ -293,7 +295,7 @@ CREATE INDEX IF NOT EXISTS ix_operacion_pausadas           ON operacion (disponi
 COMMIT;
 ```
 
-> `moneda.codigo` es `VARCHAR(4)` (o `CHAR(4)`) para admitir `USDT`.
+> `moneda.codigo` es `VARCHAR(4)` para admitir `USDT`; todas las columnas que la referencian también son `VARCHAR(4)`.
 
 ---
 
@@ -343,8 +345,8 @@ Salida: lista de chequeos con OK o FALLA y las primeras filas problemáticas.
 | `resumen_mes` (Valeria, 2026-11) | recibido 2.400 (2 pagos); enviado 400 (2 envíos); gastado 610 (9 cobros) |
 | `por_destinatario` (Valeria, 2026, Mamá) | 2.200 USD en 11 envíos; comisiones 5,50 |
 | `cobros_duplicados` (Valeria, 2026-11) | 1 fila: suscripción de música, 11,99, 2 veces |
-| `saldos` (Valeria) | 120,40 USD y 1.629.400 ARS |
-| `conversiones_a_usd` (Valeria, desde 2026-03-01) | suma 500 USD |
+| `saldos` (Valeria) | 1.941,50 USD y 1.629.400 ARS |
+| `conversiones_a_usd` (Valeria, desde 2026-03-01) | suma 500 USD por 574.000 ARS (incluye la recarga de 80,10 USD del 5 nov) |
 | `verificar.py` | todos los chequeos OK |
 
 Si la semilla aún no existe, marcar las pruebas con `pytest.mark.skip(reason="falta semilla")` y anotarlo en `PENDIENTES.md`.
