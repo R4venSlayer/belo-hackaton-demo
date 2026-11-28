@@ -9,9 +9,10 @@
     }
 
     # El service worker y el manifest no pueden quedar cacheados en el borde:
-    # una versión vieja deja la PWA clavada en el build anterior.
+    # una versión vieja deja la PWA clavada en el build anterior. `no-store`
+    # (no `no-cache`) es lo que Cloudflare respeta para no cachear .js.
     @noCache path /sw.js /manifest.webmanifest
-    header @noCache Cache-Control "no-cache"
+    header @noCache Cache-Control "no-store"
 
     @backend path /api/* /admin /admin/* /static/*
     handle @backend {

@@ -14,6 +14,20 @@ Internet → Cloudflare (TLS) → cloudflared (este Mac) → Caddy :8090 → app
   con `infra/desplegar.sh`. Es una demo con datos simulados: cualquiera con la URL
   puede entrar. La contraseña no queda en el repositorio, pero sí en el bundle público.
 
+## Estado actual
+
+- Túnel `mandale` (`4cd8c7ff-6d72-46a6-9e0e-3da59d64afa9`), config en
+  `~/.cloudflared/config.yml`; CNAME proxied `mandale.trebollabs.com`.
+- `cloudflared` corre ahora como proceso en segundo plano de Hermes (persistente
+  mientras viva la sesión). Los LaunchAgents ya están escritos en
+  `~/Library/LaunchAgents/`, pero **hay que cargarlos desde Terminal.app**: el gateway
+  de Hermes bloquea `launchctl`.
+- El Mac está en batería y duerme al minuto de inactividad. Durante el jurado debe
+  quedar conectado a corriente y con `caffeinate` activo (AC no duerme).
+- Verificado el 28-11-2026: `/api/salud` → `{"ok":true}`, login 200 con cookie
+  `__Host-mandale_refresh`, `/api/me` → Valeria, `sw.js` → `no-store` + `cf-cache-status:
+  BYPASS`. `no-cache` no alcanzaba: Cloudflare lo cacheaba con `max-age=14400`.
+
 ## Requisitos
 
 - Stack local arriba:
@@ -45,8 +59,8 @@ cloudflared tunnel route dns mandale mandale.trebollabs.com
 `~/.cloudflared/config.yml`:
 
 ```yaml
-tunnel: mandale
-credentials-file: /Users/sierra/.cloudflared/<uuid>.json
+tunnel: 4cd8c7ff-6d72-46a6-9e0e-3da59d64afa9
+credentials-file: /Users/sierra/.cloudflared/4cd8c7ff-6d72-46a6-9e0e-3da59d64afa9.json
 ingress:
   - hostname: mandale.trebollabs.com
     service: http://localhost:8090
@@ -82,6 +96,33 @@ LaunchAgent `~/Library/LaunchAgents/com.trebol.mandale-tunnel.plist`:
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.trebol.mandale-tunnel.plist
 ```
 
+`caffeinate` para que el Mac no duerma por inactividad,
+`~/Library/LaunchAgents/com.trebol.mandale-awake.plist`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.trebol.mandale-awake</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/caffeinate</string>
+    <string>-i</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+</dict>
+</plist>
+```
+
+Cargar ambos **desde Terminal.app** (el gateway de Hermes rechaza `launchctl`):
+
+```bash
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.trebol.mandale-tunnel.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.trebol.mandale-awake.plist
+```
+
 ## Mantenerlo arriba durante el jurado
 
 - El Mac debe quedar encendido, despierto y con red: el acceso presencial y el remoto
@@ -95,7 +136,7 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.trebol.mandale-tunne
 ```bash
 curl -s https://mandale.trebollabs.com/api/salud          # {"ok":true}
 curl -sI https://mandale.trebollabs.com/ | head -5        # 200 por HTTPS
-curl -sI https://mandale.trebollabs.com/sw.js | grep -i cache-control  # no-cache
+curl -sI https://mandale.trebollabs.com/sw.js | grep -i cache-control  # no-store + BYPASS
 dig +short @1.1.1.1 mandale.trebollabs.com                # IPs de Cloudflare
 ```
 
