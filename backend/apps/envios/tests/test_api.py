@@ -180,6 +180,21 @@ class ApiTest(TestCase):
         self.assertEqual(d["fuente"], "local")
         self.assertEqual(d["datos"]["pais"], "CO")
 
+    def test_senal_de_ia_se_guarda_en_el_servidor(self, _h):
+        senal = {"nivel": "alto", "patron": "soporte_falso", "explicacion": "Te piden una cuenta segura.", "pregunta": "¿Llamaste al banco?"}
+        ia = {"datos": {"monto": 50, "moneda": "USD", "pais": "MX", "nombre": "Carlos Pérez", "clave": "012180015593621844", "proposito": None},
+              "senal": senal, "respuesta": "Listo.", "fuente": "openai"}
+        with patch("apps.ia.servicio.interpretar", return_value=ia):
+            r = self.post("/api/ia/interpretar", {"texto": "x", "mensaje": "y"}).json()
+        self.assertNotIn("usuario", r)
+        e = self.evaluar({**ROSA, "interpretacion": r["interpretacion"]})
+        self.assertIn("IA", [s["codigo"] for s in e["evaluacion"]["riesgo"]["senales"]])
+        self.assertEqual(e["evaluacion"]["riesgo"]["pregunta"], "¿Llamaste al banco?")
+        # Otro usuario no puede reutilizar la interpretación ajena
+        self.ingresar("lucia@demo.mandale.app", "Clave-de-prueba-123")
+        e2 = self.evaluar({**ROSA, "interpretacion": r["interpretacion"]})
+        self.assertNotIn("IA", [s["codigo"] for s in e2["evaluacion"]["riesgo"]["senales"]])
+
     def test_paises(self, _h):
         r = self.c.get("/api/paises")
         self.assertEqual(len(r.json()), 6)
