@@ -36,6 +36,7 @@ react-router, nada de TanStack Query: el costo de migrar supera el beneficio en 
 | 0.3 | **Total a pagar** en cotización y comprobante: un número que ya incluya la comisión | "Te descontamos USD 292,22" visible sin sumar |
 | 0.4 | **Confirmar sin `localStorage`**: si no hay registro local, usar una clave nueva | Abrir un envío en otro dispositivo y poder confirmarlo |
 | 0.5 | **Icono nuevo** (normal + maskable) y tipografía decidida (system stack o Fraunces self-hosted) | Instalada en un Android, el icono es el de la marca y no se recorta |
+| 0.6 | **Asistente local sin falsos envíos** (N1/N2 de `05-VALIDACION-ASISTENTE.md`): un mensaje sospechoso pegado se clasifica como estafa antes de intentar un envío, y su texto se pasa a Radar | Pegar el mensaje del falso reclutador en el chat devuelve `probable_estafa`, no un borrador de 20 USD |
 
 **Definición de terminado:** la demo corre completa sin clave de Gemini, sin números raros y sin
 depender del navegador donde se creó el envío.

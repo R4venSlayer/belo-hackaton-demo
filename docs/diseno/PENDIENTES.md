@@ -16,6 +16,19 @@
 | **U3 / U4** | Se **propone el cambio de contrato** (2 campos aditivos) y se pide al backend; la UI espera el campo en vez de sumar o de hacer N+1 | Equipo | `PROPUESTA_CONTRATO.md`; MND-003 y MND-012 bloqueadas por backend |
 | **U5** | **Dirección de diseño: evolucionar.** Se conserva el mundo crema/tinta y el arte del globo/ticket; cambia el acento a mandarina, entra Fraunces en cifras héroe, tab bar de 4 y el hilo como motivo | Equipo | `02-SISTEMA-DE-DISENO.md` es la referencia |
 | **U10** | El **set de iconos PWA y la tipografía los diseño yo** (normal + maskable, Fraunces self-hosted) | Equipo | Entra en la fase de activos |
+| **U13** | **Sin clave de Gemini**: la demo corre con el respaldo local del asistente y de Radar; el dueño del backend agrega la clave después | Equipo | Se valida y documenta solo `fuente: "local"`; MND-001 y MND-032 suben de prioridad |
+| **U14** | **El primer ciclo de implementación es solo frontend**: no se tocan `apps/`; MND-001, MND-032 y los 2 campos del contrato quedan para backend | Equipo | Worktree `feat/fase-0-ui`: MND-002, MND-004, MND-018, MND-019 y MND-033 |
+
+### Validación de las vistas nuevas (2026-11-28)
+
+Se reconstruyó el stack sobre `9dbc7a8` y se validó el asistente (§9.4) en 390×844 y por API.
+Resultado completo en [`05-VALIDACION-ASISTENTE.md`](05-VALIDACION-ASISTENTE.md). Lo nuevo que necesita
+decisión:
+
+| # | Decisión | Opciones | Mientras tanto | Quién |
+|---|---|---|---|---|
+| **U15** | **§9.4 vs implementación**: la prosa dice que `accion.envio` «lleva `borrador`, `faltan` y `opciones`», pero el endpoint los devuelve en la raíz | (a) Corregir la redacción de §9.4 · (b) Mover los campos dentro de `accion.envio` | El frontend lee la raíz, igual que el ejemplo JSON | Docs + Backend |
+| **U16** | **Respaldo local del asistente**: convierte un mensaje sospechoso con cifras en borrador de envío (N1) y descarta el texto pegado al pedir Radar (N2) | (a) Clasificar estafa antes del parser de envíos y pasar el texto · (b) Exigir Gemini en la demo | Documentado como MND-032; el guion no pega mensajes en el chat | Backend |
 
 ---
 

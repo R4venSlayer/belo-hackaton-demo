@@ -11,6 +11,7 @@ las pantallas capturadas.
 | [`04-PLAN-DE-TRABAJO.md`](04-PLAN-DE-TRABAJO.md) | Fases con criterios verificables, guion de demo (5 min), pitch (5 slides), DoD y presupuesto | Al ejecutar |
 | [`PENDIENTES.md`](PENDIENTES.md) | 12 decisiones que necesitan al equipo/backend/contrato, y lo que **no** hay que "arreglar" | Al empezar cada día |
 | [`PROPUESTA_CONTRATO.md`](PROPUESTA_CONTRATO.md) | Los 2 campos aditivos que faltan (total a pagar y datos del movimiento) con JSON exacto y casos de verificación | Para hablar con backend |
+| [`05-VALIDACION-ASISTENTE.md`](05-VALIDACION-ASISTENTE.md) | Validación en vivo de las vistas nuevas del asistente (§9.4, `9dbc7a8`): lo que funciona, 6 hallazgos nuevos y su impacto en la demo | Antes de tocar el chat o Radar |
 
 ## Evidencia
 
@@ -34,6 +35,9 @@ Capturas reales de la app corriendo (390×844 salvo las de escritorio), en `evid
 | `14-home-escritorio.png` | Inicio a 1440×900 (el diseño original) |
 | `15-dinero-escritorio.png` | "Mi dinero" a 1440×900 |
 | `ui-actual-390.png` | La PWA de 26 líneas, antes del merge (histórico) |
+
+Las vistas nuevas del asistente (`9dbc7a8`) tienen su propia evidencia en
+`evidencia/validacion-2026-11-28/`, con el detalle en [`05-VALIDACION-ASISTENTE.md`](05-VALIDACION-ASISTENTE.md).
 
 Las capturas se regeneran abriendo `http://localhost:8090` con el stack de `infra/` y la semilla de
 Valeria (`valeria@demo.mandale.test` / `DEMO_PASSWORD`).
