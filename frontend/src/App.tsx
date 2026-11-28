@@ -17,11 +17,13 @@ import {
   User,
 } from "./api";
 import { Chat } from "./Chat";
-import { setPais } from "./formato";
+import { setPais, time } from "./formato";
 import { Icon, type IconName } from "./iconos";
 import { Money } from "./Money";
 import { Safety } from "./Safety";
 import { Settings } from "./Settings";
+import { Sk, SkeletonRows } from "./Skeleton";
+import { useOnline } from "./useOnline";
 import { Send, Tracking } from "./Transfer";
 import "./tokens.css";
 import "./style.css";
@@ -347,7 +349,11 @@ function Home({
           <div>
             <span>Saldo disponible</span>
             <h2 aria-live="polite" aria-atomic="true">
-              {balance === undefined ? "—" : money(balance, "USD")}
+              {balance === undefined ? (
+                <Sk className="skBalance" />
+              ) : (
+                money(balance, "USD")
+              )}
             </h2>
             <div className="send-actions">
               <button className="primary" onClick={() => go("/enviar")}>
@@ -377,7 +383,7 @@ function Home({
           <Icon name="reloj" size={18} /> Retomar envío a {pending.nombre}
         </button>
       )}
-      <section className="history">
+      <section className="history" aria-busy={loading}>
         <div className="sectionTitle">
           <h2>{all ? "Todo lo que se movió" : "Últimos envíos"}</h2>
           {all ? (
@@ -394,27 +400,39 @@ function Home({
         {error && (
           <button onClick={() => setRetry(retry + 1)}>Reintentar</button>
         )}
-        {(all ? rows : rows.slice(0, 4)).map((x) => (
-          <button
-            className="row"
-            key={x.id}
-            onClick={() => go("/envios/" + x.id)}
-          >
-            <span className="avatar">{x.nombre.slice(0, 1)}</span>
-            <span className="recipient">
-              <strong>{x.nombre}</strong>
-              <small>{date(x.fecha)}</small>
+        {loading && !rows.length ? (
+          <>
+            <span className="srOnly" role="status">
+              Cargando tus envíos…
             </span>
-            <span className="value">
-              <strong>
-                {money(x.op.resumen.monto_destino, x.op.resumen.moneda_destino)}
-              </strong>
-              <Status state={x.op.estado} />
-            </span>
-            <span aria-hidden="true">›</span>
-          </button>
-        ))}
-        {loading && <p role="status">Consultando tus envíos…</p>}
+            <SkeletonRows n={all ? 6 : 4} />
+          </>
+        ) : (
+          (all ? rows : rows.slice(0, 4)).map((x) => (
+            <button
+              className="row"
+              key={x.id}
+              onClick={() => go("/envios/" + x.id)}
+            >
+              <span className="avatar">{x.nombre.slice(0, 1)}</span>
+              <span className="recipient">
+                <strong>{x.nombre}</strong>
+                <small>{date(x.fecha)}</small>
+              </span>
+              <span className="value">
+                <strong>
+                  {money(
+                    x.op.resumen.monto_destino,
+                    x.op.resumen.moneda_destino,
+                  )}
+                </strong>
+                <Status state={x.op.estado} />
+              </span>
+              <span aria-hidden="true">›</span>
+            </button>
+          ))
+        )}
+        {loading && rows.length > 0 && <SkeletonRows n={1} />}
         {!loading && !error && !rows.length && (
           <div className="empty">
             <Icon name="enviar" size={28} />
@@ -443,6 +461,8 @@ function Home({
 export default function App() {
   const [draft, setDraft] = useState<MessageDraft | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
+  const online = useOnline();
+  const [lastSeen, setLastSeen] = useState(() => new Date());
   const chatButton = useRef<HTMLButtonElement>(null);
   const wasChatOpen = useRef(false);
   const [path, setPath] = useState(() => {
@@ -514,6 +534,9 @@ export default function App() {
     });
     return () => cancelAnimationFrame(frame);
   }, [path, user]);
+  useEffect(() => {
+    if (online) setLastSeen(new Date());
+  }, [online]);
   // El envío es un flujo de atención completa: sin tab bar ni asistente.
   const sendFlow = path.startsWith("/enviar") || path.startsWith("/envio");
   // El asistente es un panel del shell, no un FAB que tape contenido: se cierra al cambiar de pantalla.
@@ -576,6 +599,18 @@ export default function App() {
           </div>
         </div>
       </header>
+      {user && !online && (
+        <div className="offlineBanner" role="status">
+          <Icon name="alerta" size={18} />
+          <div>
+            <strong>Sin conexión</strong>
+            <span>
+              Puedes mirar. Para mover dinero necesitas internet · datos de
+              las {time(lastSeen.toISOString())}
+            </span>
+          </div>
+        </div>
+      )}
       <main id="contenido">
         <Notice text={error} />
         {error && <button onClick={start}>Reintentar conexión</button>}
@@ -595,6 +630,7 @@ export default function App() {
           <Tracking key={path} id={path.slice(8)} user={user} />
         ) : (
           <Home
+            key={path === "/actividad" ? "actividad" : "inicio"}
             user={user}
             all={path === "/actividad"}
             onDraft={(value) => {

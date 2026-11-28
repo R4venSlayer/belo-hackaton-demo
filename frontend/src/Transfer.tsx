@@ -20,6 +20,7 @@ import {
 import type { MessageDraft } from "./ClipboardAction";
 import { Icon } from "./iconos";
 import { Countdown, RiskPanel } from "./Risk";
+import { useOnline } from "./useOnline";
 import { amountInput, countryName, dateTime, rate, time } from "./formato";
 import { Notice, Status } from "./App";
 
@@ -74,6 +75,7 @@ export function Send({
   user: User;
   draft: MessageDraft | null;
 }) {
+  const online = useOnline();
   const oldId = new URLSearchParams(location.search).get("revisar"),
     prev = records(user.id).find((x) => x.id === oldId);
   const [countries, setCountries] = useState<Country[]>([]),
@@ -325,7 +327,14 @@ export function Send({
               onChange={(e) => setQ(e.target.value)}
             />
           </label>
-          {!book.length && !error && (
+          {!online && (
+            <p className="info">
+              Sin conexión: no podemos cargar tus contactos. Reintenta cuando
+              vuelvas.
+            </p>
+          )}
+          <Notice text={online ? error : ""} />
+          {!book.length && !error && online && (
             <p role="status">Cargando tus contactos…</p>
           )}
           {book.length > 0 && !lista.length && (
@@ -369,6 +378,7 @@ export function Send({
           <button
             type="button"
             className="primary"
+            disabled={!online}
             onClick={() => {
               setSelected("");
               setDest(null);
@@ -608,9 +618,15 @@ export function Send({
                   Reintentar
                 </button>
               )}
+              {!online && (
+                <p className="info">
+                  Sin conexión: puedes revisar los datos, pero para continuar
+                  necesitas internet.
+                </p>
+              )}
               <button
                 className="primary"
-                disabled={busy || !countries.length || !country}
+                disabled={busy || !countries.length || !country || !online}
               >
                 {busy ? "Consultando…" : "Continuar"}
               </button>
@@ -757,6 +773,7 @@ export function Send({
 }
 
 export function Tracking({ id, user }: { id: string; user: User }) {
+  const online = useOnline();
   const [op, setOp] = useState<Op>(),
     [dest, setDest] = useState<Dest>(),
     [error, setError] = useState(""),
@@ -1021,6 +1038,12 @@ export function Tracking({ id, user }: { id: string; user: User }) {
                       label={"Disponible a las " + time(op.disponible_desde)}
                     />
                   )}
+                  {!online && (
+                    <p className="info">
+                      Sin conexión: puedes revisar el envío, pero para decidir
+                      necesitas internet.
+                    </p>
+                  )}
                   {uncertain && (
                     <p className="info">
                       Consulta el estado de esta referencia antes de volver a
@@ -1048,7 +1071,7 @@ export function Tracking({ id, user }: { id: string; user: User }) {
                       </div>
                       <button
                         className="primary"
-                        disabled={busy || !purpose}
+                        disabled={busy || !purpose || !online}
                         onClick={() => act("proposito")}
                       >
                         Guardar propósito
@@ -1058,7 +1081,7 @@ export function Tracking({ id, user }: { id: string; user: User }) {
                   {!uncertain && canWait && (
                     <button
                       className="primary"
-                      disabled={busy}
+                      disabled={busy || !online}
                       onClick={() => act("esperar")}
                     >
                       Esperar 15 minutos
@@ -1080,7 +1103,7 @@ export function Tracking({ id, user }: { id: string; user: User }) {
                         </span>
                       </label>
                       <button
-                        disabled={busy}
+                        disabled={busy || !online}
                         onClick={() =>
                           part.trim() ? partial() : partial(parcialMax)
                         }
@@ -1094,7 +1117,7 @@ export function Tracking({ id, user }: { id: string; user: User }) {
                   {!uncertain && !needsPurpose && canConfirm && (
                     <button
                       className="primary"
-                      disabled={busy}
+                      disabled={busy || !online}
                       onClick={() => act("confirmar")}
                     >
                       {busy ? "Consultando…" : "Confirmar envío simulado"}
@@ -1103,7 +1126,7 @@ export function Tracking({ id, user }: { id: string; user: User }) {
                   {!uncertain && (pending || paused) && (
                     <button
                       className="riskCancel"
-                      disabled={busy}
+                      disabled={busy || !online}
                       onClick={() => act("cancelar")}
                     >
                       Cancelar envío
@@ -1206,7 +1229,11 @@ export function Tracking({ id, user }: { id: string; user: User }) {
             </>
           )}
           {(pending || paused || op?.estado === "fallida") && (
-            <button className="ghost" disabled={busy} onClick={() => act()}>
+            <button
+              className="ghost"
+              disabled={busy || !online}
+              onClick={() => act()}
+            >
               <Icon name="reloj" size={16} />
               {busy ? "Consultando…" : "Consultar estado"}
             </button>

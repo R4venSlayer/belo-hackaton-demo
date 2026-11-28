@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, date, message, money } from "./api";
 import { month as monthLabel, percent, rate } from "./formato";
 import { Notice } from "./App";
+import { MoneySkeleton } from "./Skeleton";
 import { Line } from "./Transfer";
 
 // §5: gestión del dinero. Solo lectura; todas las cifras vienen calculadas del backend.
@@ -143,6 +144,18 @@ export function Money() {
     }
   }
   const top = Math.max(...(spend?.categorias.map((c) => c.total) || [1]));
+  // Esqueleto con la forma final mientras llega la primera carga.
+  if (!balance && !error) {
+    return (
+      <>
+        <div className="heading">
+          <div className="kicker">Gestión del dinero</div>
+          <h1>Tu dinero, en claro.</h1>
+        </div>
+        <MoneySkeleton />
+      </>
+    );
+  }
   return (
     <>
       <div className="heading">

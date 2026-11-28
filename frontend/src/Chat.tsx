@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { api, ApiError, date, go, message, money } from "./api";
 import { month, percent } from "./formato";
+import { useOnline } from "./useOnline";
 import type { MessageDraft } from "./ClipboardAction";
 
 /*
@@ -67,6 +68,7 @@ export function Chat({
   onDraft: (d: MessageDraft) => void;
   onClose?: () => void;
 }) {
+  const online = useOnline();
   const [msgs, setMsgs] = useState<Msg[]>([{ from: "bot", text: HELLO }]),
     [text, setText] = useState(""),
     [busy, setBusy] = useState(false),
@@ -283,7 +285,7 @@ export function Chat({
 
   async function send(raw: string) {
     const t = raw.trim();
-    if (!t || busy) return;
+    if (!t || busy || !online) return;
     setMsgs((old) => [...old, { from: "me", text: t }]);
     setText("");
     setBusy(true);
@@ -383,7 +385,7 @@ export function Chat({
                 {m.actions && i === msgs.length - 1 && (
                   <div className="chips">
                     {m.actions.map((a) => (
-                      <button key={a.label} disabled={busy} onClick={a.run}>
+                      <button key={a.label} disabled={busy || !online} onClick={a.run}>
                         {a.label}
                       </button>
                     ))}
@@ -412,9 +414,15 @@ export function Chat({
               rows={1}
               maxLength={4000}
               value={text}
-              disabled={busy}
+              disabled={busy || !online}
               aria-label="Mensaje para el asistente"
-              placeholder={mode === "estafa" ? "Pega aquí el mensaje sospechoso" : "Escribe tu consulta o tu envío"}
+              placeholder={
+                !online
+                  ? "Sin conexión"
+                  : mode === "estafa"
+                    ? "Pega aquí el mensaje sospechoso"
+                    : "Escribe tu consulta o tu envío"
+              }
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
@@ -423,7 +431,11 @@ export function Chat({
                 }
               }}
             />
-            <button className="primary" disabled={busy || !text.trim()} aria-label="Enviar mensaje">
+            <button
+              className="primary"
+              disabled={busy || !text.trim() || !online}
+              aria-label="Enviar mensaje"
+            >
               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
                 <path d="M4 12l16-8-6 8 6 8-16-8Z" fill="currentColor" />
               </svg>
