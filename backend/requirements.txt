@@ -1,7 +1,10 @@
 django==5.2.19
 djangorestframework==3.18.3
+djangorestframework-simplejwt==5.5.1
+argon2-cffi==25.1.0
 psycopg[binary]==3.3.9
 drf-spectacular==0.30.0
+drf-spectacular-sidecar==2026.10.1
 gunicorn==27.0.1
 whitenoise==6.12.0
 pandas==3.1.1

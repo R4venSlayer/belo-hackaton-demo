@@ -15,7 +15,8 @@ USE_X_FORWARDED_HOST = True
 INSTALLED_APPS = [
     "django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes",
     "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles",
-    "rest_framework", "drf_spectacular",
+    "rest_framework", "rest_framework_simplejwt.token_blacklist", "drf_spectacular",
+    "drf_spectacular_sidecar",  # Swagger UI servido localmente (la CSP de Caddy no permite CDN)
     "apps.cuentas", "apps.gestion", "apps.envios", "apps.riesgo",
     "apps.ia", "apps.telegram", "apps.proveedor",
 ]
@@ -30,11 +31,6 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
-
-# Cookies seguras cuando el sitio se sirve por HTTPS (Lightsail); en local (http) no
-_HTTPS = any(o.startswith("https://") for o in CSRF_TRUSTED_ORIGINS)
-SESSION_COOKIE_SECURE = _HTTPS
-CSRF_COOKIE_SECURE = _HTTPS
 
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
@@ -88,8 +84,45 @@ REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "EXCEPTION_HANDLER": "apps.cuentas.errores.manejador",  # formato {"error", "mensaje"}
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "apps.telegram.autenticacion.ClaveServicio",       # bot: X-Service-Key + X-Chat-Id
+    ],
+    "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+    "DEFAULT_THROTTLE_RATES": {"auth": "5/min"},           # ScopedRateThrottle en /api/auth/token
+    "COERCE_DECIMAL_TO_STRING": False,
 }
-SPECTACULAR_SETTINGS = {"TITLE": "Mándale API", "VERSION": "0.1.0"}
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Mándale API",
+    "VERSION": "0.1.0",
+    "SWAGGER_UI_DIST": "SIDECAR",
+    "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
+    "REDOC_DIST": "SIDECAR",
+}
+
+# Autenticación OAuth2 con JWT (docs/contratos_api.md, sección 2)
+from datetime import timedelta  # noqa: E402
+
+SIMPLE_JWT = {
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=15),
+    "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
+    "ROTATE_REFRESH_TOKENS": True,
+    "BLACKLIST_AFTER_ROTATION": True,
+    "UPDATE_LAST_LOGIN": True,
+    "ALGORITHM": "HS256",
+    "SIGNING_KEY": os.environ["JWT_SIGNING_KEY"],          # distinta de DJANGO_SECRET_KEY
+    "AUTH_HEADER_TYPES": ("Bearer",),
+}
+REFRESH_COOKIE = {"key": "__Host-mandale_refresh", "httponly": True, "secure": True,
+                  "samesite": "Strict", "path": "/", "max_age": 7 * 24 * 3600}
+PASSWORD_HASHERS = [
+    "django.contrib.auth.hashers.Argon2PasswordHasher",
+    "django.contrib.auth.hashers.PBKDF2PasswordHasher",
+]
+SESSION_COOKIE_SECURE = True   # en http://localhost los navegadores aceptan cookies Secure
+CSRF_COOKIE_SECURE = True
+SECURE_CONTENT_TYPE_NOSNIFF = True
+DEMO_PASSWORD = os.environ.get("DEMO_PASSWORD")
 
 MODELO_PATH = os.environ.get("MODELO_PATH")
 SEMILLA_PATH = os.environ.get("SEMILLA_PATH")

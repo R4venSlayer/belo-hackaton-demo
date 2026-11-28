@@ -12,6 +12,10 @@ Decisiones abiertas y diferencias con docs/modelo_datos.md.
   (`CREATE ROLE` condicional y `ALTER ROLE ... PASSWORD` para la contraseña) y dar los
   permisos sobre el esquema `mandale`.
 - **Tablas de Django en `public` con dueño `mandale_app`.** Las crea `migrate` con ese usuario.
+- **Orden de arranque de `app`:** `migrate` → `crear_bd.py` → `cargar_semilla` (Hito 10 actualizado:
+  `mandale.usuario.auth_user_id` referencia `public.auth_user`, que crea `migrate`).
+  `crear_bd.py` corre con `DATABASE_URL` (`mandale_admin`, superusuario de la imagen oficial), así que
+  puede crear la FK hacia `public.auth_user` aunque esa tabla sea de `mandale_app`.
 - **`entrypoint.sh` omite los pasos que aún no existen.** Si no hay `db/herramientas/crear_bd.py`,
   no aplica el esquema; si no hay `db/herramientas/cargar_csv.py`, `cargar_semilla` no carga nada.
   Al terminar los hitos 1 y 7 se ejecutan solos, sin tocar el backend.
