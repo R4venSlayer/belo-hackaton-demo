@@ -283,7 +283,7 @@ export function Send({
         old: quote.monto_usd,
         oldFee: quote.rutas.find((r) => r.ruta === route)?.comision_usd,
       });
-      go("/envios/" + op.operacion_id);
+      go("/envios/" + op.operacion_id, true);
     } catch (e) {
       setError(message(e));
     } finally {
@@ -825,11 +825,47 @@ export function Tracking({ id, user }: { id: string; user: User }) {
     void act();
   }, [id]);
   const [now, setNow] = useState(Date.now());
+  const [copied, setCopied] = useState("");
+  const shortRef = "MND-" + id.replace(/-/g, "").slice(0, 6).toUpperCase();
   useEffect(() => {
     if (!op || !["pendiente", "pausada"].includes(op.estado)) return;
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, [op?.estado]);
+  async function copyRef() {
+    try {
+      await navigator.clipboard.writeText(shortRef);
+      setCopied("Referencia copiada");
+      window.setTimeout(() => setCopied(""), 2500);
+    } catch {
+      setError("No pudimos copiar la referencia. Selecciónala y cópiala a mano.");
+    }
+  }
+  async function shareReceipt() {
+    if (!op) return;
+    const texto = `${dest?.nombre || "Tu destinatario"} recibió ${money(
+      op.resumen.monto_destino,
+      op.resumen.moneda_destino,
+    )}. Comprobante ${shortRef} · Mándale.`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: "Comprobante de Mándale", text: texto });
+        return;
+      }
+      await navigator.clipboard.writeText(texto);
+      setCopied("Comprobante copiado para compartir");
+      window.setTimeout(() => setCopied(""), 2500);
+    } catch (e) {
+      if ((e as Error).name === "AbortError") return;
+      try {
+        await navigator.clipboard.writeText(texto);
+        setCopied("Comprobante copiado para compartir");
+        window.setTimeout(() => setCopied(""), 2500);
+      } catch {
+        setError("No pudimos compartir el comprobante.");
+      }
+    }
+  }
   const stale =
     expired ||
     (rec &&
@@ -953,6 +989,17 @@ export function Tracking({ id, user }: { id: string; user: User }) {
                 </p>
               )}
 
+            {op.estado === "cancelada" && (
+              <div className="protected">
+                <Icon name="escudo" size={28} />
+                <strong>No se movió nada.</strong>
+                <p>
+                  {op.riesgo?.nivel === "alto"
+                    ? `Protegiste ${money(op.resumen.monto_usd, "USD")} de un envío con señales de riesgo.`
+                    : "Cancelaste el envío y no se cobró comisión."}
+                </p>
+              </div>
+            )}
             {stale ? (
               <>
                 <p className="notice">
@@ -1095,7 +1142,18 @@ export function Tracking({ id, user }: { id: string; user: User }) {
                   value={dateTime(op.completada_en)}
                 />
               )}
-              <Line name="Referencia" value={id} />
+              <div className="line">
+                <span>Referencia</span>
+                <strong className="refValue">{shortRef}</strong>
+                <button
+                  type="button"
+                  className="copyMini"
+                  aria-label="Copiar referencia"
+                  onClick={() => void copyRef()}
+                >
+                  <Icon name="copiar" size={18} />
+                </button>
+              </div>
               {pending && rec && (
                 <Line
                   name="Confirmar antes de"
@@ -1119,10 +1177,45 @@ export function Tracking({ id, user }: { id: string; user: User }) {
         )}
         <Notice text={error} />
         <div className="receiptActions">
-          <button className="ghost" disabled={busy} onClick={() => act()}>
-            <Icon name="reloj" size={16} />
-            {busy ? "Consultando…" : "Consultar estado"}
-          </button>
+          {op?.estado === "completada" && (
+            <>
+              <button
+                className="primary"
+                disabled={busy}
+                onClick={() => void shareReceipt()}
+              >
+                <Icon name="compartir" size={18} />
+                Compartir comprobante
+              </button>
+              <button className="ghost" onClick={() => go("/enviar")}>
+                Enviar otro
+              </button>
+              <button className="ghost" onClick={() => go("/")}>
+                Volver al inicio
+              </button>
+            </>
+          )}
+          {op?.estado === "cancelada" && (
+            <>
+              <button className="primary" onClick={() => go("/radar")}>
+                Analizar el mensaje
+              </button>
+              <button className="ghost" onClick={() => go("/")}>
+                Volver al inicio
+              </button>
+            </>
+          )}
+          {(pending || paused || op?.estado === "fallida") && (
+            <button className="ghost" disabled={busy} onClick={() => act()}>
+              <Icon name="reloj" size={16} />
+              {busy ? "Consultando…" : "Consultar estado"}
+            </button>
+          )}
+          {copied && (
+            <p className="info" role="status">
+              {copied}
+            </p>
+          )}
         </div>
       </section>
     </>

@@ -109,13 +109,15 @@ export function Art() {
   );
 }
 export function Status({ state }: { state: string }) {
+  const icon =
+    state === "completada"
+      ? "check"
+      : state === "pendiente" || state === "pausada"
+        ? "reloj"
+        : "alerta";
   return (
     <span className={"status " + state}>
-      {state === "completada"
-        ? "✓"
-        : state === "pendiente" || state === "pausada"
-          ? "◷"
-          : "•"}{" "}
+      <Icon name={icon} size={16} />
       {states[state] || state}
     </span>
   );

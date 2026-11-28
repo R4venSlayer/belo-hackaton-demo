@@ -226,8 +226,10 @@ export const paths: Record<string, string> = {
   dolar_digital_qr: "Dólar digital",
   transferencia_bancaria: "Transferencia bancaria",
 };
-export function go(path: string) {
-  history.pushState({}, "", path);
+export function go(path: string, replace = false) {
+  // Después de confirmar, el formulario se reemplaza: atrás no vuelve a los datos cargados.
+  if (replace) history.replaceState({}, "", path);
+  else history.pushState({}, "", path);
   window.dispatchEvent(new Event("popstate"));
   window.scrollTo(0, 0);
 }
