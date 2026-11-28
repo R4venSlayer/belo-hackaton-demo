@@ -135,7 +135,7 @@ def test_archivo_faltante_rechazado(bd_prueba, carpeta_semilla, tmp_path):
 
 
 def test_linea_de_comandos_devuelve_error(monkeypatch, bd_prueba, tmp_path, capsys):
-    monkeypatch.setenv("DATABASE_URL", bd_prueba[0])
+    monkeypatch.setenv("DATABASE_ADMIN_URL", bd_prueba[0])
     assert cargar_csv.main(["cargar_csv.py", str(tmp_path / "no-existe")]) == 1
     assert "No se cargó nada" in capsys.readouterr().err
 

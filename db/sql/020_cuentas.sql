@@ -1,7 +1,7 @@
 -- 020_cuentas.sql: usuarios y cuentas (docs/modelo_datos.md §3.2 y §3.5 PREFERENCIA).
 -- usuario.auth_user_id referencia public.auth_user, que crea Django con "migrate";
 -- por eso el contenedor app ejecuta migrate ANTES que crear_bd.py (db/PLAN.md, Hito 10).
--- creado_en / actualizado_en: en usuario, cuenta y destinatario (fn_actualizado_en, Hito 4).
+-- creado_en / actualizado_en: en usuario, cuenta, destinatario y preferencia (fn_actualizado_en, Hito 4).
 BEGIN;
 SET search_path = mandale, public;
 
@@ -96,5 +96,10 @@ CREATE TABLE IF NOT EXISTS preferencia (
     CONSTRAINT fk_preferencia_usuario FOREIGN KEY (usuario_id) REFERENCES usuario (id),
     CONSTRAINT ck_preferencia_umbral CHECK (umbral_alerta_usd > 0)
 );
+
+-- Fechas de auditoría de preferencia (docs/DECISIONES.md D7). Con ADD COLUMN IF NOT EXISTS
+-- para que una base ya creada las reciba al volver a correr crear_bd.py.
+ALTER TABLE preferencia ADD COLUMN IF NOT EXISTS creado_en      TIMESTAMPTZ NOT NULL DEFAULT now();
+ALTER TABLE preferencia ADD COLUMN IF NOT EXISTS actualizado_en TIMESTAMPTZ NOT NULL DEFAULT now();
 
 COMMIT;

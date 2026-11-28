@@ -76,7 +76,7 @@ CREATE TRIGGER trg_asiento_inmutable
     FOR EACH ROW EXECUTE FUNCTION fn_asiento_inmutable();
 
 -- ---------------------------------------------------------------------------
--- fn_actualizado_en: BEFORE UPDATE en usuario, cuenta, destinatario y operacion.
+-- fn_actualizado_en: BEFORE UPDATE en usuario, cuenta, destinatario, operacion y preferencia.
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION fn_actualizado_en() RETURNS trigger
 LANGUAGE plpgsql
@@ -103,6 +103,10 @@ CREATE TRIGGER trg_destinatario_actualizado_en
 DROP TRIGGER IF EXISTS trg_operacion_actualizado_en ON operacion;
 CREATE TRIGGER trg_operacion_actualizado_en
     BEFORE UPDATE ON operacion FOR EACH ROW EXECUTE FUNCTION fn_actualizado_en();
+
+DROP TRIGGER IF EXISTS trg_preferencia_actualizado_en ON preferencia;
+CREATE TRIGGER trg_preferencia_actualizado_en
+    BEFORE UPDATE ON preferencia FOR EACH ROW EXECUTE FUNCTION fn_actualizado_en();
 
 -- ---------------------------------------------------------------------------
 -- fn_registrar_operacion(p_operacion, p_asientos): inserta la operación y sus asientos en la

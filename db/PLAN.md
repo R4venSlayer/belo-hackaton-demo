@@ -55,14 +55,21 @@ db/
 │   ├── crear_bd.py              # aplica los scripts en orden (idempotente)
 │   ├── cargar_csv.py            # carga los CSV del generador con COPY
 │   ├── verificar.py             # chequeos de integridad
-│   └── respaldar.sh             # pg_dump
+│   ├── consultas.py             # lee consultas.sql por nombre
+│   ├── respaldar.sh             # pg_dump
+│   └── reiniciar_demo.sh        # restaura respaldos/semilla.dump (Hito 11)
 ├── tests/
 │   ├── conftest.py              # base de pruebas temporal
 │   ├── test_esquema.py
 │   ├── test_integridad.py
 │   ├── test_triggers.py
 │   ├── test_vistas.py
+│   ├── test_carga.py
+│   ├── test_permisos.py
+│   ├── test_decisiones.py       # Hito 11
 │   └── test_semilla_valeria.py
+├── Dockerfile.pruebas           # servicio pruebas_db (perfil "pruebas")
+├── requirements-dev.txt
 ├── README.md
 └── PENDIENTES.md
 ```
@@ -91,9 +98,10 @@ Librería de Python para las herramientas: `psycopg` (versión 3), con `psycopg[
 BEGIN;
 CREATE SCHEMA IF NOT EXISTS mandale;
 SET search_path = mandale, public;
-ALTER DATABASE CURRENT SET timezone TO 'UTC';  -- si el usuario no es dueño de la base, hacerlo al crear la base
 COMMIT;
 ```
+La zona horaria **no** va aquí: PostgreSQL no acepta `ALTER DATABASE CURRENT`. `crear_bd.py` ejecuta
+`ALTER DATABASE <POSTGRES_DB> SET timezone TO 'UTC'` y cada conexión de las herramientas hace `SET TIME ZONE 'UTC'`.
 Todos los scripts siguientes empiezan con `SET search_path = mandale, public;`.
 
 ---
@@ -134,7 +142,7 @@ Todos los scripts siguientes empiezan con `SET search_path = mandale, public;`.
 
 ### Hito 1. Base, referencia y herramienta de creación
 - `000_base.sql` y `010_referencia.sql`: `pais`, `moneda`, `categoria`, `comercio`, `tasa_cambio`, con PK, FK, `CHECK` e índice `tasa_cambio (moneda, vigente_desde DESC)`.
-- `herramientas/crear_bd.py`: lee `DATABASE_URL`, aplica todos los `.sql` de `db/sql/` en orden numérico y termina con error claro si alguno falla. Se puede ejecutar muchas veces sin efectos.
+- `herramientas/crear_bd.py`: lee `DATABASE_ADMIN_URL`, aplica todos los `.sql` de `db/sql/` en orden numérico y termina con error claro si alguno falla. Se puede ejecutar muchas veces sin efectos.
 
 **Aceptación:** `test_esquema.py` verifica que el esquema `mandale` y las 5 tablas existen.
 
@@ -156,7 +164,7 @@ Todos los scripts siguientes empiezan con `SET search_path = mandale, public;`.
   - `operacion (usuario_id, fecha DESC)`
   - `operacion (usuario_id, tipo, fecha)`
   - `operacion (usuario_id, destinatario_id, fecha)`
-  - Parcial: `operacion (estado, disponible_desde) WHERE estado = 'pausada'`
+  - Parcial: `operacion (disponible_desde) WHERE estado = 'pausada'`
   - `asiento (cuenta_id, creado_en)` y `asiento (operacion_id)`
   - `UNIQUE (operacion_id, cuenta_id)` en `asiento`
 
@@ -187,13 +195,14 @@ Todos los scripts siguientes empiezan con `SET search_path = mandale, public;`.
 **Aceptación:** 6 países, 8 monedas y 7 categorías; ejecutar el script dos veces no duplica nada.
 
 ### Hito 7. Carga de CSV
-- `herramientas/cargar_csv.py <carpeta_csv>` (usa `DATABASE_URL`):
+- `herramientas/cargar_csv.py <carpeta_csv>` (usa `DATABASE_ADMIN_URL`):
   - Carga con **`COPY ... FROM STDIN`** (mucho más rápido que `INSERT` fila a fila).
   - Orden: `comercio`, `tasa_cambio`, `usuario`, `cuenta`, `dispositivo`, `destinatario`, `operacion`, `asiento`, `reporte_fraude`.
   - **Asientos históricos:** cargar las cuentas con `saldo = 0` y dejar que el trigger acumule el saldo al insertar los asientos en orden cronológico. Como `COPY` dispara triggers fila a fila, el orden del CSV debe ser cronológico por cuenta.
   - Todo en una transacción: si algo falla, no se carga nada y se informa el archivo, la fila y el motivo.
   - Idempotente: si los `id` ya existen, no duplica (cargar en tablas temporales y luego `INSERT ... ON CONFLICT DO NOTHING`). `tasa_cambio.csv` y `asiento.csv` no traen `id`: usar sus claves naturales `(moneda, vigente_desde)` y `(operacion_id, cuenta_id)`.
   - Semántica de montos y asientos: sección 3.7 de `docs/modelo_datos.md`.
+- **Nunca `INSERT ... ON CONFLICT DO NOTHING` en `asiento`:** el trigger `BEFORE INSERT` suma el saldo antes de detectar el duplicado. Filtrar los existentes con `NOT EXISTS` (o crear asientos solo con `fn_registrar_operacion`).
 - Este script lo reutiliza el comando de Django `cargar_semilla`.
 
 **Aceptación:** carga `ml/data/semilla/` sin errores y `verificar.py` pasa.
@@ -245,6 +254,13 @@ Documentar en `db/README.md`:
 2. **Modelos de Django** de estas tablas con `managed = False` y `db_table = 'mandale"."operacion'` (o `search_path` en `OPTIONS`; ver sección 7). Borrador con `python manage.py inspectdb --database default` y ajuste a mano.
 3. **Respaldos:** `herramientas/respaldar.sh` con `pg_dump -Fc`.
 4. **No** escribir modelos ni vistas de Django: es tarea del backend.
+
+### Hito 11. Ajustes por decisiones (`docs/DECISIONES.md`)
+1. Índice único parcial de vínculo de Telegram activo por `usuario_id` (D4), con prueba.
+2. `creado_en` y `actualizado_en` en `preferencia` (D7) con `ADD COLUMN IF NOT EXISTS`, con prueba de que `crear_bd.py` sigue siendo repetible sobre una base anterior.
+3. `herramientas/reiniciar_demo.sh` y el respaldo de referencia `respaldos/semilla.dump` (D2), con prueba de que las cifras vuelven a las de la §12 del contrato.
+
+**Aceptación:** todas las pruebas en verde (179 + las nuevas), `verificar.py` 6 de 6, commit pequeño.
 
 ---
 

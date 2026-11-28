@@ -34,7 +34,10 @@ CREATE TABLE IF NOT EXISTS vinculo_telegram (
 
 -- Un chat solo puede estar vinculado (activo) a una persona a la vez
 CREATE UNIQUE INDEX IF NOT EXISTS uq_vinculo_chat_activo ON vinculo_telegram (chat_id) WHERE activo;
-CREATE INDEX IF NOT EXISTS ix_vinculo_usuario ON vinculo_telegram (usuario_id) WHERE activo;
+-- Una persona tiene como máximo un chat activo (docs/DECISIONES.md D4). Reemplaza al índice
+-- no único ix_vinculo_usuario de versiones anteriores.
+DROP INDEX IF EXISTS ix_vinculo_usuario;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_vinculo_usuario_activo ON vinculo_telegram (usuario_id) WHERE activo;
 
 CREATE TABLE IF NOT EXISTS notificacion (
     id          UUID        NOT NULL DEFAULT gen_random_uuid(),

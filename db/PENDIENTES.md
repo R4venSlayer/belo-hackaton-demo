@@ -240,27 +240,40 @@ Decisiones abiertas y diferencias con docs/modelo_datos.md.
   `auth_user_id` como `OneToOneField` a `AUTH_USER_MODEL` (no lo detecta), valores por defecto de la base
   (`db_default`), y crear asientos solo con `fn_registrar_operacion`.
 
+## Hito 11 (ajustes por decisiones, docs/DECISIONES.md)
+
+- **D4:** `uq_vinculo_usuario_activo` (único parcial `(usuario_id) WHERE activo`) reemplaza al índice no
+  único `ix_vinculo_usuario`, que se borra con `DROP INDEX IF EXISTS` para que una base existente quede igual.
+- **D7:** `preferencia.creado_en` y `actualizado_en` con `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` (en
+  `020_cuentas.sql`) y el trigger `trg_preferencia_actualizado_en` (en `060_funciones.sql`). **Decisión:**
+  `actualizado_en` lo pone el trigger, igual que en las otras tablas que se editan; el backend no necesita
+  escribirlo en `PATCH /api/me/preferencias` (DECISIONES §4 lo pedía al backend: queda cubierto por la base).
+- **D2:** `herramientas/reiniciar_demo.sh` (`--guardar` toma `respaldos/semilla.dump`; sin argumento lo
+  restaura con `pg_restore --clean --if-exists --single-transaction`). **Prueba manual**, no en pytest: el
+  contenedor `pruebas_db` no tiene `docker` ni `pg_restore` 16. Evidencia en `db/README.md` §6.
+- **S1:** las herramientas leen `DATABASE_ADMIN_URL` (antes `DATABASE_URL`, que ahora es la de `mandale_app`).
+  `crear_bd.py` toma el nombre de la base de la URL si falta `POSTGRES_DB`.
+- `tests/test_decisiones.py`: 7 pruebas nuevas (vínculo activo por persona, desactivar y vincular en la
+  misma transacción, columnas y trigger de `preferencia`, `crear_bd.py` repetible sobre el esquema anterior).
+- **D1, D3, D5, D6, D8, D9:** sin cambios en `db/`: ya estaba así (`v_tasa_vigente` usa la última tasa;
+  `v_movimiento` filtra `estado = 'completada'`; varias evaluaciones por operación; firma de
+  `fn_registrar_operacion`; `CHECK` de `notificacion.tipo`; sin `DELETE` para `mandale_app`).
+
 ## Definición de terminado (db/PLAN.md §11)
 
-- [x] Hitos 1 a 10 completos con `pytest` en verde (179 pruebas)
+- [x] Hitos 1 a 11 completos con `pytest` en verde (186 pruebas)
 - [x] `crear_bd.py` crea todo desde cero y es idempotente
 - [x] `cargar_csv.py` carga la semilla y `verificar.py` pasa (también con el set completo)
 - [x] Las cifras de Valeria coinciden con los mockups (plan §9 y contrato §12)
 - [x] Roles `mandale_app` y `mandale_lectura` funcionando
-- [x] `db/README.md`: creación, carga, respaldos, integración con Django y contenedores
+- [x] `db/README.md`: creación, carga, respaldos, reinicio, integración con Django y contenedores
 - [x] `db/PENDIENTES.md` con decisiones abiertas
 
-## Decisiones abiertas (resumen)
+## Decisiones abiertas
 
-1. Tasa vigente = última de la serie simulada, sin `vigente_desde <= now()` (Hito 8).
-2. `POST /api/demo/reiniciar` frente a asientos inmutables y sin `DELETE`: asientos inversos o script
-   de administración (Hito 4).
-3. ¿Uno o varios vínculos de Telegram activos por persona? (Hito 5).
-4. Varias evaluaciones por operación: corregir el diagrama del modelo si se confirma (Hito 5).
-5. ¿`preferencia` necesita `creado_en`/`actualizado_en`? (Hito 2).
-6. Índice de pausadas: corregir el plan al formato del ejemplo §6 (Hito 3).
-7. Firma de `fn_registrar_operacion` y datos esenciales para la idempotencia: confirmar con el backend (Hito 4).
-8. ¿`v_movimiento` debe mostrar también envíos `pausada`/`pendiente`? (Hito 8).
+Ninguna: las 8 que había (tasa vigente, reinicio de la demo, vínculos de Telegram, evaluaciones por
+operación, fechas de `preferencia`, índice de pausadas, firma de `fn_registrar_operacion` y estados de
+`v_movimiento`) quedaron **resueltas en [docs/DECISIONES.md](../docs/DECISIONES.md)** (D1 a D7) y aplicadas.
 
 ## Resuelto en docs/modelo_datos.md y db/PLAN.md (versión del 28-11-2026)
 
@@ -278,6 +291,6 @@ Decisiones abiertas y diferencias con docs/modelo_datos.md.
 
 ## Notas
 
-- **JSON.** El modelo dice `JSON`; el plan `JSONB`. Se usa `JSONB` (el propio modelo §5 lo admite).
+- **JSON.** Se usa `JSONB`; el modelo ya dice `JSONB` (DECISIONES D7).
 - El generador solo usa la librería estándar de Python. Se corrigió la salida por consola en
   Windows (cp1252 no imprime `→`), sin cambiar los datos generados.

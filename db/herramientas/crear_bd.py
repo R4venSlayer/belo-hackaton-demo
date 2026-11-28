@@ -2,7 +2,7 @@
 """Crea o actualiza el esquema "mandale" aplicando db/sql/*.sql en orden numérico.
 
 Uso:
-    DATABASE_URL=postgresql://... POSTGRES_DB=mandale python db/herramientas/crear_bd.py
+    DATABASE_ADMIN_URL=postgresql://... POSTGRES_DB=mandale python db/herramientas/crear_bd.py
 
 - Fija la zona horaria de la base: ALTER DATABASE <POSTGRES_DB> SET timezone TO 'UTC'
   (PostgreSQL no acepta "ALTER DATABASE CURRENT"; por eso va aquí y no en 000_base.sql).
@@ -19,6 +19,7 @@ from pathlib import Path
 
 import psycopg
 from psycopg import sql
+from psycopg.conninfo import conninfo_to_dict
 
 CARPETA_SQL = Path(__file__).resolve().parent.parent / "sql"
 PATRON = re.compile(r"^(\d+)_.+\.sql$")
@@ -80,13 +81,18 @@ def asignar_contrasenas(conninfo: str, contrasenas: dict[str, str | None]) -> li
 
 
 def main() -> int:
-    faltan = [v for v in ("DATABASE_URL", "POSTGRES_DB") if not os.environ.get(v)]
-    if faltan:
-        print(f"crear_bd: faltan variables de entorno: {', '.join(faltan)}", file=sys.stderr)
+    url = os.environ.get("DATABASE_ADMIN_URL")
+    if not url:
+        print("crear_bd: falta la variable de entorno DATABASE_ADMIN_URL", file=sys.stderr)
+        return 1
+    # Nombre de la base: POSTGRES_DB o, si no está, el de la URL
+    nombre_bd = os.environ.get("POSTGRES_DB") or conninfo_to_dict(url).get("dbname")
+    if not nombre_bd:
+        print("crear_bd: falta POSTGRES_DB (o el nombre de la base en DATABASE_ADMIN_URL)", file=sys.stderr)
         return 1
     try:
-        aplicados = aplicar(os.environ["DATABASE_URL"], os.environ["POSTGRES_DB"])
-        roles = asignar_contrasenas(os.environ["DATABASE_URL"],
+        aplicados = aplicar(url, nombre_bd)
+        roles = asignar_contrasenas(url,
                                     {rol: os.environ.get(var) for rol, var in CONTRASENAS.items()})
     except ErrorScript as e:
         print(f"crear_bd: ERROR en {e}", file=sys.stderr)

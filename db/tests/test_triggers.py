@@ -279,4 +279,5 @@ def test_triggers_y_funciones_existen(conn):
         "SELECT tgname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid "
         "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'mandale' AND NOT t.tgisinternal")}
     assert {"trg_asiento_aplicar", "trg_asiento_inmutable", "trg_usuario_actualizado_en",
-            "trg_cuenta_actualizado_en", "trg_destinatario_actualizado_en", "trg_operacion_actualizado_en"} <= triggers
+            "trg_cuenta_actualizado_en", "trg_destinatario_actualizado_en", "trg_operacion_actualizado_en",
+            "trg_preferencia_actualizado_en"} <= triggers

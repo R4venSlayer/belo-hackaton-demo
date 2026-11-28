@@ -6,7 +6,7 @@ lista negra de JWT) quedan en `public`.
 
 - Plan de trabajo: [PLAN.md](PLAN.md) · Modelo de datos: [../docs/modelo_datos.md](../docs/modelo_datos.md)
 - Contrato de la API: [../docs/contratos_api.md](../docs/contratos_api.md)
-- Decisiones y temas abiertos: [PENDIENTES.md](PENDIENTES.md)
+- Decisiones y temas abiertos: [PENDIENTES.md](PENDIENTES.md) · Decisiones vigentes: [../docs/DECISIONES.md](../docs/DECISIONES.md)
 
 ## Estructura
 
@@ -18,7 +18,7 @@ db/
 │   ├── 020_cuentas.sql          usuario, cuenta, dispositivo, destinatario, preferencia
 │   ├── 030_operaciones.sql      operacion, asiento (libro mayor)
 │   ├── 040_riesgo.sql           evaluacion_riesgo, reporte_fraude
-│   ├── 050_canales.sql          token_vinculacion, vinculo_telegram, notificacion
+│   ├── 050_canales.sql          token_vinculacion, vinculo_telegram (un chat activo por persona), notificacion
 │   ├── 060_funciones.sql        triggers del libro mayor y fn_registrar_operacion
 │   ├── 070_vistas.sql           8 vistas para pantallas y riesgo
 │   ├── 080_datos_referencia.sql 6 países, 8 monedas, 7 categorías
@@ -29,7 +29,8 @@ db/
 │   ├── cargar_csv.py            carga los CSV del generador con COPY
 │   ├── verificar.py             6 chequeos de integridad
 │   ├── consultas.py             lee consultas.sql por nombre
-│   └── respaldar.sh             pg_dump -Fc
+│   ├── respaldar.sh             pg_dump -Fc
+│   └── reiniciar_demo.sh        restaura respaldos/semilla.dump (reinicio de la demo)
 ├── tests/                   # pytest contra el servicio db del docker compose
 ├── Dockerfile.pruebas, requirements-dev.txt
 └── PENDIENTES.md
@@ -42,7 +43,7 @@ db/
 1. **Esperar a PostgreSQL** (docker compose ya espera el healthcheck de `db`; esto es respaldo).
 2. **`python manage.py migrate`**: tablas de Django en `public`, incluida `auth_user`. Va primero
    porque `mandale.usuario.auth_user_id` referencia `public.auth_user`.
-3. **`python db/herramientas/crear_bd.py`**: con `DATABASE_URL` (usuario `mandale_admin`):
+3. **`python db/herramientas/crear_bd.py`**: con `DATABASE_ADMIN_URL` (usuario `mandale_admin`):
    - `ALTER DATABASE <POSTGRES_DB> SET timezone TO 'UTC'`;
    - aplica `db/sql/*.sql` en orden;
    - asigna las contraseñas de `mandale_app` y `mandale_lectura` desde `POSTGRES_APP_PASSWORD` y
@@ -84,11 +85,11 @@ docker compose --profile pruebas run --rm pruebas_db
 
 El servicio `pruebas_db` no expone puertos ni toca la base real: crea bases temporales
 `mandale_test_<aleatorio>` en el servicio `db`, aplica los scripts, carga la semilla y el set completo
-(generado al vuelo, para los `EXPLAIN`) y las borra al terminar. ~35 s, 179 pruebas.
+(generado al vuelo, para los `EXPLAIN`) y las borra al terminar. ~35 s, 186 pruebas.
 
 ## 4. Integración con Django (tarea del backend)
 
-**Conexión** (`backend/config/settings.py`): usuario `mandale_app` y
+**Conexión** (`backend/config/settings.py`): `DATABASE_URL` (usuario `mandale_app`) y
 `"OPTIONS": {"options": "-c search_path=mandale,public"}`. Con eso los modelos usan `db_table = "operacion"`
 sin prefijo y las tablas de Django siguen en `public`.
 
@@ -144,7 +145,7 @@ cursor.execute(consultas.cargar()["resumen_mes"], {"usuario_id": uid, "mes": "20
 
 | Rol | Puede | No puede |
 |---|---|---|
-| `mandale_admin` | todo (dueño; lo usan `crear_bd.py`, `cargar_csv.py` y los respaldos) | — |
+| `mandale_admin` | todo (dueño; lo usan `crear_bd.py`, `cargar_csv.py`, `verificar.py` y los respaldos, vía `DATABASE_ADMIN_URL`) | — |
 | `mandale_app` (Django) | `SELECT`, `INSERT`, `UPDATE` en tablas; leer vistas; ejecutar funciones | `DELETE` y `TRUNCATE` en cualquier tabla; `UPDATE` en `asiento`; crear o borrar objetos |
 | `mandale_lectura` (análisis) | `SELECT` en las vistas `v_*` | leer tablas, escribir, ejecutar funciones; iniciar sesión sin `POSTGRES_LECTURA_PASSWORD` |
 
@@ -168,6 +169,25 @@ sh db/herramientas/respaldar.sh          # desde la raíz → respaldos/mandale-
   Verificado restaurando en una base aparte: mismas operaciones, asientos, saldos, vistas, triggers y
   permisos que la original.
 - En Lightsail, además, sacar un *snapshot* de la instancia antes de la demo (`infra/CONTENEDORES.md` §10).
+
+### Reiniciar la demo (`docs/DECISIONES.md` D2)
+
+No hay endpoint para reiniciar: los asientos no se editan ni se borran, así que la demo vuelve a cero
+restaurando un respaldo tomado con la base recién cargada.
+
+```bash
+sh db/herramientas/reiniciar_demo.sh --guardar   # una vez → respaldos/semilla.dump
+sh db/herramientas/reiniciar_demo.sh             # o: reiniciar_demo.sh <otro.dump>
+```
+
+1. Detiene `app` y `bot`.
+2. `pg_restore --clean --if-exists --single-transaction` como administrador: si falla, la base queda como estaba.
+3. Arranca `app` y `bot` (el arranque normal es repetible y no cambia los datos restaurados).
+4. Imprime `verificar.py`.
+
+Verificado (28-11-2026): tras un envío de 200 USD + 0,50 de comisión (USD 1.741,00, 145 operaciones), el
+reinicio deja 1.941,50 USD, 1.629.400 ARS, 144 operaciones, 153 asientos, `verificar.py` 6 de 6, y los
+permisos, triggers y vistas intactos.
 
 ## 7. Contenedores
 

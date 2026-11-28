@@ -2,7 +2,7 @@
 """Chequeos de integridad del esquema "mandale" (db/PLAN.md §8).
 
 Uso:
-    DATABASE_URL=postgresql://... python db/herramientas/verificar.py
+    DATABASE_ADMIN_URL=postgresql://... python db/herramientas/verificar.py
 
 Cada consulta debe devolver 0 filas. Muestra OK, FALLA o AVISO y las primeras filas problemáticas.
 Termina con código 1 si algún chequeo (que no sea aviso) falla.
@@ -78,10 +78,10 @@ def verificar(conn: psycopg.Connection) -> list[Resultado]:
 
 
 def main() -> int:
-    if not os.environ.get("DATABASE_URL"):
-        print("verificar: falta la variable de entorno DATABASE_URL", file=sys.stderr)
+    if not os.environ.get("DATABASE_ADMIN_URL"):
+        print("verificar: falta la variable de entorno DATABASE_ADMIN_URL", file=sys.stderr)
         return 1
-    with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+    with psycopg.connect(os.environ["DATABASE_ADMIN_URL"]) as conn:
         conn.execute("SET TIME ZONE 'UTC'")
         resultados = verificar(conn)
     for r in resultados:

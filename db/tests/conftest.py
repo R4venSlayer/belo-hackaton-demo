@@ -1,6 +1,6 @@
 """Bases de pruebas temporales en el PostgreSQL del docker compose (servicio db).
 
-Usa DATABASE_URL (usuario administrador) para crear bases mandale_test_<aleatorio>, aplica los
+Usa DATABASE_ADMIN_URL (usuario administrador) para crear bases mandale_test_<aleatorio>, aplica los
 scripts con crear_bd y las borra al terminar la sesión de pytest.
 
 - bd_prueba:   esquema completo y datos de referencia; las pruebas insertan sus propios datos.
@@ -27,9 +27,9 @@ import crear_bd  # noqa: E402
 
 @pytest.fixture(scope="session")
 def url_admin() -> str:
-    url = os.environ.get("DATABASE_URL")
+    url = os.environ.get("DATABASE_ADMIN_URL")
     if not url:
-        pytest.exit("Falta DATABASE_URL (correr con: docker compose --profile pruebas run --rm pruebas_db)", 2)
+        pytest.exit("Falta DATABASE_ADMIN_URL (correr con: docker compose --profile pruebas run --rm pruebas_db)", 2)
     return url
 
 

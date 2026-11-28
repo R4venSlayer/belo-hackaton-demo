@@ -2,7 +2,7 @@
 """Carga los CSV del generador (docs/modelo_datos.md §6) en el esquema "mandale".
 
 Uso:
-    DATABASE_URL=postgresql://... python db/herramientas/cargar_csv.py ml/data/semilla
+    DATABASE_ADMIN_URL=postgresql://... python db/herramientas/cargar_csv.py ml/data/semilla
 
 - Cada CSV se copia con COPY ... FROM STDIN a una tabla temporal y de ahí se inserta en orden de
   dependencias. Todo va en UNA transacción: si algo falla no queda nada cargado y se informa el
@@ -170,11 +170,11 @@ def main(argv: list[str]) -> int:
     if len(argv) != 2:
         print("uso: cargar_csv.py <carpeta_csv>", file=sys.stderr)
         return 1
-    if not os.environ.get("DATABASE_URL"):
-        print("cargar_csv: falta la variable de entorno DATABASE_URL", file=sys.stderr)
+    if not os.environ.get("DATABASE_ADMIN_URL"):
+        print("cargar_csv: falta la variable de entorno DATABASE_ADMIN_URL", file=sys.stderr)
         return 1
     try:
-        resumen = cargar(os.environ["DATABASE_URL"], argv[1])
+        resumen = cargar(os.environ["DATABASE_ADMIN_URL"], argv[1])
     except ErrorCarga as e:
         print(f"cargar_csv: ERROR en {e}. No se cargó nada.", file=sys.stderr)
         return 1
