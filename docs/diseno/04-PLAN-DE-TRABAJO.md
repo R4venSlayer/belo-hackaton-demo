@@ -34,7 +34,7 @@ react-router, nada de TanStack Query: el costo de migrar supera el beneficio en 
 | 0.1 | **Radar con respaldo local**: si el LLM no responde, devolver `_estafa_local` (`apps/ia/servicio.py:259-263`) | Con `GEMINI_API_KEY` vacía, el mensaje del falso reclutador devuelve `probable_estafa` en la UI |
 | 0.2 | **Formato de dinero y fecha** en un módulo único: locale por país de `/api/me`, 2 decimales, 24 h, fechas relativas | `USD 1.941,50`, `16:36`, `Hoy`. Ningún número con 6 decimales en pantalla |
 | 0.3 | **Total a pagar** en cotización y comprobante: un número que ya incluya la comisión | "Te descontamos USD 292,22" visible sin sumar |
-| 0.4 | **Confirmar sin `localStorage`**: si no hay registro local, usar una clave nueva | Abrir un envío en otro dispositivo y poder confirmarlo |
+| 0.4 | **Confirmar sin `localStorage`** (requiere backend, N7): la clave de idempotencia tiene que venir en `GET /envios/{id}` o `confirmar` debe aceptar una nueva; generarla en el cliente no funciona | Abrir un envío en otro dispositivo y poder confirmarlo |
 | 0.5 | **Icono nuevo** (normal + maskable) y tipografía decidida (system stack o Fraunces self-hosted) | Instalada en un Android, el icono es el de la marca y no se recorta |
 | 0.6 | **Asistente local sin falsos envíos** (N1/N2 de `05-VALIDACION-ASISTENTE.md`): un mensaje sospechoso pegado se clasifica como estafa antes de intentar un envío, y su texto se pasa a Radar | Pegar el mensaje del falso reclutador en el chat devuelve `probable_estafa`, no un borrador de 20 USD |
 

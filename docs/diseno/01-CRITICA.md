@@ -244,7 +244,7 @@ declarar el system stack a propósito.
 
 | # | Hallazgo | Evidencia | Fix |
 |---|---|---|---|
-| 1 | Confirmar depende de `localStorage` | `Tracking.tsx:616` — `rec = records(user.id).find(...)`; el botón de confirmar exige `rec` | Si no hay registro local, confirmar con clave nueva; el backend es idempotente |
+| 1 | Confirmar depende de `localStorage` | `Tracking.tsx:616` — `rec = records(user.id).find(...)`; el botón de confirmar exige `rec` | **Requiere backend** (N7, `05-VALIDACION-ASISTENTE.md`): `_verificar_clave` rechaza una clave nueva y `GET /envios/{id}` no la devuelve. La opción «clave nueva» no funciona |
 | 2 | "Confirmar antes de 04:36 p. m." | `Transfer.tsx:815-825` — calculado sobre la hora local del registro | Usar `disponible_desde` del backend y 24 h |
 | 3 | Diferencia de 2 centavos como alerta | "Pediste 2.000 BOB… actualizó a 2.000,02 BOB" | Umbral (>0,5% o >0,25 USD) o mostrar el nuevo monto sin drama |
 | 4 | Propósito preseleccionado en "familia" | `Tracking.tsx:610` | Sin selección inicial; el propósito es una respuesta, no un default |

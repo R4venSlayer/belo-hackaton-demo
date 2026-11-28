@@ -101,7 +101,9 @@ En `evidencia/validacion-2026-11-28/`:
 
 1. **Backend (P0):** MND-001 y MND-032 juntos, como un solo cambio del respaldo local: si no hay LLM,
    clasificar el mensaje pegado como estafa antes de intentar un envío y devolver su texto a Radar.
-2. **Frontend (este ciclo):** MND-002 (formatos), MND-004 (confirmar sin `localStorage`), MND-018
+2. **Frontend (este ciclo):** MND-002 (formatos), MND-016 (foco y `aria-current`), MND-018
    (umbral de recotización), MND-019 (propósito sin default) y MND-033 (targets y FAB del chat).
+   **MND-004 queda bloqueada por backend (N7)**: no se puede confirmar desde otro dispositivo
+   generando una clave nueva.
 3. **Después:** MND-007 (tab bar) y MND-008 (`RiskPanel`) son el siguiente salto visible; no bloquean
    la validación de hoy.
