@@ -736,3 +736,137 @@ input[aria-invalid="true"] {
   background: var(--violet);
   color: white;
 }
+
+/* Gestión del dinero, seguridad y ajustes */
+textarea {
+  font: inherit;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.75rem;
+  resize: vertical;
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+.cards .panel,
+main > .panel {
+  margin-bottom: 1rem;
+}
+.cards .panel small,
+.panel > small {
+  display: block;
+  color: var(--muted);
+  margin-top: 0.5rem;
+}
+.month {
+  margin: 1.5rem 0 0.75rem;
+}
+.month input {
+  font: inherit;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.4rem 0.6rem;
+  background: white;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+.stats div {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 1rem 1.1rem;
+  display: grid;
+  gap: 0.2rem;
+}
+.stats span,
+.stats small {
+  color: var(--muted);
+}
+.stats strong {
+  font-size: 1.4rem;
+}
+.barRow {
+  display: grid;
+  grid-template-columns: 7.5rem 1fr auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.35rem 0;
+}
+.barRow i {
+  display: block;
+  height: 0.65rem;
+  min-width: 4px;
+  border-radius: 99px;
+  background: var(--violet);
+}
+.up {
+  color: #17784a;
+}
+.down {
+  color: #b3261e;
+}
+.rate {
+  margin: 1rem 0 0;
+  color: var(--violet);
+}
+.rate svg {
+  width: 100%;
+  max-width: 520px;
+  height: auto;
+  display: block;
+}
+.rate figcaption {
+  display: flex;
+  justify-content: space-between;
+  max-width: 520px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.row.static {
+  cursor: default;
+}
+.savings {
+  background: #e7f6ee;
+  color: #14532d;
+  border-radius: 10px;
+  padding: 0.75rem 0.9rem;
+}
+.partial {
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  padding: 0.75rem;
+  margin: 0.75rem 0;
+  display: grid;
+  gap: 0.6rem;
+}
+.verdict ul {
+  padding-left: 1.1rem;
+}
+.verdict.probable_estafa h2 {
+  color: #b3261e;
+}
+.verdict.dudoso h2 {
+  color: #8a5a00;
+}
+.verdict.sin_senales h2 {
+  color: #17784a;
+}
+a.button {
+  display: inline-block;
+  text-align: center;
+  text-decoration: none;
+  padding: 0.75rem 1.05rem;
+  border-radius: 10px;
+  font-weight: 650;
+}
+nav {
+  overflow-x: auto;
+}

@@ -9,3 +9,9 @@
 - El historial de movimientos devuelve solo operaciones completadas. La PWA complementa el historial con las referencias creadas por la persona en este navegador y consulta el estado de cada una al backend. Para retomar pendientes en otro dispositivo haría falta un listado autenticado de operaciones pendientes y un mecanismo para confirmar allí con la clave original.
 - La PWA prepara borradores con el endpoint de §9.3. El texto del portapapeles y la cuenta propuesta solo se mantienen en memoria durante la revisión. Una moneda ambigua requiere selección explícita.
 - El proveedor es simulado. Un envío completado representa una acreditación dentro de la demo.
+- `evaluar` envía `senales` (§7.3): `pego_cuenta` solo si la cuenta se pegó al crear el destinatario en este envío, y `cambios_pestana` cuenta las vueltas a la app desde que se abrió "Enviar". También envía el `mensaje` opcional (máx. 200) y el encabezado `X-Dispositivo`, una huella aleatoria guardada en este navegador para la regla R4.
+- El acceso se renueva unos 60 s antes de `expires_in` (§2.2.3).
+- Riesgo alto: la PWA ofrece `parcial` hasta `monto_parcial_max_usd`, y al cancelar muestra `monto_protegido_usd` si `estafa_evitada`.
+- Pantallas nuevas: "Mi dinero" (§5.1–5.7), "¿Es estafa?" (§9.2, con respaldo propio ante `503`) y "Ajustes" (§5.8 y Telegram §8.1, 8.2, 8.4).
+- La cotización muestra el ahorro frente a `referencia_banco_tradicional`, que es un supuesto del prototipo.
+- Pendiente: verificar el registro del service worker en un navegador normal; el navegador integrado de pruebas lo rechaza aunque `/sw.js` responde 200.

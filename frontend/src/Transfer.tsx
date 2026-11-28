@@ -44,7 +44,7 @@ const purposes: Record<string, string> = {
   inversion: "Inversión",
   pedido_por_mensaje: "Pedido por mensaje",
 };
-function Line({ name, value }: { name: string; value: string }) {
+export function Line({ name, value }: { name: string; value: string }) {
   return (
     <div className="line">
       <span>{name}</span>
@@ -86,7 +86,8 @@ export function Send({
       available[country]?.[0] || "cuenta_bancaria",
     ),
     [selected, setSelected] = useState(""),
-    [pasted, setPasted] = useState(Boolean(draft?.datos.clave));
+    [pasted, setPasted] = useState(Boolean(draft?.datos.clave)),
+    [note, setNote] = useState(draft?.datos.proposito || "");
   const [mode, setMode] = useState(
     draft
       ? draft.datos.moneda === "USD"
@@ -105,7 +106,22 @@ export function Send({
     [retry, setRetry] = useState(0);
   const lock = useRef(false),
     input = useRef<HTMLInputElement>(null),
-    key = useRef(crypto.randomUUID());
+    key = useRef(crypto.randomUUID()),
+    // §7.3: veces que la persona salió de la app y volvió desde que abrió "Enviar" (regla R5)
+    tabs = useRef(0),
+    created = useRef("");
+  useEffect(() => {
+    let away = document.visibilityState === "hidden";
+    const watch = () => {
+      if (document.visibilityState === "hidden") away = true;
+      else if (away) {
+        away = false;
+        tabs.current += 1;
+      }
+    };
+    document.addEventListener("visibilitychange", watch);
+    return () => document.removeEventListener("visibilitychange", watch);
+  }, []);
   useEffect(() => {
     let live = true;
     Promise.all([
@@ -170,6 +186,7 @@ export function Send({
           }
           throw e;
         }
+        created.current = d.id;
         setBook((list) => [d!, ...list.filter((x) => x.id !== d!.id)]);
         setSelected(d.id);
       }
@@ -207,6 +224,10 @@ export function Send({
         monto_usd: quote.monto_usd,
         ruta: route,
         recargar: top,
+        mensaje: note.trim(),
+        senales: {
+          pego_cuenta: pasted && created.current === dest.id,
+          cambios_pestana: tabs.current },
         clave_idempotencia: key.current,
       });
       remember(user.id, {
@@ -412,6 +433,18 @@ export function Send({
                   )}
                 </>
               )}
+              <label>
+                Mensaje para quien recibe (opcional)
+                <input
+                  maxLength={200}
+                  value={note}
+                  placeholder="Por ejemplo: Para la medicina"
+                  onChange={(e) => {
+                    setNote(e.target.value);
+                    key.current = crypto.randomUUID();
+                  }}
+                />
+              </label>
               <Notice text={error} />
               {!countries.length && error && (
                 <button type="button" onClick={() => setRetry(retry + 1)}>
@@ -462,6 +495,35 @@ export function Send({
                 name="Tipo de cambio"
                 value={"1 USD = " + money(quote.tasa, currency)}
               />
+              {chosen && quote.referencia_banco_tradicional && (
+                <p className="savings">
+                  {quote.referencia_banco_tradicional.costo_usd >
+                  chosen.comision_usd ? (
+                    <>
+                      <strong>
+                        Ahorras{" "}
+                        {money(
+                          Math.round(
+                            (quote.referencia_banco_tradicional.costo_usd -
+                              chosen.comision_usd) *
+                              100,
+                          ) / 100,
+                          "USD",
+                        )}
+                      </strong>{" "}
+                      frente a una transferencia bancaria internacional
+                    </>
+                  ) : (
+                    "Costo similar a una transferencia bancaria internacional"
+                  )}{" "}
+                  (≈ {money(quote.referencia_banco_tradicional.costo_usd, "USD")}
+                  , {quote.referencia_banco_tradicional.llega_en}
+                  {quote.referencia_banco_tradicional.supuesto
+                    ? ", valor de referencia"
+                    : ""}
+                  ).
+                </p>
+              )}
               {quote.recarga.necesaria && (
                 <label className="choice">
                   <input
@@ -541,8 +603,11 @@ export function Tracking({ id, user }: { id: string; user: User }) {
     [busy, setBusy] = useState(false),
     [expired, setExpired] = useState(false),
     [purpose, setPurpose] = useState("familia"),
-    [uncertain, setUncertain] = useState(false);
+    [uncertain, setUncertain] = useState(false),
+    [part, setPart] = useState(""),
+    [outcome, setOutcome] = useState("");
   const lock = useRef(false),
+    partKey = useRef(crypto.randomUUID()),
     rec = records(user.id).find((x) => x.id === id);
   async function refresh() {
     const [o, d] = await Promise.all([
@@ -560,7 +625,10 @@ export function Tracking({ id, user }: { id: string; user: User }) {
     setError("");
     try {
       if (action) {
-        await api(
+        const r = await api<{
+          estafa_evitada?: boolean;
+          monto_protegido_usd?: number;
+        }>(
           "/envios/" + id + "/" + action,
           action === "confirmar"
             ? { clave_idempotencia: rec?.key }
@@ -568,6 +636,12 @@ export function Tracking({ id, user }: { id: string; user: User }) {
               ? { proposito: purpose }
               : {},
         );
+        if (action === "cancelar" && r?.estafa_evitada)
+          setOutcome(
+            "Cancelaste a tiempo: protegiste " +
+              money(r.monto_protegido_usd || 0, "USD") +
+              " de un envío con señales de riesgo.",
+          );
       }
       await refresh();
     } catch (e) {
@@ -600,6 +674,47 @@ export function Tracking({ id, user }: { id: string; user: User }) {
     (rec &&
       op?.estado === "pendiente" &&
       now - Date.parse(rec.date) >= 30 * 60 * 1000);
+  async function partial() {
+    if (lock.current || !op?.riesgo) return;
+    const value = Number(part.replace(",", "."));
+    const max = op.riesgo.monto_parcial_max_usd ?? 0;
+    if (!(value > 0) || value > max) {
+      setError("Ingresa un monto entre 0 y " + money(max, "USD") + ".");
+      return;
+    }
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const r = await api<{
+        parcial: { operacion_id: string; monto_usd: number };
+        resto: { monto_usd: number; disponible_desde: string };
+      }>("/envios/" + id + "/parcial", {
+        monto_usd: value,
+        clave_idempotencia: partKey.current,
+      });
+      partKey.current = crypto.randomUUID();
+      setPart("");
+      setOutcome(
+        "Enviamos " +
+          money(r.parcial.monto_usd, "USD") +
+          " ahora. El resto (" +
+          money(r.resto.monto_usd, "USD") +
+          ") queda en pausa hasta " +
+          new Date(r.resto.disponible_desde).toLocaleString("es-CO", {
+            dateStyle: "short",
+            timeStyle: "short",
+            hourCycle: "h23",
+          }),
+      );
+      await refresh();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
   async function requote() {
     if (!rec || lock.current) return;
     lock.current = true;
@@ -705,9 +820,13 @@ export function Tracking({ id, user }: { id: string; user: User }) {
             )}
             {paused && op.disponible_desde && (
               <p className="info">
-                Puedes confirmar desde{" "}
-                {new Date(op.disponible_desde).toLocaleString("es-CO")}. El
-                envío requiere tu confirmación.
+                Puedes confirmar desde el{" "}
+                {new Date(op.disponible_desde).toLocaleString("es-CO", {
+                  dateStyle: "short",
+                  timeStyle: "short",
+            hourCycle: "h23",
+                })}
+                . El envío requiere tu confirmación.
               </p>
             )}
             {(pending || paused) &&
@@ -760,6 +879,30 @@ export function Tracking({ id, user }: { id: string; user: User }) {
                       </button>
                     </>
                   )}
+                  {pending &&
+                    op.riesgo?.opciones.includes("parcial") &&
+                    (op.riesgo.monto_parcial_max_usd ?? 0) > 0 && (
+                      <div className="partial">
+                        <label>
+                          Enviar solo una parte ahora (máximo{" "}
+                          {money(op.riesgo.monto_parcial_max_usd!, "USD")})
+                          <span className="amount">
+                            <input
+                              inputMode="decimal"
+                              value={part}
+                              placeholder={String(
+                                op.riesgo.monto_parcial_max_usd,
+                              )}
+                              onChange={(e) => setPart(e.target.value)}
+                            />
+                            <b>USD</b>
+                          </span>
+                        </label>
+                        <button disabled={busy || !part} onClick={partial}>
+                          Enviar parte y pausar el resto
+                        </button>
+                      </div>
+                    )}
                   {pending && op.riesgo?.opciones.includes("esperar") && (
                     <button
                       disabled={busy}
@@ -801,6 +944,11 @@ export function Tracking({ id, user }: { id: string; user: User }) {
               </p>
             )}
           </>
+        )}
+        {outcome && (
+          <p className="info" role="status">
+            {outcome}
+          </p>
         )}
         <Notice text={error} />
         <button disabled={busy} onClick={() => act()}>

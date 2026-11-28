@@ -16,6 +16,9 @@ import {
   states,
   User,
 } from "./api";
+import { Money } from "./Money";
+import { Safety } from "./Safety";
+import { Settings } from "./Settings";
 import { Send, Tracking } from "./Transfer";
 import "./style.css";
 
@@ -399,6 +402,9 @@ export default function App() {
                 ["/", "Inicio"],
                 ["/enviar", "Enviar"],
                 ["/historial", "Historial"],
+                ["/dinero", "Mi dinero"],
+                ["/seguridad", "¿Es estafa?"],
+                ["/ajustes", "Ajustes"],
               ].map(([href, label]) => (
                 <a
                   className={path === href ? "active" : ""}
@@ -433,6 +439,12 @@ export default function App() {
           <Entry done={identify} />
         ) : path === "/enviar" || (path === "/enviar/mensaje" && draft) ? (
           <Send key={path + location.search} user={user} draft={draft} />
+        ) : path === "/dinero" ? (
+          <Money />
+        ) : path === "/seguridad" ? (
+          <Safety />
+        ) : path === "/ajustes" ? (
+          <Settings />
         ) : path.startsWith("/envios/") ? (
           <Tracking key={path} id={path.slice(8)} user={user} />
         ) : (

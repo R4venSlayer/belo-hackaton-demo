@@ -1,6 +1,35 @@
 const base = (import.meta.env.VITE_API_URL || "/api").replace(/\/$/, "");
 let access = "";
 let renewal: Promise<boolean> | undefined;
+let early: ReturnType<typeof setTimeout> | undefined;
+// Huella aleatoria del navegador para la regla R4 (dispositivo nuevo). No identifica a la persona.
+function device() {
+  try {
+    let id = localStorage.getItem("mandale.dispositivo");
+    if (!id) {
+      id = crypto.randomUUID();
+      localStorage.setItem("mandale.dispositivo", id);
+    }
+    return id;
+  } catch {
+    return "";
+  }
+}
+type Token = { access: string; expires_in?: number };
+// §2.2: el acceso vive solo en memoria y se renueva unos 60 s antes de vencer.
+function keep(r: Token) {
+  access = r.access;
+  clearTimeout(early);
+  if (r.expires_in)
+    early = setTimeout(
+      () => void renew().catch(() => undefined),
+      Math.max(r.expires_in - 60, 5) * 1000,
+    );
+}
+function drop() {
+  access = "";
+  clearTimeout(early);
+}
 export class ApiError extends Error {
   constructor(
     public code: string,
@@ -11,13 +40,21 @@ export class ApiError extends Error {
     super(message);
   }
 }
-async function request<T>(path: string, data?: unknown): Promise<T> {
+async function request<T>(
+  path: string,
+  data?: unknown,
+  method = data === undefined ? "GET" : "POST",
+): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (path.startsWith("/auth/")) headers["X-Requested-With"] = "mandale-pwa";
   else if (access) headers.Authorization = "Bearer " + access;
+  if (path.startsWith("/envios/")) {
+    const id = device();
+    if (id) headers["X-Dispositivo"] = id;
+  }
   if (data !== undefined) headers["Content-Type"] = "application/json";
   const r = await fetch(base + path, {
-    method: data === undefined ? "GET" : "POST",
+    method,
     headers,
     credentials: "same-origin",
     cache: "no-store",
@@ -36,14 +73,17 @@ async function request<T>(path: string, data?: unknown): Promise<T> {
 }
 export function renew() {
   if (!renewal)
-    renewal = request<{ access: string }>("/auth/token/renovar", {})
+    renewal = request<Token>("/auth/token/renovar", {})
       .then((r) => {
-        access = r.access;
+        keep(r);
         return true;
       })
       .catch((e) => {
-        if (e instanceof ApiError && e.code === "sesion_expirada") {
-          access = "";
+        if (
+          e instanceof ApiError &&
+          (e.code === "sesion_expirada" || e.status === 401)
+        ) {
+          drop();
           return false;
         }
         throw e;
@@ -53,26 +93,26 @@ export function renew() {
       });
   return renewal;
 }
-export async function api<T>(path: string, data?: unknown): Promise<T> {
+export async function api<T>(
+  path: string,
+  data?: unknown,
+  method?: string,
+): Promise<T> {
   try {
-    return await request<T>(path, data);
+    return await request<T>(path, data, method);
   } catch (e) {
     if (!(e instanceof ApiError) || e.code !== "token_expirado") throw e;
-    if (await renew()) return request<T>(path, data);
+    if (await renew()) return request<T>(path, data, method);
     window.dispatchEvent(new Event("sesion-vencida"));
     throw e;
   }
 }
 export async function login(email: string, password: string) {
-  const r = await request<{ access: string }>("/auth/token", {
-    email,
-    password,
-  });
-  access = r.access;
+  keep(await request<Token>("/auth/token", { email, password }));
 }
 export async function logout() {
   await request("/auth/salir", {});
-  access = "";
+  drop();
 }
 export const message = (e: unknown) =>
   e instanceof ApiError
@@ -103,6 +143,11 @@ export type Quote = {
   moneda_destino: string;
   rutas: Route[];
   recarga: { necesaria: boolean; desde_moneda: string; monto_local: number };
+  referencia_banco_tradicional?: {
+    costo_usd: number;
+    llega_en: string;
+    supuesto: boolean;
+  };
 };
 export type Op = {
   operacion_id: string;
@@ -114,6 +159,8 @@ export type Op = {
     nivel: string;
     opciones: string[];
     senales: string[];
+    puntaje?: number;
+    monto_parcial_max_usd?: number;
   };
   resumen: {
     destinatario_id: string;
