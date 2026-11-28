@@ -226,6 +226,42 @@ Decisiones abiertas y diferencias con docs/modelo_datos.md.
 - Las pruebas usan `SET ROLE` (sin contraseñas) y un rol desechable para probar la asignación de claves.
 - Verificado en `app`: Django conecta como `mandale_app`, lee `v_saldo` y `DELETE FROM asiento` se rechaza.
 
+## Hito 10 (integración con Django y contenedores)
+
+- `db/README.md` documenta el orden de arranque (`migrate` → `crear_bd.py` → `cargar_semilla` →
+  Gunicorn), la integración con Django, roles, pruebas, respaldos y contenedores.
+- **`respaldar.sh` corre en la máquina anfitriona** y ejecuta `pg_dump -Fc` dentro del contenedor `db`
+  (la imagen de `app` no trae `pg_dump`), con las variables de ese contenedor: ninguna contraseña pasa
+  por el script. Deja `respaldos/mandale-<fecha UTC>.dump` (en `.gitignore`). Probado: respaldo,
+  restauración en una base aparte con resultados idénticos (operaciones, asientos, saldos, vistas,
+  triggers y permisos) y borrado de esa base.
+- **`inspectdb` verificado contra la base real** (ve el esquema `mandale` por el `search_path` y genera
+  `managed = False`). Ajustes que el backend debe hacer a mano, documentados en el README:
+  `auth_user_id` como `OneToOneField` a `AUTH_USER_MODEL` (no lo detecta), valores por defecto de la base
+  (`db_default`), y crear asientos solo con `fn_registrar_operacion`.
+
+## Definición de terminado (db/PLAN.md §11)
+
+- [x] Hitos 1 a 10 completos con `pytest` en verde (179 pruebas)
+- [x] `crear_bd.py` crea todo desde cero y es idempotente
+- [x] `cargar_csv.py` carga la semilla y `verificar.py` pasa (también con el set completo)
+- [x] Las cifras de Valeria coinciden con los mockups (plan §9 y contrato §12)
+- [x] Roles `mandale_app` y `mandale_lectura` funcionando
+- [x] `db/README.md`: creación, carga, respaldos, integración con Django y contenedores
+- [x] `db/PENDIENTES.md` con decisiones abiertas
+
+## Decisiones abiertas (resumen)
+
+1. Tasa vigente = última de la serie simulada, sin `vigente_desde <= now()` (Hito 8).
+2. `POST /api/demo/reiniciar` frente a asientos inmutables y sin `DELETE`: asientos inversos o script
+   de administración (Hito 4).
+3. ¿Uno o varios vínculos de Telegram activos por persona? (Hito 5).
+4. Varias evaluaciones por operación: corregir el diagrama del modelo si se confirma (Hito 5).
+5. ¿`preferencia` necesita `creado_en`/`actualizado_en`? (Hito 2).
+6. Índice de pausadas: corregir el plan al formato del ejemplo §6 (Hito 3).
+7. Firma de `fn_registrar_operacion` y datos esenciales para la idempotencia: confirmar con el backend (Hito 4).
+8. ¿`v_movimiento` debe mostrar también envíos `pausada`/`pendiente`? (Hito 8).
+
 ## Resuelto en docs/modelo_datos.md y db/PLAN.md (versión del 28-11-2026)
 
 - `moneda.codigo` y todas sus referencias son `VARCHAR(4)` (admite `USDT`).

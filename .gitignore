@@ -233,3 +233,4 @@ infra/.env
 # Datos generados (la semilla sí se versiona)
 ml/data/completo/
 *.dump
+respaldos/
