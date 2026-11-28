@@ -56,3 +56,34 @@ Contrato vigente: `docs/contratos_api.md`. Decisiones: `docs/DECISIONES.md`. Con
   (misma clave y datos → la misma operación; otros datos → `409 clave_repetida_otros_datos`), pero falta pasar
   a la función y el reintento único ante `UniqueViolation`.
 - Pruebas del backend: corren como `mandale_admin` porque Django crea la base de prueba (ver README).
+
+## Fase 1 del plan de ajustes (backend/PLAN.md §6)
+
+### Paso 1.1: cifras de la §12 y pruebas de A1 y A2 (28-11-2026)
+
+`apps/gestion/tests/test_cifras_valeria.py`. Montos comparados con `Decimal` (`json.loads(parse_float=Decimal)`).
+Suite completa: 54 pruebas, **51 pasan y 3 fallan** (las de A1 y A2, como se esperaba).
+
+| Prueba | Resultado | Causa |
+|---|---|---|
+| `test_saldo` (USD 1941.5 · ARS 1629400 · 3105.36) | ✅ Pasa | — |
+| `test_resumen_noviembre` (2400/2 · 400/2 · 610/9 · 1.0) | ✅ Pasa | — |
+| `test_por_destinatario_mama` (2200 · 11 · 5.5) | ✅ Pasa | — |
+| `test_gasto_por_categoria_noviembre` (1010 y sus 5 categorías) | ✅ Pasa | — |
+| `test_rendimiento` (500 · 574000 · 700000 · +21.95 %) | ✅ Pasa | — |
+| `test_alertas` (Música streaming, 11.99 × 2) | ✅ Pasa | — |
+| `test_a1_cotizar_no_registra_la_tasa_en_vivo_en_tasa_cambio` | ❌ Falla (2921 ≠ 2920) | `proveedor/tasas.py::_registrar` inserta la tasa en vivo de BOB (ExchangeRate-API) en `mandale.tasa_cambio` al cotizar a Mamá |
+| `test_a1_cotizar_en_pesos_no_cambia_saldo_ni_rendimiento` | ❌ Falla (total 2877.94 ≠ 3105.36) | Con el reloj en diciembre, la tasa ARS en vivo (~1.745) queda como la última fila y `v_tasa_vigente` (D1) la toma para el saldo y el rendimiento |
+| `test_a2_resumen_sin_mes_en_diciembre_devuelve_noviembre` | ❌ Falla (`2026-12`, todo en 0) | `gestion/views.py::mes_param` usa el mes del calendario cuando falta `mes` |
+
+**Lo que encontré al investigar A1** (precisa la descripción de `PLAN.md` §2):
+- Cotizar a **Mamá** (BOB) no cambia las cifras de la §12: solo guarda una fila de BOB, y Valeria no tiene cuenta en BOB.
+  Por eso la primera prueba de A1 mira `tasa_cambio` y no el saldo.
+- El saldo y el rendimiento cambian solo cuando se cotiza a un destinatario en **ARS** y la fila en vivo queda
+  **después** del último punto de la serie (30-11-2026). Hoy (28-11) la fila nueva queda antes del 30-11 y
+  `v_tasa_vigente` sigue en 1400; desde el 1-12 cualquier cotización en ARS rompe el 3105.36 y el +21.95 %. Por eso la
+  segunda prueba fija el reloj en el 5-12-2026.
+- `apps/proveedor/tests.py::test_tasa_en_vivo_se_registra_en_tasa_cambio` verifica hoy lo contrario de A1. En el
+  paso 1.2 hay que cambiarla para que verifique que la tasa en vivo **no** se guarda.
+- El mercado se simula parcheando `apps.proveedor.integraciones.mercado.obtener_json`. El resto de las
+  integraciones sigue con `INTEGRACIONES_OFFLINE=True`, así que no se llama a internet.
