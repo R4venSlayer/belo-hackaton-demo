@@ -8,6 +8,7 @@ export default defineConfig({
     VitePWA({
       registerType: "autoUpdate",
       manifest: {
+        id: "/?app=mandale",
         name: "Mándale",
         short_name: "Mándale",
         description:
@@ -17,13 +18,24 @@ export default defineConfig({
         start_url: "/",
         scope: "/",
         display: "standalone",
+        display_override: ["standalone", "minimal-ui"],
         orientation: "portrait",
         categories: ["finance"],
         background_color: "#F7F3EC",
         theme_color: "#F7F3EC",
         icons: [
-          { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
-          { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any maskable" },
+          { src: "/iconos/192.png", sizes: "192x192", type: "image/png" },
+          { src: "/iconos/512.png", sizes: "512x512", type: "image/png" },
+          {
+            src: "/iconos/maskable-512.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "maskable",
+          },
+        ],
+        shortcuts: [
+          { name: "Enviar dinero", url: "/enviar?atajo=1" },
+          { name: "Analizar un mensaje", url: "/radar?pegar=1" },
         ],
       },
       workbox: {
