@@ -4,6 +4,7 @@ Backend Django + DRF sobre PostgreSQL 16, bot de Telegram y PWA (React + Vite), 
 Guía completa: [infra/CONTENEDORES.md](infra/CONTENEDORES.md).
 Contrato de la API (fuente de verdad para PWA, bot y backend): [docs/contratos_api.md](docs/contratos_api.md).
 Cómo trabajar con agentes de IA: [docs/INSTRUCCIONES_AGENTE.md](docs/INSTRUCCIONES_AGENTE.md).
+Estado, hallazgos y decisiones pendientes: [docs/OBSERVACIONES_Y_PENDIENTES.md](docs/OBSERVACIONES_Y_PENDIENTES.md).
 
 ## Requisitos
 
