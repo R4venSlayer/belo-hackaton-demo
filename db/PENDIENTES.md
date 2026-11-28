@@ -65,6 +65,24 @@ Decisiones abiertas y diferencias con docs/modelo_datos.md.
 - **Claves foráneas sin `ON DELETE`** (salvo `auth_user_id`): no se puede borrar un usuario con
   cuentas, dispositivos, destinatarios o preferencia. Coherente con un libro mayor inmutable.
 
+## Hito 3 (operaciones y libro mayor)
+
+- **Índice de pausadas: el plan se contradice.** El Hito 3 dice `(estado, disponible_desde) WHERE
+  estado = 'pausada'` y el ejemplo de §6 dice `(disponible_desde) WHERE estado = 'pausada'`. Se usó
+  el del ejemplo: dentro del índice parcial `estado` es siempre `'pausada'`, así que incluirlo no
+  aporta y ocupa espacio. → Corregir el plan si se acepta.
+- **`ix_asiento_operacion (operacion_id)`:** se creó como pide el plan, aunque el
+  `UNIQUE (operacion_id, cuenta_id)` ya empieza por `operacion_id` y sirve para las mismas búsquedas.
+- **`saldo_resultante NOT NULL` sin valor por defecto:** hasta el Hito 4 hay que darlo al insertar;
+  desde el Hito 4 lo calcula `fn_aplicar_asiento` (el CSV no lo trae).
+- **`CHECK` agregados para integridad:** `monto_destino > 0`, `tasa_aplicada > 0`, una operación no
+  puede ser su propio padre, `asiento.monto <> 0` y `asiento.saldo_resultante >= 0` (el trigger del
+  Hito 4 da el error `saldo_insuficiente` antes de llegar a este `CHECK`).
+- **Tipos de texto:** `VARCHAR` con los largos del modelo (`clave_idempotencia VARCHAR(64)`,
+  `descripcion` y `mensaje VARCHAR(200)`), igual que en los hitos 1 y 2.
+- Semilla y set completo revisados contra todas las reglas: 0 violaciones, sin claves de
+  idempotencia ni pares (operación, cuenta) repetidos, padres antes que hijas.
+
 ## Indicaciones para hitos siguientes
 
 - **Hito 7:** `pais`, `moneda` y `categoria` también vienen en CSV: cargarlas con

@@ -156,3 +156,181 @@ def test_preferencia_uno_a_uno_con_valores_por_defecto(ref):
                        "WHERE usuario_id = %s", (u,)).fetchone() == (False, None, "es")
     with pytest.raises(psycopg.errors.UniqueViolation, match="pk_preferencia"):
         ref.execute("INSERT INTO mandale.preferencia (usuario_id) VALUES (%s)", (u,))
+
+
+# =============================================================================
+# Hito 3: operaciones y libro mayor (030_operaciones.sql)
+# =============================================================================
+
+TABLAS_HITO_3 = {"operacion", "asiento"}
+
+
+@pytest.fixture
+def base_op(ref):
+    """Usuario con cuenta USD, un destinatario y un comercio. Devuelve un dict con los id."""
+    conn = ref
+    conn.execute("INSERT INTO mandale.categoria VALUES ('envios','Envíos'), ('suscripciones','Suscripciones') "
+                 "ON CONFLICT DO NOTHING")
+    u = crear_usuario(conn)
+    crear_cuenta(conn, u)
+    cuenta = conn.execute("SELECT id FROM mandale.cuenta WHERE usuario_id = %s", (u,)).fetchone()[0]
+    crear_destinatario(conn, u)
+    dest = conn.execute("SELECT id FROM mandale.destinatario WHERE usuario_id = %s", (u,)).fetchone()[0]
+    comercio = conn.execute("INSERT INTO mandale.comercio (nombre, categoria, pais, es_suscripcion) "
+                            "VALUES ('Música streaming', 'suscripciones', 'AR', true) RETURNING id").fetchone()[0]
+    return {"conn": conn, "usuario": u, "cuenta": cuenta, "destinatario": dest, "comercio": comercio}
+
+
+def crear_operacion(b, **campos):
+    """Inserta una operación válida (envío completado) cambiando solo los campos indicados."""
+    fila = {
+        "usuario_id": b["usuario"], "tipo": "envio", "estado": "completada",
+        "monto_origen": "200.50", "moneda_origen": "USD", "monto_usd": "200.50", "comision_usd": "0.50",
+        "ruta": "dolar_digital_qr", "destinatario_id": b["destinatario"], "comercio_id": None,
+        "categoria": "envios", "clave_idempotencia": str(uuid.uuid4()),
+        "fecha": "2026-11-05T15:00:00Z", "completada_en": "2026-11-05T15:00:04Z",
+    }
+    fila.update(campos)
+    columnas = ", ".join(fila)
+    marcas = ", ".join(f"%({c})s" for c in fila)
+    return b["conn"].execute(f"INSERT INTO mandale.operacion ({columnas}) VALUES ({marcas}) RETURNING id",
+                             fila).fetchone()[0]
+
+
+def test_tablas_del_hito_3_existen(conn):
+    tablas = {f[0] for f in conn.execute(
+        "SELECT table_name FROM information_schema.tables WHERE table_schema = 'mandale'")}
+    assert TABLAS_HITO_3 <= tablas
+
+
+def test_operacion_valida_se_acepta(base_op):
+    crear_operacion(base_op)
+
+
+# --- Aceptación del Hito 3 ---------------------------------------------------
+
+def test_envio_sin_destinatario_rechazado(base_op):
+    with pytest.raises(psycopg.errors.CheckViolation, match="ck_envio"):
+        crear_operacion(base_op, destinatario_id=None)
+
+
+def test_gasto_con_destinatario_rechazado(base_op):
+    with pytest.raises(psycopg.errors.CheckViolation, match="ck_gasto"):
+        crear_operacion(base_op, tipo="gasto", comercio_id=base_op["comercio"], ruta=None,
+                        categoria="suscripciones", comision_usd="0")
+
+
+def test_pausada_sin_disponible_desde_rechazada(base_op):
+    with pytest.raises(psycopg.errors.CheckViolation, match="ck_pausada"):
+        crear_operacion(base_op, estado="pausada", completada_en=None, disponible_desde=None)
+
+
+def test_clave_de_idempotencia_repetida_rechazada(base_op):
+    crear_operacion(base_op, clave_idempotencia="5b6f-clave")
+    with pytest.raises(psycopg.errors.UniqueViolation, match="uq_operacion_idempotencia"):
+        crear_operacion(base_op, clave_idempotencia="5b6f-clave")
+
+
+# --- Reglas de coherencia adicionales ----------------------------------------
+
+def test_misma_clave_en_otro_usuario_permitida(base_op):
+    crear_operacion(base_op, clave_idempotencia="compartida")
+    otro = crear_usuario(base_op["conn"], email="otro@demo.mandale.test")
+    crear_operacion(base_op, usuario_id=otro, destinatario_id=None, tipo="ingreso", ruta=None,
+                    comision_usd="0", categoria=None, clave_idempotencia="compartida")
+
+
+def test_gasto_sin_comercio_rechazado(base_op):
+    with pytest.raises(psycopg.errors.CheckViolation, match="ck_gasto"):
+        crear_operacion(base_op, tipo="gasto", destinatario_id=None, ruta=None, comision_usd="0")
+
+
+@pytest.mark.parametrize("tipo", ["ingreso", "recarga", "conversion"])
+def test_sin_contraparte_rechaza_destinatario(base_op, tipo):
+    with pytest.raises(psycopg.errors.CheckViolation, match="ck_sin_contraparte"):
+        crear_operacion(base_op, tipo=tipo, ruta=None, comision_usd="0")
+
+
+def test_completada_sin_fecha_de_completada_rechazada(base_op):
+    with pytest.raises(psycopg.errors.CheckViolation, match="ck_completada"):
+        crear_operacion(base_op, completada_en=None)
+
+
+def test_moneda_destino_sin_monto_destino_rechazada(base_op):
+    with pytest.raises(psycopg.errors.CheckViolation, match="ck_destino"):
+        crear_operacion(base_op, moneda_destino="BOB", monto_destino=None)
+
+
+@pytest.mark.parametrize("campos, restriccion", [
+    ({"monto_origen": "0"}, "ck_operacion_montos"),
+    ({"monto_usd": "-1"}, "ck_operacion_montos"),
+    ({"comision_usd": "-0.01"}, "ck_operacion_montos"),
+    ({"tipo": "retiro"}, "ck_operacion_tipo"),
+    ({"estado": "aprobada"}, "ck_operacion_estado"),
+    ({"ruta": "efectivo"}, "ck_operacion_ruta"),
+])
+def test_valores_y_montos_invalidos(base_op, campos, restriccion):
+    with pytest.raises(psycopg.errors.CheckViolation, match=restriccion):
+        crear_operacion(base_op, **campos)
+
+
+def test_padre_inexistente_rechazado(base_op):
+    with pytest.raises(psycopg.errors.ForeignKeyViolation, match="fk_operacion_padre"):
+        crear_operacion(base_op, operacion_padre_id=uuid.uuid4())
+
+
+def test_conversion_hija_de_un_envio(base_op):
+    envio = crear_operacion(base_op)
+    crear_operacion(base_op, tipo="conversion", destinatario_id=None, ruta=None, comision_usd="0",
+                    moneda_origen="ARS", monto_origen="112140", monto_usd="80.10",
+                    moneda_destino="USD", monto_destino="80.10", tasa_aplicada="1400",
+                    categoria=None, operacion_padre_id=envio)
+
+
+def test_montos_exactos_con_6_decimales(base_op):
+    op = crear_operacion(base_op, monto_origen="0.000001", monto_usd="0.000001")
+    assert str(base_op["conn"].execute("SELECT monto_origen FROM mandale.operacion WHERE id = %s",
+                                       (op,)).fetchone()[0]) == "0.000001"
+
+
+# --- Asiento -------------------------------------------------------------------
+
+def crear_asiento(b, operacion_id, monto="-201.00", saldo="0"):
+    b["conn"].execute("INSERT INTO mandale.asiento (operacion_id, cuenta_id, monto, saldo_resultante) "
+                      "VALUES (%s, %s, %s, %s)", (operacion_id, b["cuenta"], monto, saldo))
+
+
+def test_asiento_repetido_para_la_misma_cuenta_rechazado(base_op):
+    op = crear_operacion(base_op)
+    crear_asiento(base_op, op)
+    with pytest.raises(psycopg.errors.UniqueViolation, match="uq_asiento_operacion_cuenta"):
+        crear_asiento(base_op, op)
+
+
+def test_asiento_de_operacion_inexistente_rechazado(base_op):
+    with pytest.raises(psycopg.errors.ForeignKeyViolation, match="fk_asiento_operacion"):
+        crear_asiento(base_op, uuid.uuid4())
+
+
+def test_asiento_en_cero_rechazado(base_op):
+    with pytest.raises(psycopg.errors.CheckViolation, match="ck_asiento_monto"):
+        crear_asiento(base_op, crear_operacion(base_op), monto="0")
+
+
+def test_asiento_id_lo_genera_la_base(base_op):
+    op = crear_operacion(base_op)
+    with pytest.raises(psycopg.errors.GeneratedAlways):
+        base_op["conn"].execute("INSERT INTO mandale.asiento (id, operacion_id, cuenta_id, monto, saldo_resultante) "
+                                "VALUES (1, %s, %s, -1, 0)", (op, base_op["cuenta"]))
+
+
+def test_indices_del_hito_3(conn):
+    indices = {f[0]: f[1] for f in conn.execute(
+        "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'mandale' "
+        "AND tablename IN ('operacion', 'asiento')")}
+    assert "(usuario_id, fecha DESC)" in indices["ix_operacion_usuario_fecha"]
+    assert "(usuario_id, tipo, fecha)" in indices["ix_operacion_usuario_tipo_fecha"]
+    assert "(usuario_id, destinatario_id, fecha)" in indices["ix_operacion_usuario_dest_fecha"]
+    assert "WHERE" in indices["ix_operacion_pausadas"] and "'pausada'" in indices["ix_operacion_pausadas"]
+    assert "(cuenta_id, creado_en)" in indices["ix_asiento_cuenta_creado"]
+    assert "(operacion_id)" in indices["ix_asiento_operacion"]
