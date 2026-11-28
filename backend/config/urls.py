@@ -9,6 +9,8 @@ api = [
     path("salud", salud, name="salud"),
     path("schema", SpectacularAPIView.as_view(), name="schema"),
     path("docs", SpectacularSwaggerView.as_view(url_name="schema"), name="docs"),
+    path("", include("apps.cuentas.urls")),
+    path("", include("apps.proveedor.urls")),
     path("", include("apps.gestion.urls")),
     path("", include("apps.envios.urls")),
     path("", include("apps.riesgo.urls")),

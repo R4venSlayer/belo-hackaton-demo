@@ -1,2 +1,5 @@
-nombre,telegram_chat_id
-Usuario Demo,
+nombre,telegram_chat_id,email,alias,pais,saldo_usd
+Usuario Demo,,,,AR,0
+Valentina Gómez,,valentina@demo.mandale.app,valen,AR,1250
+Carlos Alberto Pérez,,carlos@demo.mandale.app,carlosp,MX,300
+Lucía Fernández,,lucia@demo.mandale.app,luciaf,AR,150
