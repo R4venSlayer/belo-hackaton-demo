@@ -7,6 +7,18 @@
 
 ---
 
+## Decisiones tomadas (2026-11-28)
+
+| # | Decisión | Quién | Consecuencia |
+|---|---|---|---|
+| **U1** | **React se queda** para el hackatón; `docs/FASES.md` se corrige (la fase Angular queda para después, no reemplaza esta entrega) | Equipo | El rediseño se ejecuta sobre la PWA actual |
+| **U2** | El **fallback local de Radar lo hace el backend**; el frente de UI solo deja la tarjeta y la evidencia | Equipo | MND-001 queda fuera de la cola de UI, esperando al dueño del backend |
+| **U3 / U4** | Se **propone el cambio de contrato** (2 campos aditivos) y se pide al backend; la UI espera el campo en vez de sumar o de hacer N+1 | Equipo | `PROPUESTA_CONTRATO.md`; MND-003 y MND-012 bloqueadas por backend |
+| **U5** | **Dirección de diseño: evolucionar.** Se conserva el mundo crema/tinta y el arte del globo/ticket; cambia el acento a mandarina, entra Fraunces en cifras héroe, tab bar de 4 y el hilo como motivo | Equipo | `02-SISTEMA-DE-DISENO.md` es la referencia |
+| **U10** | El **set de iconos PWA y la tipografía los diseño yo** (normal + maskable, Fraunces self-hosted) | Equipo | Entra en la fase de activos |
+
+---
+
 | # | Decisión | Opciones | Mientras tanto | Quién |
 |---|---|---|---|---|
 | **U1** | **¿React o Angular?** `docs/FASES.md` (fase 4) dice que el frontend será **Angular** y que "reemplaza la PWA en React". La PWA actual es React, funciona y tiene 6 pantallas | (a) React se queda y FASES.md se corrige · (b) Angular llega después del hackatón y esta UI es un prototipo desechable | Se documenta el rediseño sobre React, que es lo que existe | Equipo |

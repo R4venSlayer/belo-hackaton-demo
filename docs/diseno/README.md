@@ -10,6 +10,7 @@ las pantallas capturadas.
 | [`03-MAPA-DE-PANTALLAS.md`](03-MAPA-DE-PANTALLAS.md) | Navegación (tab bar), rutas, 18 pantallas con estados, flujos, matriz contrato → pantalla | Al planear una pantalla |
 | [`04-PLAN-DE-TRABAJO.md`](04-PLAN-DE-TRABAJO.md) | Fases con criterios verificables, guion de demo (5 min), pitch (5 slides), DoD y presupuesto | Al ejecutar |
 | [`PENDIENTES.md`](PENDIENTES.md) | 12 decisiones que necesitan al equipo/backend/contrato, y lo que **no** hay que "arreglar" | Al empezar cada día |
+| [`PROPUESTA_CONTRATO.md`](PROPUESTA_CONTRATO.md) | Los 2 campos aditivos que faltan (total a pagar y datos del movimiento) con JSON exacto y casos de verificación | Para hablar con backend |
 
 ## Evidencia
 
