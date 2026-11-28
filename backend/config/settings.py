@@ -71,7 +71,7 @@ DATABASES = {
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 LANGUAGE_CODE = "es"
-TIME_ZONE = "America/Bogota"
+TIME_ZONE = "UTC"  # docs/modelo_datos.md §5: todas las fechas en UTC
 USE_I18N = True
 USE_TZ = True
 
