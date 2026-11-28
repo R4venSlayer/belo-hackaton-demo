@@ -51,7 +51,7 @@ Fija las versiones exactas en `bot/requirements.txt`.
 | Variable | Descripción |
 |---|---|
 | `TELEGRAM_TOKEN` | Token del bot (de BotFather) |
-| `API_URL` | URL del backend. En Docker: `http://app:8000` |
+| `API_URL` | URL base de la API. En Docker: `http://app:8000/api` |
 | `SERVICE_KEY` | Secreto compartido con el backend |
 | `USE_MOCK` | `true` para usar respuestas de ejemplo |
 | `BOT_USERNAME` | Nombre del bot sin `@`, para textos |
@@ -125,9 +125,9 @@ Montos como número en USD salvo que se indique la moneda. Fechas en ISO 8601.
 
 `GET /me/saldo`
 ```json
-{"total_usd": 1284.20,
- "cuentas": [{"moneda": "USD", "saldo": 120.40},
-             {"moneda": "ARS", "saldo": 1629400.0, "saldo_usd": 1163.80}]}
+{"total_usd": 3105.36,
+ "cuentas": [{"moneda": "USD", "saldo": 1941.50},
+             {"moneda": "ARS", "saldo": 1629400.0, "saldo_usd": 1163.86}]}
 ```
 
 `GET /me/movimientos?limite=5`
@@ -303,7 +303,7 @@ TOKEN_VENCIDO = "Ese enlace venció. Genera uno nuevo desde la app."
 TOKEN_USADO = "Ese enlace ya se usó. Si no fuiste tú, desvincula Telegram desde la app."
 ```
 
-**Formato de montos:** separador de miles con punto, decimales con coma, código de moneda al final (`1.284,20 USD`, `1.629.400 ARS`). Los meses en español (`noviembre 2026`).
+**Formato de montos:** separador de miles con punto, decimales con coma, código de moneda al final (`3.105,36 USD`, `1.629.400 ARS`). Los meses en español (`noviembre 2026`).
 
 ---
 
@@ -314,7 +314,7 @@ TOKEN_USADO = "Ese enlace ya se usó. Si no fuiste tú, desvincula Telegram desd
     build: ./bot
     env_file: .env
     environment:
-      - API_URL=http://app:8000
+      - API_URL=http://app:8000/api
     depends_on:
       - app
     restart: unless-stopped

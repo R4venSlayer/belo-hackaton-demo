@@ -1,4 +1,6 @@
-# Pendientes y decisiones – base de datos
+# Pendientes de db/
+
+Decisiones abiertas y diferencias con docs/modelo_datos.md.
 
 ## Decisiones tomadas al configurar Docker con PostgreSQL (antes del Hito 1)
 
@@ -20,43 +22,22 @@
 - **El contenedor `app` corre como usuario sin privilegios** y copia `db/` en `/app/db`.
   Las rutas de los scripts deben ser relativas a la ubicación de cada script, no al directorio actual.
 
-## Diferencias entre docs/modelo_datos.md y db/PLAN.md (gana el modelo, salvo que se decida otra cosa)
+## Resuelto en docs/modelo_datos.md y db/PLAN.md (versión del 28-11-2026)
 
-1. **Largo de `moneda.codigo`.** El modelo dice `CHAR(3)`, pero `USDT` tiene 4 letras y el plan
-   (§6) usa `CHAR(4)`/`VARCHAR(4)`. Con `CHAR(3)` no cabe `USDT`. **Propuesta:** `VARCHAR(4)` en
-   `moneda.codigo` y en todas sus FK (`pais.moneda_local`, `cuenta.moneda`, `operacion.moneda_*`...).
-   → Corregir el modelo.
-2. **Categoría `conversiones`.** El plan (Hito 6) pide 7 categorías incluida `conversiones`; el
-   modelo lista 6 (sin `conversiones`). → Confirmar si se agrega al modelo.
-3. **`notificacion`.** El modelo la marca "Futuro, opcional en MVP"; el plan (Hito 5) la crea.
-   → Confirmar si entra en el MVP.
-4. **`tasa_cambio`.** El modelo pide además `UNIQUE (moneda, vigente_desde)`; el plan solo el índice.
-   Se implementa también el único.
-5. **JSON.** El modelo dice `JSON`; el plan `JSONB`. Se usa `JSONB` (el propio modelo §5 lo admite).
+- `moneda.codigo` y todas sus referencias son `VARCHAR(4)` (admite `USDT`).
+- La categoría `conversiones` está en el modelo (7 categorías, igual que el Hito 6).
+- `notificacion` es MVP (la usan los avisos del bot) → se crea en el Hito 5.
+- `asiento` lleva `UNIQUE (operacion_id, cuenta_id)`; `tasa_cambio` lleva `UNIQUE (moneda, vigente_desde)`.
+- `tasa_cambio.csv` y `asiento.csv` no traen `id`; la carga idempotente usa esas claves naturales.
+- `asiento.csv` no trae `saldo_resultante` (lo calcula el trigger) y viene en orden cronológico.
+- Semántica de montos y asientos por tipo de operación: `docs/modelo_datos.md` §3.7.
+- Cifras de Valeria actualizadas en el plan §9: saldos **1.941,50 USD** y **1.629.400 ARS**.
+- `ml/generar_datos.py` (v2) exporta los 12 CSV con UUID, `reporte_fraude` aparte y las cifras de
+  Valeria verificadas. La semilla ya está en `ml/data/semilla/`; el set completo se regenera con
+  `python ml/generar_datos.py --modo ambos` (`ml/data/completo/` no se versiona).
 
-## Diferencias entre ml/generar_datos.py y docs/modelo_datos.md §6 (bloquean el Hito 7)
+## Notas
 
-El generador actual sirve para entrenar el modelo de riesgo, pero **no produce los CSV que carga
-la base**:
-
-| Tema | Generador hoy | Modelo §6 |
-|---|---|---|
-| Archivos | `usuarios`, `destinatarios`, `transacciones`, `mensajes`, `features` | 12 CSV por tabla: `pais`, `moneda`, `categoria`, `comercio`, `tasa_cambio`, `usuario`, `cuenta`, `dispositivo`, `destinatario`, `operacion`, `asiento`, `reporte_fraude` |
-| Identificadores | `U0001`, `D00001`, `T000001`, `DEV-0001-A` | UUID |
-| Etiqueta de fraude | columnas `es_estafa`/`tipo_estafa` en la transacción | tabla `reporte_fraude` aparte (`origen = sintetico`) |
-| `destinatario.relacion` | `mamá`, `papá`, `primo`, `arrendador`, `proveedor`, `desconocido`... | `familia`, `amigo`, `trabajo`, `otro` (falta tabla de equivalencias) |
-| Destinatario | sin `moneda`, `metodo`, `identificador_*`, `estado` | obligatorios |
-| Operaciones | solo `ingreso` y `envio`, sin `estado`, `comision_usd`, `clave_idempotencia` | también `gasto`, `recarga`, `conversion`, comercios y asientos |
-| Saldos | `saldo_antes_usd`/`saldo_despues_usd` en la transacción | `cuenta` + `asiento` (el trigger acumula el saldo) |
-| Dispositivo | texto plano | `huella_hash` SHA-256 |
-| Set mínimo de Valeria | no existe | debe reproducir las cifras de los mockups (plan §9) |
-| Fechas | sin zona horaria | `TIMESTAMPTZ` en UTC |
-
-Generar datos está **fuera del alcance** de `db/PLAN.md` (§10): hay que pedírselo al equipo de
-datos (exportador a los 12 CSV + semilla de Valeria). Mientras tanto, el Hito 7 solo puede probarse
-con CSV de ejemplo hechos a mano, y `test_semilla_valeria.py` queda en `skip`.
-
-## Abierto
-
-- `ml/data/semilla/` está vacía hasta que exista el exportador.
-- El generador necesita `pandas`, `numpy` y `faker` (no hay `ml/requirements.txt` todavía).
+- **JSON.** El modelo dice `JSON`; el plan `JSONB`. Se usa `JSONB` (el propio modelo §5 lo admite).
+- El generador solo usa la librería estándar de Python. Se corrigió la salida por consola en
+  Windows (cp1252 no imprime `→`), sin cambiar los datos generados.

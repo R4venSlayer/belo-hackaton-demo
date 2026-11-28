@@ -48,6 +48,18 @@ En `DATABASE_URL` va la misma contraseña que en `POSTGRES_PASSWORD`.
   (volumen `pgdata` vacío). Si cambias su contraseña después, hazlo también con `ALTER ROLE`.
 - `docker compose down -v` borra la base completa.
 
+## Datos de la demo
+
+Todos los datos son simulados. La semilla (solo Valeria, con las cifras de los mockups) ya está
+versionada en `ml/data/semilla/` (12 CSV, uno por tabla de `docs/modelo_datos.md`).
+Para regenerarla o crear el set completo (300 usuarios, `ml/data/completo/`, no se versiona):
+
+```bash
+python ml/generar_datos.py --modo ambos --usuarios 300 --semilla 42 --salida ml/data
+```
+
+Solo usa la librería estándar de Python y verifica la integridad y las cifras de Valeria antes de escribir.
+
 ## Notas para el equipo
 
 - **Migraciones:** se generan en desarrollo (`makemigrations`) y se suben al repo.

@@ -64,13 +64,13 @@ Convenciones: `id` UUID salvo que se indique; `creado_en` y `actualizado_en` (UT
 |---|---|---|---|
 | codigo | CHAR(2) PK | No | ISO 3166-1 alfa-2 (`AR`, `BO`, `CO`…) |
 | nombre | VARCHAR(80) | No | |
-| moneda_local | CHAR(3) FK → MONEDA | No | `ARS`, `BOB`… |
+| moneda_local | VARCHAR(4) FK → MONEDA | No | `ARS`, `BOB`… |
 | activo | BOOLEAN | No | País habilitado en la app |
 
 **MONEDA** (MVP)
 | Columna | Tipo | Nulo | Descripción |
 |---|---|---|---|
-| codigo | CHAR(3) PK | No | ISO 4217 o código interno (`USD`, `ARS`, `USDT`) |
+| codigo | VARCHAR(4) PK | No | ISO 4217 (3 letras) o código interno de hasta 4 (`USD`, `ARS`, `USDT`) |
 | nombre | VARCHAR(50) | No | |
 | decimales | SMALLINT | No | Para mostrar (2 para ARS, 6 para USDT) |
 | es_digital | BOOLEAN | No | Dólar digital / stablecoin |
@@ -78,7 +78,7 @@ Convenciones: `id` UUID salvo que se indique; `creado_en` y `actualizado_en` (UT
 **CATEGORIA** (MVP)
 | Columna | Tipo | Nulo | Descripción |
 |---|---|---|---|
-| codigo | VARCHAR(30) PK | No | `envios`, `arriendo`, `servicios`, `compras`, `suscripciones`, `ingresos` |
+| codigo | VARCHAR(30) PK | No | `envios`, `arriendo`, `servicios`, `compras`, `suscripciones`, `ingresos`, `conversiones` |
 | nombre | VARCHAR(50) | No | Texto para mostrar |
 
 **COMERCIO** (MVP)
@@ -93,7 +93,7 @@ Convenciones: `id` UUID salvo que se indique; `creado_en` y `actualizado_en` (UT
 **TASA_CAMBIO** (MVP)
 | Columna | Tipo | Nulo | Descripción |
 |---|---|---|---|
-| id | BIGINT PK | No | Autoincremental (serie de tiempo) |
+| id | BIGINT PK | No | Autoincremental (serie de tiempo); **no viene en el CSV** |
 | moneda | FK → MONEDA | No | |
 | unidades_por_usd | DECIMAL(20,6) | No | Ej. 1400 ARS por USD |
 | vigente_desde | TIMESTAMPTZ | No | |
@@ -189,12 +189,13 @@ Convenciones: `id` UUID salvo que se indique; `creado_en` y `actualizado_en` (UT
 **ASIENTO** (MVP): libro mayor. Cada operación genera uno o más asientos.
 | Columna | Tipo | Nulo | Descripción |
 |---|---|---|---|
-| id | BIGINT PK | No | Autoincremental |
+| id | BIGINT PK | No | Autoincremental; **no viene en el CSV** |
 | operacion | FK → OPERACION | No | |
 | cuenta | FK → CUENTA | No | |
 | monto | DECIMAL(20,6) | No | **Con signo**: positivo entra, negativo sale |
 | saldo_resultante | DECIMAL(20,6) | No | Saldo de la cuenta después del asiento |
-| creado_en | TIMESTAMPTZ | No | |
+| creado_en | TIMESTAMPTZ | No | Momento del movimiento contable (orden cronológico) |
+| **Único** | (operacion, cuenta) | | Una operación afecta cada cuenta una sola vez; sirve para cargas idempotentes |
 | **Índice** | (cuenta, creado_en) | | |
 
 Ejemplo: "Recargar 80,10 USD desde pesos y enviar 200,50 USD a Mamá" son 2 operaciones (conversión y envío, la primera como `operacion_padre`) y 3 asientos: −112.140 ARS, +80,10 USD, −200,50 USD.
@@ -264,7 +265,7 @@ Ejemplo: "Recargar 80,10 USD desde pesos y enviar 200,50 USD a Mamá" son 2 oper
 | vinculado_en | TIMESTAMPTZ | No | |
 | desvinculado_en | TIMESTAMPTZ | Sí | |
 
-**NOTIFICACION** (Futuro, opcional en MVP)
+**NOTIFICACION** (MVP: la usan los avisos del bot)
 | Columna | Tipo | Nulo | Descripción |
 |---|---|---|---|
 | id | UUID PK | No | |
@@ -284,6 +285,23 @@ Ejemplo: "Recargar 80,10 USD desde pesos y enviar 200,50 USD a Mamá" son 2 oper
 | `SESION` | Inicios de sesión, IP y dispositivo, para la regla de cuenta tomada |
 | `LIMITE` | Topes diarios o mensuales por usuario, país o regulación |
 | `PROVEEDOR_PAGO` | Rutas y comisiones reales por corredor |
+
+---
+
+## 3.7 Semántica de montos y asientos
+
+| Tipo de operación | Montos en `OPERACION` | Asientos |
+|---|---|---|
+| `ingreso` (pago recibido) | `monto_origen` en la moneda recibida; `monto_usd` equivalente | `+monto_origen` en la cuenta de esa moneda |
+| `recarga` (depósito de fondos desde fuera, p. ej. banco local) | `monto_origen` en moneda local | `+monto_origen` en la cuenta local |
+| `conversion` (entre cuentas propias) | `monto_origen` + `moneda_origen` (sale), `monto_destino` + `moneda_destino` (entra), `tasa_aplicada` = unidades de origen por unidad de destino | `−monto_origen` en la cuenta origen y `+monto_destino` en la cuenta destino |
+| `envio` | `monto_origen` = lo enviado **sin** comisión; `comision_usd` aparte; `monto_destino` en la moneda del destinatario | `−(monto_origen + comision_usd)` en la cuenta USD |
+| `gasto` (cobro con tarjeta) | `monto_origen` y `monto_usd` | `−monto_origen` en la cuenta de esa moneda |
+
+- **"Enviaste" en los resúmenes** = suma de `monto_usd` de los envíos (sin comisión). Las comisiones se muestran aparte.
+- **En la lista de movimientos** el envío se muestra como `−(monto_usd + comision_usd)`, que es lo que salió del saldo.
+- **La "recarga desde pesos" de los mockups** es una operación `conversion` (pesos → USD) cuyo `operacion_padre` es el envío que la motivó.
+- **Rendimiento:** suma de `monto_destino` de conversiones a USD (lo guardado) frente a la suma de `monto_origen` en pesos (lo que habría quedado en pesos sin intereses).
 
 ---
 
@@ -326,5 +344,10 @@ Un CSV por tabla, con exactamente estas columnas, en `ml/data/semilla/` (set mí
 `pais.csv`, `moneda.csv`, `categoria.csv`, `comercio.csv`, `tasa_cambio.csv`, `usuario.csv`, `cuenta.csv`, `dispositivo.csv`, `destinatario.csv`, `operacion.csv`, `asiento.csv`, `reporte_fraude.csv`
 
 - `reporte_fraude.csv` solo tiene `origen = sintetico`.
-- El set mínimo de Valeria reproduce exactamente los números de los mockups.
+- `tasa_cambio.csv` y `asiento.csv` **no traen la columna `id`** (es autoincremental). La carga idempotente usa sus claves naturales: `(moneda, vigente_desde)` y `(operacion, cuenta)`.
+- `asiento.csv` no trae `saldo_resultante`: lo calcula el trigger. Las filas vienen **en orden cronológico** para que los saldos nunca queden negativos al cargarlas.
+- En `operacion.csv`, una operación padre siempre aparece **antes** que sus hijas (por la clave foránea).
+- Nombres de columnas en los CSV: los de este documento con sufijo `_id` en las claves foráneas (`usuario_id`, `cuenta_id`, `destinatario_id`…); las que apuntan a catálogos con código (`moneda`, `pais`, `categoria`) se quedan sin sufijo.
+- El set mínimo de Valeria reproduce exactamente los números de los mockups. Saldos finales: **1.941,50 USD** y **1.629.400 ARS** (≈ 3.105,36 USD en total con la tasa vigente de 1.400 ARS/USD).
+- Generación: `python ml/generar_datos.py --modo ambos` crea `ml/data/semilla/` (solo Valeria) y `ml/data/completo/` (Valeria + 300 usuarios con episodios de estafa). El script verifica la integridad y las cifras de Valeria antes de escribir.
 - El comando `cargar_semilla` de Django los carga en orden de dependencias (referencia → usuarios → cuentas → operaciones → asientos → reportes).
