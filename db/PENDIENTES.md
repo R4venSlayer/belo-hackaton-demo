@@ -12,6 +12,10 @@ Decisiones abiertas y diferencias con docs/modelo_datos.md.
   (`CREATE ROLE` condicional y `ALTER ROLE ... PASSWORD` para la contraseña) y dar los
   permisos sobre el esquema `mandale`.
 - **Tablas de Django en `public` con dueño `mandale_app`.** Las crea `migrate` con ese usuario.
+- **Orden de arranque de `app`:** `migrate` → `crear_bd.py` → `cargar_semilla` (Hito 10 actualizado:
+  `mandale.usuario.auth_user_id` referencia `public.auth_user`, que crea `migrate`).
+  `crear_bd.py` corre con `DATABASE_URL` (`mandale_admin`, superusuario de la imagen oficial), así que
+  puede crear la FK hacia `public.auth_user` aunque esa tabla sea de `mandale_app`.
 - **`entrypoint.sh` omite los pasos que aún no existen.** Si no hay `db/herramientas/crear_bd.py`,
   no aplica el esquema; si no hay `db/herramientas/cargar_csv.py`, `cargar_semilla` no carga nada.
   Al terminar los hitos 1 y 7 se ejecutan solos, sin tocar el backend.
@@ -53,14 +57,14 @@ Decisiones tomadas (revisar con el equipo):
 - **Carga idempotente de asientos.** El trigger `fn_aplicar_asiento` corre *antes* de que PostgreSQL detecte el
   conflicto, así que `ON CONFLICT DO NOTHING` duplicaría el saldo en una recarga. `cargar_csv.py` filtra con
   `NOT EXISTS` antes de insertar (para todas las tablas, por coherencia).
-- **`v_tasa_vigente` filtra `vigente_desde <= now()`**: `tasa_cambio.csv` trae tasas con fecha futura (hasta el
+- **Histórico, reemplazado por §12 del contrato.** La versión anterior de `v_tasa_vigente` filtraba `vigente_desde <= now()`**: `tasa_cambio.csv` trae tasas con fecha futura (hasta el
   30-11-2026) y sin el filtro la "tasa vigente" sería una del futuro.
 - **`v_movimiento`**: las conversiones se muestran con `monto_usd` positivo si compran USD/USDT y negativo si
   los venden (el modelo no lo define).
 - **`dispositivo` sin `creado_en`**: el modelo no lo lista (tiene `primer_uso`).
 - **`fn_registrar_operacion`** (opcional) no se implementó: el backend usa `apps/operaciones/servicios.py`
   dentro de `transaction.atomic()`, como pide el modelo §5.
-- **Vínculo con la autenticación**: `auth_user.username = str(usuario.id)`; el correo y la contraseña viven solo
+- **Diseño anterior, reemplazado por `usuario.auth_user_id`**: `auth_user.username = str(usuario.id)`; el correo y la contraseña viven solo
   en `auth_user` (el modelo no los tiene). Los accesos de la semilla usan `<nombre>@demo.mandale.app`.
 - **Tasas en vivo**: el backend guarda en `tasa_cambio` las de CriptoYa (`fuente = criptoya`, USDT) o
   ExchangeRate-API (`exchangerate-api`), como mucho una cada 10 minutos por moneda.
@@ -76,5 +80,11 @@ Decisiones tomadas (revisar con el equipo):
 
 Abierto:
 
-- `envio_parcial` (decisión del modelo) no tiene flujo todavía.
+- El flujo de envío parcial se implementa en §7.7 del contrato.
 - `operacion` no tiene un campo de referencia del proveedor; el comprobante es `operacion.id`.
+
+## Integración del contrato
+
+La vista de tasa vigente selecciona la última tasa de cada moneda según el plan. En volúmenes anteriores, el esquema agrega el correo y la referencia a auth_user sin volver a cargar el libro mayor. El comando de semilla migra el acceso anterior de Valeria al correo del contrato.
+
+La función reiniciar_demo limita el borrado a las operaciones de Valeria posteriores a la semilla. Reconoce las operaciones originales por la clave que asigna el generador a su propio UUID y recompone los saldos desde los asientos conservados. El bloqueo de tablas y la suspensión del trigger de inmutabilidad ocurren dentro de la misma transacción. El rol de la aplicación sigue sin permiso DELETE sobre el libro mayor.

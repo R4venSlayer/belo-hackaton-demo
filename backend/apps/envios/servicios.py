@@ -1,74 +1,70 @@
-"""Casos de uso de envíos sobre el modelo de datos: evaluar, confirmar, esperar y cancelar.
+"""Módulo 2: envío seguro (docs/contratos_api.md §7) sobre el modelo de datos (operacion, asiento, evaluacion_riesgo).
 
-Tablas: destinatario, dispositivo, operacion (tipo envio), asiento y evaluacion_riesgo (esquema mandale).
-- Evaluar no mueve plata: crea la operación en estado `pendiente` (o `pausada` con `disponible_desde` si el
-  riesgo es alto) y su evaluación de riesgo. La operación guarda la cotización (montos, tasa, comisión, ruta).
-- Confirmar recalcula en el servidor: vigencia de la cotización, fricción según riesgo y saldo. El débito
-  (asiento) y la liquidación del proveedor van en una sola transacción.
-- Idempotencia: (usuario, clave_idempotencia) es único; un doble toque devuelve la misma operación.
+Flujo: cotizar → evaluar (operación `pendiente` + evaluación) → según el nivel:
+  bajo  → confirmar
+  medio → proposito (recalcula) → confirmar
+  alto  → esperar (pausada 15 min) → confirmar | parcial | cancelar
+Nada se ejecuta solo. Confirmar y parcial mueven plata en una sola transacción (asientos + proveedor).
 """
 from __future__ import annotations
 
 import hashlib
-import uuid
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import timedelta
 from decimal import ROUND_CEILING, Decimal
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
+from django.core.cache import cache
 from django.db import transaction
 from django.utils import timezone
+from rest_framework.exceptions import ValidationError
 
+from apps.cuentas.destinatarios import clave_pego
 from apps.cuentas.errores import ErrorNegocio
 from apps.cuentas.models import Destinatario, Dispositivo, Usuario
 from apps.operaciones.models import Operacion
-from apps.operaciones.servicios import asentar
-from apps.proveedor.integraciones.bancos import banco_por_clave
+from apps.operaciones.servicios import SaldoInsuficiente, asentar
 from apps.proveedor.integraciones.feriados import sumar_dias_habiles
 from apps.proveedor.sandbox import proveedor
 from apps.proveedor.tasas import obtener_tasa
-from apps.proveedor.titulares import buscar_en_registro, buscar_titular, estado_red
+from apps.proveedor.titulares import estado_red
+from apps.referencia import consultas
 from apps.riesgo import perfil as perfil_riesgo
 from apps.riesgo.models import EvaluacionRiesgo
-from apps.riesgo.reglas import PROPOSITOS, VERSION_REGLAS, Evaluacion, Perfil, detectar_patrones, evaluar as evaluar_riesgo
+from apps.riesgo.reglas import PARCIAL_MAXIMO_USD, VERSION_REGLAS, Evaluacion, Perfil, evaluar as evaluar_riesgo
 from apps.telegram import avisos
 
-from .dominio.cotizacion import MARGEN_QR, SPREAD_BANCO, Ruta, Tasa, cotizar, q
-from .dominio.destinatario import Verificacion, es_solo_vinculo, palabras, verificar
+from .dominio.cotizacion import Cotizacion, cotizar as cotizar_rutas, q
 from .dominio.paises import PAISES
-from .dominio.validadores import METODO_POR_TIPO, TIPOS_CON_VERIFICADOR
 
-VIGENCIA = timedelta(seconds=120)
-TOLERANCIA_COTIZACION = Decimal("0.005")
-PROPOSITOS_RIESGOSOS = {"inversion", "pedido_por_mensaje"}
-RELACION_POR_PALABRA = {
-    "mama": "familia", "mami": "familia", "madre": "familia", "papa": "familia", "padre": "familia", "hijo": "familia",
-    "hija": "familia", "hermano": "familia", "hermana": "familia", "abuela": "familia", "abuelo": "familia",
-    "tia": "familia", "tio": "familia", "esposo": "familia", "esposa": "familia", "amigo": "amigo", "amiga": "amigo",
-}
+VIGENCIA_PENDIENTE = timedelta(minutes=30)
+DIAS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
 
 
-# ---------- Errores de negocio (formato {"error", "mensaje"} vía apps.cuentas.errores) ----------
-class EnvioBloqueado(ErrorNegocio):
-    default_code = "envio_bloqueado"
-    default_detail = "Este envío tiene un bloqueo que hay que resolver primero."
+def n(valor) -> Decimal | None:
+    """Montos como número JSON (contrato §1)."""
+    return None if valor is None else Decimal(valor)
 
 
-class CotizacionCambio(ErrorNegocio):
-    default_code = "cotizacion_cambio"
-    default_detail = "La cotización cambió. Revisa los nuevos montos y confirma de nuevo."
+# ---------- Errores del contrato §3 ----------
+class FaltaProposito(ErrorNegocio):
+    default_code = "falta_proposito"
+    default_detail = "Antes de confirmar, cuéntanos para qué es esta plata."
 
 
-class ConfirmacionRequerida(ErrorNegocio):
-    status_code = 428
-    default_code = "confirmacion_requerida"
-    default_detail = "Falta confirmar el envío."
+class EnPausa(ErrorNegocio):
+    default_code = "en_pausa"
+    default_detail = "Este envío está en pausa de seguridad."
 
 
 class EstadoInvalido(ErrorNegocio):
     default_code = "estado_invalido"
-    default_detail = "Este envío ya no se puede modificar."
+    default_detail = "Esta acción no está permitida en el estado actual del envío."
+
+
+class ClaveRepetida(ErrorNegocio):
+    default_code = "clave_repetida_otros_datos"
+    default_detail = "Esa clave de idempotencia ya se usó con otros datos."
 
 
 class EnvioFallido(ErrorNegocio):
@@ -77,314 +73,362 @@ class EnvioFallido(ErrorNegocio):
     default_detail = "El envío no se pudo completar. No se movió tu plata."
 
 
-# ---------- Pedido y análisis ----------
-@dataclass
-class Pedido:
-    monto: Decimal
-    moneda: str
-    pais: str
-    clave: str
-    nombre: str = ""
-    preferencia: str = "equilibrado"
-    ruta: str | None = None  # si la persona eligió una ruta distinta de la recomendada
-    texto_pedido: str = ""
-    mensaje_contexto: str = ""  # mensaje que recibió pidiéndole la plata (no se guarda)
-    mensaje: str = ""  # mensaje para el destinatario (operacion.mensaje)
-    huella: str = ""  # identificador del navegador; se guarda solo su SHA-256
-    comportamiento: dict = field(default_factory=dict)
-    clave_idempotencia: str = ""
+# ---------- Utilidades ----------
+def hora_brasil() -> int:
+    return timezone.now().astimezone(ZoneInfo("America/Sao_Paulo")).hour
 
 
-@dataclass
-class Analisis:
-    pedido: Pedido
-    verificacion: Verificacion
-    tasa: Tasa
-    rutas: list[Ruta]
-    recomendada: str | None
-    elegida: str | None
-    riesgo: Evaluacion
-    perfil: Perfil
-    destinatario: Destinatario | None
-    bloqueos: list[dict]
-    ahorro_usd: Decimal
-    saldo_usd: Decimal
-
-    def ruta(self) -> Ruta | None:
-        return next((r for r in self.rutas if r.id == self.elegida), None)
-
-    def a_dict(self) -> dict:
-        v, val, t, p = self.verificacion, self.verificacion.validacion, self.tasa, self.pedido
-        return {
-            "pedido": {"monto": str(p.monto), "moneda": p.moneda, "pais": p.pais, "nombre": p.nombre, "preferencia": p.preferencia},
-            "pais": {"codigo": p.pais, **PAISES[p.pais]},
-            "destinatario": {
-                "valida": val.valida, "tipo": val.tipo, "motivo": val.motivo,
-                "enmascarado": enmascarar(val.normalizada) if val.valida else None,
-                "metodo": METODO_POR_TIPO.get(val.tipo) if val.valida else None,
-                "verificador": val.tipo in TIPOS_CON_VERIFICADOR, "solo_estructura": val.solo_estructura,
-                "titular": v.titular.nombre if v.titular else None,
-                "institucion": v.titular.institucion if v.titular else None,
-                "banco": banco_por_clave(p.pais, val.tipo, val.normalizada) if val.valida else None,
-                "coincidencia_nombre": v.coincidencia_nombre, "sugerencia": v.sugerencia,
-                "guardado": {"id": str(self.destinatario.id), "nombre": self.destinatario.nombre} if self.destinatario else None,
-                "avisos": [{"codigo": a.codigo, "severidad": a.severidad, "texto": a.texto} for a in v.avisos],
-            },
-            "tasa": {
-                "moneda": t.moneda, "referencia": str(t.referencia), "conversion": str(t.conversion), "fuente": t.fuente,
-                "actualizada": t.actualizada.isoformat() if t.actualizada else None, "en_vivo": t.en_vivo,
-            },
-            "rutas": [r.a_dict() for r in self.rutas],
-            "recomendada": self.recomendada,
-            "elegida": self.elegida,
-            "ahorro_usd": str(self.ahorro_usd),
-            "riesgo": self.riesgo.a_dict(),
-            "bloqueos": self.bloqueos,
-            "puede_enviar": not self.bloqueos,
-            "saldo_usd": str(self.saldo_usd),
-        }
-
-
-def hash_identificador(normalizado: str) -> str:
-    """Igual que ml/generar_datos.py: SHA-256 del identificador normalizado."""
-    return hashlib.sha256(normalizado.encode()).hexdigest()
-
-
-def enmascarar(normalizado: str | None) -> str | None:
-    return f"•••• {normalizado[-4:]}" if normalizado else None
-
-
-def hora_brasil(ahora: datetime | None = None) -> int:
-    return (ahora or timezone.now()).astimezone(ZoneInfo("America/Sao_Paulo")).hour
-
-
-DIAS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
-
-
-def eta_banco(pais: str) -> str:
-    """Transferencia bancaria: 3 días hábiles con los feriados del país destino (Nager.Date)."""
+def llega_bancaria(pais: str) -> tuple[str, str]:
     hoy = timezone.now().astimezone(ZoneInfo(PAISES[pais]["zona"])).date()
-    llega = sumar_dias_habiles(pais, hoy, 3)
-    return f"3 días hábiles: llega el {DIAS[llega.weekday()]} {llega:%d/%m}"
+    dia = sumar_dias_habiles(pais, hoy, 1)
+    return "1 día hábil", f"{DIAS[dia.weekday()]} {dia:%d/%m}"
 
 
-def _destinatario_guardado(usuario: Usuario, pais: str, normalizado: str | None) -> Destinatario | None:
-    if not normalizado:
-        return None
-    return (Destinatario.objects.filter(usuario=usuario, pais_id=pais, identificador_hash=hash_identificador(normalizado))
-            .exclude(estado="bloqueado").order_by("fecha_alta").first())
+def tasa_vigente(moneda: str) -> Decimal:
+    """Tasa de mandale.tasa_cambio (v_tasa_vigente), la misma de los saldos; si no hay, la del proveedor."""
+    fila = consultas.una("tasa_vigente", moneda=moneda)
+    return Decimal(fila["unidades_por_usd"]) if fila else obtener_tasa(moneda).referencia
 
 
-def analizar(usuario: Usuario, pedido: Pedido, senal_ia: dict | None = None) -> Analisis:
-    p = PAISES[pedido.pais]
-    verif = verificar(pedido.pais, pedido.clave, pedido.nombre, buscar_titular, buscar_en_registro)
-    tasa = obtener_tasa(p["moneda"])
-    rutas, rec_id = cotizar(
-        monto=pedido.monto, moneda=pedido.moneda, pais=pedido.pais, verificacion=verif, tasa=tasa,
-        estado_red=estado_red(pedido.pais), hora_brasil=hora_brasil(), preferencia=pedido.preferencia,
-        eta_banco=eta_banco(pedido.pais),
-    )
-    elegida = pedido.ruta if any(r.id == pedido.ruta and r.disponible for r in rutas) else rec_id
-    ruta = next((r for r in rutas if r.id == elegida), None) or rutas[0]
+def cotizacion(destinatario: Destinatario, monto: Decimal, modo: str) -> tuple[Cotizacion, str, object]:
+    pais = destinatario.pais_id
+    tasa = obtener_tasa(destinatario.moneda_id)
+    texto, fecha = llega_bancaria(pais)
+    cot = cotizar_rutas(monto=monto, modo=modo, pais=pais, tasa=tasa, estado_red=estado_red(pais),
+                        hora_brasil=hora_brasil(), llega_bancaria=texto)
+    return cot, fecha, tasa
 
-    guardado = _destinatario_guardado(usuario, pedido.pais, verif.validacion.normalizada)
-    huella_hash = hashlib.sha256(pedido.huella.encode()).hexdigest() if pedido.huella else None
-    perfil = perfil_riesgo.armar_perfil(usuario.id, guardado.id if guardado else None, guardado.fecha_alta if guardado else None, huella_hash)
-    patrones = detectar_patrones(pedido.texto_pedido, pedido.mensaje_contexto)
-    prob = perfil_riesgo.probabilidad_modelo({
-        "monto_usd": ruta.monto_usd,
-        "ratio_promedio": (ruta.monto_usd / perfil.promedio_usd) if perfil.promedio_usd else 0,
-        "destinatario_nuevo": int(perfil.destinatario_nuevo),
-        "pais_nuevo": int(perfil.n_envios > 0 and pedido.pais not in perfil.paises_conocidos),
-        "nombre_no_coincide": int(verif.coincidencia_nombre == "no_coincide"),
-        "patrones_estafa": len(patrones),
-        "hora_utc": timezone.now().hour,
-    })
-    riesgo = evaluar_riesgo(
-        texto_pedido=pedido.texto_pedido, mensaje_contexto=pedido.mensaje_contexto, verificacion=verif, pais=pedido.pais,
-        monto_usd=ruta.monto_usd, perfil=perfil, comportamiento=pedido.comportamiento, senal_ia=senal_ia,
-        probabilidad_modelo=prob,
-    )
 
-    bloqueos = [{"codigo": a.codigo, "texto": a.texto} for a in verif.avisos if a.severidad == "bloqueo"]
-    if elegida is None:
-        for r in rutas:
-            for b in r.bloqueos:
-                if all(x["codigo"] != b["codigo"] for x in bloqueos):
-                    bloqueos.append(b)
-        if not bloqueos:
-            bloqueos.append({"codigo": "SIN_RUTA", "texto": "No hay una ruta disponible para este envío ahora."})
-    if guardado and guardado.estado == "reportado":
-        bloqueos.append({"codigo": "DESTINATARIO_REPORTADO", "texto": "Esta cuenta fue reportada como posible estafa."})
-
+def plan_recarga(usuario: Usuario, necesario_usd: Decimal) -> dict:
+    """Recarga desde la moneda local de la persona para cubrir monto + comisión (contrato §7.2)."""
     saldo = usuario.cuenta("USD").saldo
-    elegida_ruta = next((r for r in rutas if r.id == elegida), None)
-    if elegida_ruta and elegida_ruta.total_usd > saldo:
-        bloqueos.append({"codigo": "SALDO_INSUFICIENTE", "texto": f"Necesitas US$ {elegida_ruta.total_usd} y tienes US$ {q(saldo)}."})
-
-    banco = next(r for r in rutas if r.id == "transferencia_bancaria")
-    ahorro = max(Decimal("0"), banco.costo_usd - elegida_ruta.costo_usd) if elegida_ruta and elegida_ruta.id != banco.id else Decimal("0")
-    return Analisis(pedido, verif, tasa, rutas, rec_id, elegida, riesgo, perfil, guardado, bloqueos, ahorro, saldo)
+    falta = max(Decimal("0"), q(Decimal(necesario_usd) - saldo, 2, ROUND_CEILING))
+    moneda = usuario.pais_residencia.moneda_local_id
+    tasa = tasa_vigente(moneda)
+    return {"necesaria": falta > 0, "usd": falta, "desde_moneda": moneda,
+            "monto_local": q(falta * tasa, 2, ROUND_CEILING), "tasa": tasa}
 
 
-# ---------- Evaluar ----------
-def _relacion(nombre: str) -> str | None:
-    for w in palabras(nombre):
-        if w in RELACION_POR_PALABRA:
-            return RELACION_POR_PALABRA[w]
-    return None
+def _recarga_dict(r: dict) -> dict:
+    return {"necesaria": r["necesaria"], "usd": n(r["usd"]), "desde_moneda": r["desde_moneda"],
+            "monto_local": n(r["monto_local"]), "tasa": n(r["tasa"])}
 
 
-def _nombre_destinatario(pedido: Pedido, verif: Verificacion) -> str:
-    if pedido.nombre:
-        n = pedido.nombre.strip()
-        return n[3:].strip().capitalize() if es_solo_vinculo(n) and n.lower().startswith("mi ") else n
-    return verif.titular.nombre if verif.titular else "Destinatario"
-
-
-def evaluar(usuario: Usuario, pedido: Pedido, senal_ia: dict | None = None) -> tuple[dict, Operacion | None]:
-    """Devuelve (análisis, operación). La operación es None si hay bloqueos: no se registra nada."""
-    if pedido.clave_idempotencia:
-        previa = Operacion.objects.filter(usuario=usuario, clave_idempotencia=pedido.clave_idempotencia).first()
-        if previa:  # doble toque o reintento
-            return evaluacion_guardada(previa), previa
-
-    a = analizar(usuario, pedido, senal_ia)
-    if a.bloqueos:
-        return a.a_dict(), None
-
-    ruta, v = a.ruta(), a.verificacion.validacion
-    ahora = timezone.now()
-    alto = a.riesgo.nivel == "alto"
-    with transaction.atomic():
-        dest = a.destinatario or Destinatario.objects.create(
-            usuario=usuario, nombre=_nombre_destinatario(pedido, a.verificacion)[:120], pais_id=pedido.pais,
-            moneda_id=PAISES[pedido.pais]["moneda"], relacion=_relacion(pedido.nombre), metodo=METODO_POR_TIPO[v.tipo],
-            identificador_enmascarado=enmascarar(v.normalizada), identificador_hash=hash_identificador(v.normalizada),
-            fecha_alta=ahora,
-        )
-        disp = None
-        if pedido.huella:
-            huella_hash = hashlib.sha256(pedido.huella.encode()).hexdigest()
-            disp, creado = Dispositivo.objects.get_or_create(usuario=usuario, huella_hash=huella_hash, defaults={"etiqueta": None})
-            if not creado:
-                Dispositivo.objects.filter(pk=disp.pk).update(ultimo_uso=ahora)
-        op = Operacion.objects.create(
-            usuario=usuario, tipo="envio", estado="pausada" if alto else "pendiente",
-            monto_origen=ruta.monto_usd, moneda_origen_id="USD", monto_destino=ruta.recibe_monto,
-            moneda_destino_id=ruta.recibe_moneda, monto_usd=ruta.monto_usd, tasa_aplicada=ruta.tasa_aplicada,
-            comision_usd=ruta.comision_usd, ruta=ruta.id, destinatario=dest, categoria_id="envios",
-            descripcion=f"{dest.nombre} · {PAISES[pedido.pais]['nombre']}"[:200], mensaje=(pedido.mensaje or None),
-            dispositivo=disp, disponible_desde=ahora + timedelta(seconds=settings.PAUSA_RIESGO_ALTO_SEGUNDOS) if alto else None,
-            clave_idempotencia=(pedido.clave_idempotencia or f"envio-{uuid.uuid4()}")[:64], fecha=ahora,
-        )
-        EvaluacionRiesgo.objects.create(
-            operacion=op, puntaje=a.riesgo.puntaje, nivel=a.riesgo.nivel, reglas_cumplidas=a.riesgo.reglas,
-            senales_texto=a.riesgo.senales, probabilidad_modelo=a.riesgo.probabilidad_modelo,
-            version_reglas=VERSION_REGLAS, version_modelo=perfil_riesgo.version_modelo(),
-            perfil_snapshot=a.perfil.a_dict(), senales_comportamiento=pedido.comportamiento or {},
-        )
-    op.refresh_from_db()  # montos como los guarda la base (NUMERIC(20,6)), igual que en las demás respuestas
-    d = a.a_dict()
-    d["destinatario"]["guardado"] = {"id": str(dest.id), "nombre": dest.nombre}
-    return d, op
-
-
-def evaluacion_guardada(op: Operacion) -> dict:
-    """Resumen de una operación ya evaluada (para idempotencia y detalle)."""
-    ev = op.evaluaciones.order_by("-creado_en").first()
-    return {"riesgo": riesgo_dict(ev)} if ev else {}
-
-
-def riesgo_dict(ev: EvaluacionRiesgo | None) -> dict | None:
-    if ev is None:
-        return None
+# ---------- §7.2 Cotizar ----------
+def cotizar(usuario: Usuario, destinatario: Destinatario, monto: Decimal, modo: str) -> dict:
+    cot, fecha_bancaria, tasa = cotizacion(destinatario, monto, modo)
+    rec = cot.ruta(None) or cot.rutas[0]
+    rutas = []
+    for r in cot.rutas:
+        d = {"ruta": r.ruta, "comision_usd": n(r.comision_usd), "monto_destino": n(r.monto_destino),
+             "llega_en": r.llega_en, "recomendada": r.recomendada}
+        if not r.disponible:
+            d["disponible"] = False
+        if r.avisos:
+            d["avisos"] = r.avisos
+        if r.ruta == "transferencia_bancaria":
+            d["llega_el"] = fecha_bancaria
+        rutas.append(d)
     return {
-        "puntaje": ev.puntaje, "nivel": ev.nivel, "reglas": ev.reglas_cumplidas, "senales": ev.senales_texto,
-        "propositos": PROPOSITOS if ev.nivel == "medio" else [], "proposito": ev.proposito, "decision": ev.decision,
+        "monto_usd": n(cot.monto_usd), "moneda_destino": cot.moneda_destino, "tasa": n(cot.tasa),
+        "rutas": rutas,
+        "saldo_usd": n(usuario.cuenta("USD").saldo),
+        "recarga": _recarga_dict(plan_recarga(usuario, cot.monto_usd + rec.comision_usd)),
+        "referencia_banco_tradicional": {"costo_usd": n(cot.referencia_costo_usd), "llega_en": "2 a 3 días", "supuesto": True},
+        "fuente_tasa": {"fuente": tasa.fuente, "en_vivo": tasa.en_vivo},
     }
 
 
-# ---------- Confirmar ----------
-def _recotizar(op: Operacion) -> tuple[Decimal, Decimal]:
-    """Nueva tasa y monto en USD para entregar el mismo monto_destino (lo que se le prometió a quien recibe)."""
-    t = obtener_tasa(op.moneda_destino_id)
-    neta = t.conversion * (1 - MARGEN_QR) if op.ruta == "dolar_digital_qr" else t.referencia * (1 - SPREAD_BANCO)
-    return q(neta, 6), q(op.monto_destino / neta, 2, ROUND_CEILING)
+# ---------- Respuestas ----------
+def _ultima(op: Operacion) -> EvaluacionRiesgo | None:
+    return op.evaluaciones.order_by("-creado_en").first()
 
 
-def confirmar(op: Operacion, proposito: str | None, confirmaciones: dict) -> Operacion:
-    if op.tipo != "envio" or op.estado not in ("pendiente", "pausada"):
-        raise EstadoInvalido()
-    ev = op.evaluaciones.order_by("-creado_en").first()
+def _opciones(nivel: str, proposito: str | None) -> tuple[bool, list[str]]:
+    if nivel == "bajo":
+        return False, ["confirmar", "cancelar"]
+    if nivel == "alto":
+        return False, ["cancelar", "esperar", "parcial"]
+    return (True, ["responder_proposito", "cancelar"]) if proposito is None else (False, ["confirmar", "cancelar"])
+
+
+def riesgo_dict(ev: EvaluacionRiesgo) -> dict:
+    pedir, opciones = _opciones(ev.nivel, ev.proposito)
+    d = {"evaluacion_id": str(ev.id), "puntaje": ev.puntaje, "nivel": ev.nivel, "senales": ev.senales_texto,
+         "pedir_proposito": pedir, "opciones": opciones}
+    if ev.nivel == "alto":
+        d["monto_parcial_max_usd"] = n(_parcial_maximo(ev))
+    return d
+
+
+def _parcial_maximo(ev: EvaluacionRiesgo) -> Decimal:
+    promedio = ev.perfil_snapshot.get("promedio_usd")
+    return min(PARCIAL_MAXIMO_USD, Decimal(str(promedio))).quantize(Decimal("0.01")) if promedio else PARCIAL_MAXIMO_USD
+
+
+def detalle(op: Operacion) -> dict:
+    ev = _ultima(op)
+    primera = op.evaluaciones.order_by("creado_en").first()
+    d = {
+        "operacion_id": str(op.id), "estado": op.estado,
+        "riesgo": riesgo_dict(ev) if ev else None,
+        "resumen": {"monto_usd": n(op.monto_usd), "comision_usd": n(op.comision_usd), "monto_destino": n(op.monto_destino),
+                    "moneda_destino": op.moneda_destino_id, "recarga_usd": n(primera.perfil_snapshot.get("recarga_usd", 0) if primera else 0),
+                    "ruta": op.ruta, "destinatario_id": str(op.destinatario_id)},
+    }
+    if op.disponible_desde:
+        d["disponible_desde"] = op.disponible_desde
+    if op.completada_en:
+        d["completada_en"] = op.completada_en
+    return d
+
+
+# ---------- §7.3 Evaluar ----------
+@transaction.atomic
+def evaluar(usuario: Usuario, *, destinatario_id, monto_usd: Decimal, ruta: str | None, recargar: bool, mensaje: str,
+            senales: dict, clave_idempotencia: str, huella: str | None) -> tuple[dict, bool]:
+    Usuario.objects.select_for_update().only("pk").get(pk=usuario.pk)
+    solicitud = {"destinatario_id": str(destinatario_id), "monto_usd": str(monto_usd.normalize()),
+                 "ruta": ruta, "recargar": recargar, "mensaje": mensaje,
+                 "pego_cuenta": bool(senales.get("pego_cuenta")), "cambios_pestana": senales.get("cambios_pestana", 0)}
+    previa = Operacion.objects.filter(usuario=usuario, clave_idempotencia=clave_idempotencia).first()
+    if previa:
+        primera = previa.evaluaciones.order_by("creado_en").first()
+        if not primera or primera.perfil_snapshot.get("solicitud") != solicitud:
+            raise ClaveRepetida()
+        return detalle(previa), False
+
+    dest = Destinatario.objects.filter(usuario=usuario, id=destinatario_id).first()
+    if dest is None:
+        raise ValidationError({"destinatario_id": ["No existe ese destinatario."]})
+    if dest.estado != "activo":
+        raise ValidationError({"destinatario_id": ["Este destinatario está bloqueado o reportado."]})
+
+    cot, _, _ = cotizacion(dest, monto_usd, "envia")
+    elegida = cot.ruta(ruta)
+    if elegida is None or not elegida.disponible:
+        avisos_ruta = elegida.avisos if elegida else []
+        raise ValidationError({"ruta": [avisos_ruta[0]["texto"] if avisos_ruta else "Esa ruta no está disponible ahora."]})
+
+    huella_hash = hashlib.sha256(huella.encode()).hexdigest() if huella else None
+    perfil = perfil_riesgo.armar_perfil(usuario.id, dest, huella_hash)
+    pego = bool(not perfil.destinatario_conocido and cache.get(clave_pego(dest.id)))
+    comportamiento = {"pego_cuenta": bool(senales.get("pego_cuenta")), "cambios_pestana": int(senales.get("cambios_pestana") or 0)}
+    prob = perfil_riesgo.probabilidad_modelo({
+        "monto_usd": cot.monto_usd,
+        "ratio_promedio": (cot.monto_usd / perfil.promedio_usd) if perfil.promedio_usd else 0,
+        "destinatario_nuevo": int(not perfil.destinatario_conocido),
+        "minutos_desde_alta": perfil.minutos_desde_alta or 0,
+        "pais_nuevo": int(perfil.n_envios > 0 and dest.pais_id not in perfil.paises_conocidos),
+        "pego_cuenta": int(comportamiento["pego_cuenta"] or pego),
+        "cambios_pestana": comportamiento["cambios_pestana"],
+    })
+    ev = evaluar_riesgo(monto_usd=cot.monto_usd, pais=dest.pais_id, perfil=perfil, comportamiento=comportamiento,
+                        pego_identificador=pego, mensaje=mensaje, probabilidad_modelo=prob)
+
     ahora = timezone.now()
+    with transaction.atomic():
+        disp = None
+        if huella_hash:
+            disp, creado = Dispositivo.objects.get_or_create(usuario=usuario, huella_hash=huella_hash)
+            if not creado:
+                Dispositivo.objects.filter(pk=disp.pk).update(ultimo_uso=ahora)
+        op = Operacion.objects.create(
+            usuario=usuario, tipo="envio", estado="pendiente", monto_origen=cot.monto_usd, moneda_origen_id="USD",
+            monto_destino=elegida.monto_destino, moneda_destino_id=cot.moneda_destino, monto_usd=cot.monto_usd,
+            tasa_aplicada=cot.tasa, comision_usd=elegida.comision_usd, ruta=elegida.ruta, destinatario=dest,
+            categoria_id="envios", descripcion=f"Envío a {dest.nombre}"[:200], mensaje=mensaje or None,
+            dispositivo=disp, clave_idempotencia=clave_idempotencia, fecha=ahora,
+        )
+        recarga_usd = plan_recarga(usuario, cot.monto_usd + elegida.comision_usd)["usd"] if recargar else Decimal("0")
+        _guardar_evaluacion(op, ev, perfil, {**comportamiento, "pego_identificador": pego},
+                            contexto={"solicitud": solicitud, "recarga_usd": str(recarga_usd)})
+    op.refresh_from_db()
+    return detalle(op), True
 
-    # Cotización: dentro de la vigencia se respeta; vencida, se recotiza y si cambió más de 0,5 % se vuelve a confirmar.
-    if ahora > op.fecha + VIGENCIA:
-        tasa, monto_usd = _recotizar(op)
-        cambio = abs(monto_usd - op.monto_usd) / op.monto_usd
-        Operacion.objects.filter(pk=op.pk).update(tasa_aplicada=tasa, monto_origen=monto_usd, monto_usd=monto_usd, fecha=ahora)
-        op.refresh_from_db()
-        if cambio > TOLERANCIA_COTIZACION:
-            raise CotizacionCambio(extra={"monto_usd": str(op.monto_usd), "monto_destino": str(op.monto_destino), "tasa_aplicada": str(op.tasa_aplicada)})
 
-    # Fricción proporcional al riesgo, exigida por el servidor.
-    nivel = ev.nivel if ev else "bajo"
-    if nivel == "medio" and op.estado == "pendiente":
-        if proposito not in PROPOSITOS:
-            raise ConfirmacionRequerida("Antes de enviar, cuéntanos para qué es esta plata.", extra={"propositos": PROPOSITOS})
-        EvaluacionRiesgo.objects.filter(pk=ev.pk).update(proposito=proposito)
-        if proposito in PROPOSITOS_RIESGOSOS:
-            # Inversión o "me lo pidieron por mensaje": pasa a pausa de seguridad.
-            hasta = ahora + timedelta(seconds=settings.PAUSA_RIESGO_ALTO_SEGUNDOS)
-            Operacion.objects.filter(pk=op.pk).update(estado="pausada", disponible_desde=hasta)
-            raise ConfirmacionRequerida(
-                "Por seguridad, este envío queda en pausa unos segundos. Verifica con la persona por otro medio.",
-                extra={"espera_segundos": settings.PAUSA_RIESGO_ALTO_SEGUNDOS},
-            )
-    if op.estado == "pausada":
-        if not (confirmaciones.get("verifico_otro_canal") and confirmaciones.get("acepta_riesgo")):
-            raise ConfirmacionRequerida("Envío en pausa de seguridad: confirma que verificaste por otro canal.")
-        if ahora < op.disponible_desde:
-            faltan = int((op.disponible_desde - ahora).total_seconds()) + 1
-            raise ConfirmacionRequerida(f"Pausa de seguridad: podrás confirmar en {faltan} s.", extra={"espera_segundos": faltan})
+def _guardar_evaluacion(op: Operacion, ev: Evaluacion, perfil: Perfil, comportamiento: dict, proposito: str | None = None, contexto=None):
+    return EvaluacionRiesgo.objects.create(
+        operacion=op, puntaje=ev.puntaje, nivel=ev.nivel, reglas_cumplidas=ev.reglas, senales_texto=ev.senales,
+        probabilidad_modelo=ev.probabilidad_modelo, version_reglas=VERSION_REGLAS, version_modelo=perfil_riesgo.version_modelo(),
+        perfil_snapshot={**perfil.a_dict(), **(contexto or {})}, senales_comportamiento=comportamiento, proposito=proposito,
+    )
 
-    # Débito + liquidación en una sola transacción. Si el proveedor falla, no queda nada asentado.
+
+# ---------- §7.4 Propósito ----------
+def responder_proposito(op: Operacion, proposito: str) -> dict:
+    ultima = _ultima(op)
+    if op.estado != "pendiente" or ultima is None or ultima.nivel != "medio" or ultima.proposito is not None:
+        raise EstadoInvalido("Solo se responde el propósito de un envío pendiente de riesgo medio.")
+    s = ultima.perfil_snapshot
+    perfil = Perfil(
+        n_envios=s.get("n_envios", 0), promedio_usd=Decimal(str(s["promedio_usd"])) if s.get("promedio_usd") is not None else None,
+        umbral_usd=Decimal(str(s.get("umbral_usd", 300))), paises_conocidos=s.get("paises_conocidos", []),
+        destinatario_conocido=s.get("destinatario_conocido", False), minutos_desde_alta=s.get("minutos_desde_alta"),
+        total_24h_destinatario_usd=Decimal(str(s.get("total_24h_destinatario_usd", 0))), dispositivo_conocido=s.get("dispositivo_conocido"),
+    )
+    c = ultima.senales_comportamiento
+    ev = evaluar_riesgo(monto_usd=op.monto_usd, pais=op.destinatario.pais_id, perfil=perfil, comportamiento=c,
+                        pego_identificador=bool(c.get("pego_identificador")), mensaje=op.mensaje or "", proposito=proposito,
+                        probabilidad_modelo=ultima.probabilidad_modelo)
+    return riesgo_dict(_guardar_evaluacion(op, ev, perfil, c, proposito))
+
+
+# ---------- Ejecución (confirmar y parcial) ----------
+def _ejecutar(op: Operacion, recargar: bool) -> Operacion | None:
+    """Débito (y recarga si hace falta) + proveedor, dentro de la transacción del llamador. Devuelve la recarga."""
+    usuario = op.usuario
+    cuenta_usd = usuario.cuenta("USD")
+    total = op.monto_usd + op.comision_usd
+    conversion = None
+    if cuenta_usd.saldo < total:
+        if not recargar:
+            raise SaldoInsuficiente(detalles={"faltan_usd": n(q(total - cuenta_usd.saldo))})
+        plan = plan_recarga(usuario, total)
+        moneda = plan["desde_moneda"]
+        if moneda == "USD" or usuario.cuenta(moneda).saldo < plan["monto_local"]:
+            raise SaldoInsuficiente("Tampoco alcanza el saldo en tu moneda local para recargar.",
+                                    detalles={"faltan_usd": n(plan["usd"])})
+        ahora = timezone.now()
+        conversion = Operacion.objects.create(
+            usuario=usuario, tipo="conversion", estado="completada", monto_origen=plan["monto_local"], moneda_origen_id=moneda,
+            monto_destino=plan["usd"], moneda_destino_id="USD", monto_usd=plan["usd"], tasa_aplicada=plan["tasa"],
+            categoria_id="conversiones", descripcion=f"Conversión {moneda} → USD", operacion_padre=op,
+            dispositivo_id=op.dispositivo_id, clave_idempotencia=f"recarga-{op.id}"[:64], fecha=ahora, completada_en=ahora,
+        )
+        asentar(conversion, usuario.cuenta(moneda), -plan["monto_local"])
+        asentar(conversion, cuenta_usd, plan["usd"])
+    asentar(op, cuenta_usd, -total)
+    resultado = proveedor().ejecutar(op)
+    if not resultado.exito:
+        raise EnvioFallido(resultado.detalle)
+    Operacion.objects.filter(pk=op.pk).update(estado="completada", completada_en=timezone.now())
+    if op.dispositivo_id:
+        Dispositivo.objects.filter(pk=op.dispositivo_id).update(confiable=True)
+    op.refresh_from_db()
+    avisos.notificar_envio_entregado(op)
+    return conversion
+
+
+def _saldos(usuario: Usuario) -> dict:
+    return {c.moneda_id: n(c.saldo) for c in usuario.cuentas.order_by("moneda")}
+
+
+def resultado_confirmacion(op: Operacion) -> dict:
+    conv = op.hijas.filter(tipo="conversion").first()
+    return {
+        "operacion_id": str(op.id), "estado": op.estado, "completada_en": op.completada_en,
+        "monto_usd": n(op.monto_usd), "comision_usd": n(op.comision_usd), "monto_destino": n(op.monto_destino),
+        "moneda_destino": op.moneda_destino_id,
+        "recarga": {"operacion_id": str(conv.id), "usd": n(conv.monto_destino), "monto_local": n(conv.monto_origen)} if conv else None,
+        "saldos": _saldos(op.usuario),
+    }
+
+
+def _verificar_clave(op: Operacion, clave: str) -> None:
+    if clave != op.clave_idempotencia:
+        raise ValidationError({"clave_idempotencia": ["No corresponde a este envío."]})
+
+
+# ---------- §7.5 Confirmar ----------
+def confirmar(op: Operacion, clave: str) -> dict:
+    _verificar_clave(op, clave)
+    if op.estado == "completada":
+        return resultado_confirmacion(op)  # idempotente: misma clave, mismo resultado
+    if op.estado not in ("pendiente", "pausada"):
+        raise EstadoInvalido()
+    ahora = timezone.now()
+    if op.estado == "pendiente" and ahora > op.fecha + VIGENCIA_PENDIENTE:
+        raise EstadoInvalido("La cotización venció (30 minutos). Vuelve a evaluar el envío.")
+    ev = _ultima(op)
+    if ev.nivel == "medio" and ev.proposito is None:
+        raise FaltaProposito()
+    if ev.nivel == "alto" and op.estado == "pendiente":
+        raise EnPausa("Por seguridad, este envío necesita una pausa antes de confirmarse.", detalles={"opciones": ["cancelar", "esperar", "parcial"]})
+    if op.estado == "pausada" and ahora < op.disponible_desde:
+        raise EnPausa(detalles={"disponible_desde": op.disponible_desde.isoformat().replace("+00:00", "Z")})
+
     try:
         with transaction.atomic():
-            bloqueada = Operacion.objects.select_for_update().get(pk=op.pk)
+            bloqueada = Operacion.objects.select_for_update(of=("self",)).select_related("usuario", "destinatario").get(pk=op.pk)
             if bloqueada.estado not in ("pendiente", "pausada"):
                 raise EstadoInvalido()
-            asentar(bloqueada, op.usuario.cuenta("USD"), -(bloqueada.monto_usd + bloqueada.comision_usd))
-            resultado = proveedor().ejecutar(bloqueada)
-            if not resultado.exito:
-                raise EnvioFallido(resultado.detalle)
-            bloqueada.estado, bloqueada.completada_en = "completada", timezone.now()
-            bloqueada.save(update_fields=["estado", "completada_en"])
-            if ev:
-                EvaluacionRiesgo.objects.filter(pk=ev.pk).update(decision="confirmo")
-            if bloqueada.dispositivo_id:
-                Dispositivo.objects.filter(pk=bloqueada.dispositivo_id).update(confiable=True, ultimo_uso=bloqueada.completada_en)
-            avisos.notificar_envio_entregado(bloqueada)
+            primera = op.evaluaciones.order_by("creado_en").first()
+            _ejecutar(bloqueada, primera.perfil_snapshot.get("solicitud", {}).get("recargar", False))
+            EvaluacionRiesgo.objects.filter(pk=ev.pk).update(decision="confirmo")
     except EnvioFallido:
         Operacion.objects.filter(pk=op.pk).update(estado="fallida")
         raise
     op.refresh_from_db()
-    return op
+    return resultado_confirmacion(op)
 
 
-def esperar(op: Operacion) -> Operacion:
-    """La persona decide esperar antes de confirmar (decision = espero)."""
-    if op.estado not in ("pendiente", "pausada"):
-        raise EstadoInvalido()
-    op.evaluaciones.update(decision="espero")
-    return op
+# ---------- §7.6 Esperar ----------
+def esperar(op: Operacion) -> dict:
+    ev = _ultima(op)
+    if op.estado not in ("pendiente", "pausada") or ev is None or ev.nivel != "alto":
+        raise EstadoInvalido("Solo los envíos de riesgo alto pasan a pausa.")
+    if op.estado == "pendiente":
+        Operacion.objects.filter(pk=op.pk).update(
+            estado="pausada", disponible_desde=timezone.now() + timedelta(seconds=settings.PAUSA_RIESGO_ALTO_SEGUNDOS))
+        EvaluacionRiesgo.objects.filter(pk=ev.pk).update(decision="espero")
+        op.refresh_from_db()
+    return {"operacion_id": str(op.id), "estado": op.estado, "disponible_desde": op.disponible_desde}
 
 
-def cancelar(op: Operacion) -> Operacion:
-    if op.estado not in ("pendiente", "pausada"):
-        raise EstadoInvalido()
-    Operacion.objects.filter(pk=op.pk).update(estado="cancelada")
-    op.evaluaciones.update(decision="cancelo")
+# ---------- §7.7 Parcial ----------
+def parcial(op: Operacion, monto_usd: Decimal, clave: str) -> dict:
+    ev = _ultima(op)
+    previa = Operacion.objects.filter(usuario=op.usuario, clave_idempotencia=clave).first()
+    if previa:
+        if previa.operacion_padre_id != op.id or previa.tipo != "envio" or previa.monto_usd != monto_usd:
+            raise ClaveRepetida()
+        return _resultado_parcial(previa, op)
+    if op.estado not in ("pendiente", "pausada") or ev is None or ev.nivel != "alto":
+        raise EstadoInvalido("El envío parcial es solo para envíos de riesgo alto pendientes o en pausa.")
+    if op.hijas.filter(tipo="envio").exists():
+        raise EstadoInvalido("Ya se envió una parte. El resto debe cumplir la pausa.")
+    monto_usd = q(monto_usd)
+    maximo = _parcial_maximo(ev)
+    if monto_usd > maximo or monto_usd >= op.monto_usd:
+        raise ValidationError({"monto_usd": [f"El envío parcial puede ser de hasta {maximo} USD."]})
+    dec = op.moneda_destino.decimales
+    ahora = timezone.now()
+    with transaction.atomic():
+        original = Operacion.objects.select_for_update(of=("self",)).select_related("usuario", "destinatario").get(pk=op.pk)
+        hija = Operacion.objects.create(
+            usuario=original.usuario, tipo="envio", estado="pendiente", monto_origen=monto_usd, moneda_origen_id="USD",
+            monto_destino=q(monto_usd * original.tasa_aplicada, dec), moneda_destino_id=original.moneda_destino_id,
+            monto_usd=monto_usd, tasa_aplicada=original.tasa_aplicada, comision_usd=original.comision_usd, ruta=original.ruta,
+            destinatario=original.destinatario, categoria_id="envios", descripcion=original.descripcion,
+            mensaje=original.mensaje, dispositivo_id=original.dispositivo_id, operacion_padre=original,
+            clave_idempotencia=clave, fecha=ahora,
+        )
+        _ejecutar(hija, recargar=False)
+        resto = original.monto_usd - monto_usd
+        Operacion.objects.filter(pk=original.pk).update(
+            monto_origen=resto, monto_usd=resto, monto_destino=q(resto * original.tasa_aplicada, dec), estado="pausada",
+            disponible_desde=original.disponible_desde or ahora + timedelta(seconds=settings.PAUSA_RIESGO_ALTO_SEGUNDOS))
+        EvaluacionRiesgo.objects.filter(pk=ev.pk).update(decision="envio_parcial")
+    hija.refresh_from_db()
     op.refresh_from_db()
-    return op
+    return _resultado_parcial(hija, op)
+
+
+def _resultado_parcial(hija: Operacion, resto: Operacion) -> dict:
+    return {
+        "parcial": {"operacion_id": str(hija.id), "estado": hija.estado, "monto_usd": n(hija.monto_usd)},
+        "resto": {"operacion_id": str(resto.id), "estado": resto.estado, "monto_usd": n(resto.monto_usd),
+                  "disponible_desde": resto.disponible_desde},
+    }
+
+
+# ---------- §7.8 Cancelar ----------
+def cancelar(op: Operacion) -> dict:
+    if op.estado not in ("pendiente", "pausada"):
+        raise EstadoInvalido()
+    ev = _ultima(op)
+    Operacion.objects.filter(pk=op.pk).update(estado="cancelada")
+    EvaluacionRiesgo.objects.filter(pk=ev.pk).update(decision="cancelo")
+    return {"operacion_id": str(op.id), "estado": "cancelada", "estafa_evitada": ev.nivel in ("alto", "medio"),
+            "monto_protegido_usd": n(op.monto_usd)}

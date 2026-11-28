@@ -14,11 +14,6 @@ Decisiones abiertas y coordinación con el backend.
 - **Avisos (Hito 8):** el backend los manda él mismo al completar un envío (`apps/telegram/avisos.py`) con la
   plantilla del plan y los registra en `mandale.notificacion`; respeta `preferencia.ocultar_montos_telegram`.
 
-## Diferencias con los ejemplos del contrato
+## Contrato vigente
 
-- `GET /me/movimientos`: cada cobro duplicado viene como un movimiento propio con `alerta: "cobro_duplicado"`
-  (dos filas de −11,99), no sumados en una sola fila de −23,98 como en el ejemplo.
-- `GET /me/saldo`: `total_usd` usa la tasa vigente de `mandale.tasa_cambio`. Si el backend registró tasas en
-  vivo (CriptoYa), el total difiere del ejemplo (3.105,36 USD con 1.400 ARS/USD).
-- `GET /me/rendimiento`: las claves `valor_hoy_<moneda>` y `valor_si_pesos_<moneda>` usan la moneda local del
-  usuario (`ars` para Valeria, como el ejemplo). Se agrega `moneda`.
+La consulta de movimientos devuelve filas individuales y cursor, y las alertas agrupan los IDs de cobros duplicados. Rendimiento usa valor_hoy_local y pesos_usados. Los comandos pendientes deben consumir estos nombres de §5. El cliente debe presentar el mensaje de respaldo al recibir 503 de IA.

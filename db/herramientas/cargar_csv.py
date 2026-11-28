@@ -65,6 +65,10 @@ def cargar_tabla(cur, carpeta: Path, tabla: str, clave: list[str]) -> int:
     except psycopg.Error as e:
         raise ErrorCarga(f"{archivo.name}: {e.diag.message_primary} ({e.diag.context or ''})".strip()) from e
 
+    if tabla == "usuario":
+        # Recupera el correo del CSV en perfiles migrados desde la versión sin correo.
+        cur.execute("""UPDATE mandale.usuario u SET email = t.email FROM tmp_usuario t
+                       WHERE u.id = t.id AND u.email = 'usuario-' || u.id::text || '@ejemplo.test'""")
     existe = sql.SQL(" AND ").join(
         sql.SQL("x.{c} = t.{c}").format(c=sql.Identifier(c)) for c in clave
     )

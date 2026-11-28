@@ -4,6 +4,9 @@ SET search_path = mandale, public;
 
 CREATE TABLE IF NOT EXISTS usuario (
     id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    -- Usuario de Django con el que inicia sesión (lo crea migrate en public). NULL = sin acceso a la app.
+    auth_user_id     INTEGER UNIQUE REFERENCES public.auth_user(id) ON DELETE SET NULL,
+    email            VARCHAR(254) NOT NULL UNIQUE CHECK (email = lower(email)),
     nombre           TEXT NOT NULL CHECK (length(nombre) <= 120),
     pais_residencia  CHAR(2) NOT NULL REFERENCES pais(codigo),
     segmento         TEXT NOT NULL CHECK (segmento IN ('migrante','freelancer','familia')),
@@ -12,6 +15,21 @@ CREATE TABLE IF NOT EXISTS usuario (
     creado_en        TIMESTAMPTZ NOT NULL DEFAULT now(),
     actualizado_en   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Actualiza volúmenes del prototipo anterior sin perder operaciones ni saldos.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM information_schema.columns
+                   WHERE table_schema='mandale' AND table_name='usuario' AND column_name='email') THEN
+        ALTER TABLE usuario ADD COLUMN email VARCHAR(254);
+        UPDATE usuario SET email = 'usuario-' || id::text || '@ejemplo.test';
+        ALTER TABLE usuario ALTER COLUMN email SET NOT NULL,
+            ADD UNIQUE (email), ADD CHECK (email = lower(email));
+    END IF;
+END;
+$$;
+ALTER TABLE usuario ADD COLUMN IF NOT EXISTS auth_user_id INTEGER UNIQUE
+    REFERENCES public.auth_user(id) ON DELETE SET NULL;
 
 CREATE TABLE IF NOT EXISTS cuenta (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),

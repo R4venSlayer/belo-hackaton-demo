@@ -5,7 +5,8 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
-from apps.telegram.permisos import EsBotOUsuario
+from apps.cuentas.perfil import perfil_de
+from apps.telegram.permisos import Cualquiera, SoloBot
 
 from . import servicio
 
@@ -15,6 +16,7 @@ class TextoEntrada(serializers.Serializer):
 
 
 class InterpretarView(APIView):
+    permission_classes = [SoloBot]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "ia"
 
@@ -27,6 +29,7 @@ class InterpretarView(APIView):
         }),
     )
     def post(self, request):
+        perfil_de(request.user)
         s = TextoEntrada(data=request.data)
         s.is_valid(raise_exception=True)
         return Response(servicio.interpretar_consulta(s.validated_data["texto"]))
@@ -35,8 +38,7 @@ class InterpretarView(APIView):
 class AnalizarEstafaView(APIView):
     """No requiere cuenta vinculada: protege también a quien no tiene cuenta (bot/PLAN.md, Hito 5)."""
 
-    permite_bot_sin_vincular = True
-    permission_classes = [EsBotOUsuario]
+    permission_classes = [Cualquiera]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "ia"
 

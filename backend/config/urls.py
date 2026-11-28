@@ -1,14 +1,17 @@
 from django.contrib import admin
 from django.urls import include, path
 from django.views.generic import RedirectView
-from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
+from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerSplitView
 
+from apps.cuentas.demo import ReiniciarDemoView
 from apps.cuentas.views import salud
 
 api = [
+    path("demo/reiniciar", ReiniciarDemoView.as_view(), name="demo-reiniciar"),
     path("salud", salud, name="salud"),
     path("schema", SpectacularAPIView.as_view(), name="schema"),
-    path("docs", SpectacularSwaggerView.as_view(url_name="schema"), name="docs"),
+    # Split: el JavaScript de Swagger va en un archivo aparte (la CSP prohíbe scripts en línea)
+    path("docs", SpectacularSwaggerSplitView.as_view(url_name="schema"), name="docs"),
     path("", include("apps.cuentas.urls")),
     path("", include("apps.proveedor.urls")),
     path("", include("apps.gestion.urls")),

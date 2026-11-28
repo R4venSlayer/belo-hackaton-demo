@@ -57,9 +57,22 @@ def test_conversiones_a_usd(con):
 
 
 def test_movimientos_marcan_cobro_duplicado(con):
-    filas = con.execute(Q["movimientos"], {"usuario_id": VALERIA, "categoria": None, "limite": 200}).fetchall()
+    p = {"usuario_id": VALERIA, "categoria": None, "tipo": None, "desde": None, "hasta": None,
+         "cursor_fecha": None, "cursor_id": None, "limite": 200}
+    filas = con.execute(Q["movimientos"], p).fetchall()
     duplicados = [f for f in filas if f[-1]]
     assert len(duplicados) == 2
+    # Paginación por cursor: la segunda página sigue exactamente después de la primera
+    pagina1 = con.execute(Q["movimientos"], {**p, "limite": 5}).fetchall()
+    pagina2 = con.execute(Q["movimientos"], {**p, "limite": 5, "cursor_fecha": pagina1[-1][1], "cursor_id": pagina1[-1][0]}).fetchall()
+    assert [f[0] for f in pagina1 + pagina2] == [f[0] for f in filas[:10]]
+
+
+def test_alertas_y_serie_tasa(con):
+    alertas = con.execute(Q["alertas_cobro_duplicado"], {"usuario_id": VALERIA}).fetchall()
+    assert [(str(a[0]), a[2], a[4], len(a[5])) for a in alertas] == [("2026-11-01", Decimal("11.99"), 2, 2)]
+    serie = con.execute(Q["serie_tasa"], {"moneda": "ARS", "desde": "2026-03-01"}).fetchall()
+    assert serie[0][0] == "2026-03" and serie[-1] == ("2026-11", Decimal("1400"))
 
 
 def test_perfil_envios(con):

@@ -21,7 +21,8 @@ USE_X_FORWARDED_HOST = True
 INSTALLED_APPS = [
     "django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes",
     "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles",
-    "rest_framework", "drf_spectacular",
+    "rest_framework", "rest_framework_simplejwt.token_blacklist", "drf_spectacular",
+    "drf_spectacular_sidecar",  # Swagger UI servido localmente (la CSP de Caddy no permite CDN)
     # Modelos del esquema mandale (managed = False), según docs/modelo_datos.md §5
     "apps.referencia", "apps.cuentas", "apps.operaciones", "apps.riesgo", "apps.telegram",
     # Casos de uso y API
@@ -38,11 +39,6 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
-
-# Cookies seguras cuando el sitio se sirve por HTTPS (Lightsail); en local (http) no
-_HTTPS = any(o.startswith("https://") for o in CSRF_TRUSTED_ORIGINS)
-SESSION_COOKIE_SECURE = _HTTPS
-CSRF_COOKIE_SECURE = _HTTPS
 
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
@@ -100,36 +96,57 @@ REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "EXCEPTION_HANDLER": "apps.cuentas.errores.manejador",  # formato {"error", "mensaje"}
-    # Frontend y API comparten dominio: sesión de Django con cookie HttpOnly + CSRF.
-    # El bot se autentica con X-Service-Key + X-Chat-Id (bot/PLAN.md §5); la app, con sesión.
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "apps.telegram.autenticacion.AutenticacionBot",
-        "rest_framework.authentication.SessionAuthentication",
+        "apps.telegram.autenticacion.AutenticacionJWT",     # PWA: Bearer (401 token_expirado si venció)
+        "apps.telegram.autenticacion.ClaveServicio",        # bot: X-Service-Key + X-Chat-Id
     ],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
-    "DEFAULT_THROTTLE_CLASSES": [
-        "rest_framework.throttling.AnonRateThrottle",
-        "rest_framework.throttling.UserRateThrottle",
-    ],
-    "DEFAULT_THROTTLE_RATES": {"anon": "60/min", "user": "240/min", "ia": "20/min", "acceso": "10/min"},
+    "DEFAULT_THROTTLE_RATES": {"auth": "5/min", "ia": "30/min"},  # ScopedRateThrottle
+    "COERCE_DECIMAL_TO_STRING": False,
+}
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Mándale API",
+    "VERSION": "0.1.0",
+    "SWAGGER_UI_DIST": "SIDECAR",
+    "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
+    "REDOC_DIST": "SIDECAR",
 }
 
-# Caché en memoria del proceso (1 worker): tasas, bancos y feriados de servicios externos.
+# Caché en archivos y no en memoria: Gunicorn corre 2 workers y todos deben ver los mismos límites de uso
+# (5 intentos de inicio de sesión por minuto) y las tasas en caché.
 CACHES = {
     "default": {
-        # En archivos y no en memoria: Gunicorn corre 2 workers y todos deben ver los mismos códigos de
-        # vinculación, interpretaciones de la IA, límites de uso y tasas en caché.
         "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
         "LOCATION": os.environ.get("CACHE_DIR", str(Path(tempfile.gettempdir()) / "mandale-cache")),
     }
 }
 
-# El frontend Angular lee la cookie csrftoken y la devuelve en X-CSRFToken.
-CSRF_COOKIE_HTTPONLY = False
-SESSION_COOKIE_HTTPONLY = True
-SESSION_COOKIE_SAMESITE = "Lax"
-SESSION_COOKIE_AGE = 60 * 60 * 8
-SPECTACULAR_SETTINGS = {"TITLE": "Mándale API", "VERSION": "0.1.0"}
+# Autenticación OAuth2 con JWT (docs/contratos_api.md, sección 2)
+from datetime import timedelta  # noqa: E402
+
+SIMPLE_JWT = {
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=15),
+    "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
+    "ROTATE_REFRESH_TOKENS": True,
+    "BLACKLIST_AFTER_ROTATION": True,
+    "UPDATE_LAST_LOGIN": True,
+    "ALGORITHM": "HS256",
+    "USER_ID_CLAIM": "sub",
+    "SIGNING_KEY": os.environ["JWT_SIGNING_KEY"],          # distinta de DJANGO_SECRET_KEY
+    "AUTH_HEADER_TYPES": ("Bearer",),
+}
+REFRESH_COOKIE = {"key": "__Host-mandale_refresh", "httponly": True, "secure": True,
+                  "samesite": "Strict", "path": "/", "max_age": 7 * 24 * 3600}
+PASSWORD_HASHERS = [
+    "django.contrib.auth.hashers.Argon2PasswordHasher",
+    "django.contrib.auth.hashers.PBKDF2PasswordHasher",
+]
+SESSION_COOKIE_SECURE = True   # en http://localhost los navegadores aceptan cookies Secure
+CSRF_COOKIE_SECURE = True
+SECURE_CONTENT_TYPE_NOSNIFF = True
+DEMO_PASSWORD = os.environ.get("DEMO_PASSWORD")
+# /api/demo/reiniciar (contrato §10): habilitado con DJANGO_DEBUG=true o DEMO_HABILITADA=true
+DEMO_HABILITADA = os.environ.get("DEMO_HABILITADA", "false").lower() == "true"
 
 MODELO_PATH = os.environ.get("MODELO_PATH")
 SEMILLA_PATH = os.environ.get("SEMILLA_PATH")
@@ -141,7 +158,7 @@ GEMINI_MODELOS_RESPALDO = os.environ.get("GEMINI_MODELOS_RESPALDO", "gemini-3.8-
 GEMINI_TIMEOUT = float(os.environ.get("GEMINI_TIMEOUT", "20"))
 
 # Pausa de seguridad de los envíos de riesgo alto (operacion.disponible_desde)
-PAUSA_RIESGO_ALTO_SEGUNDOS = int(os.environ.get("PAUSA_RIESGO_ALTO_SEGUNDOS", "30"))
+PAUSA_RIESGO_ALTO_SEGUNDOS = int(os.environ.get("PAUSA_RIESGO_ALTO_SEGUNDOS", "900"))
 # Estado de las redes del proveedor sandbox, p. ej. "CO:degradado,BR:caido" (vacío = todas funcionando)
 REDES_ESTADO = os.environ.get("REDES_ESTADO", "")
 

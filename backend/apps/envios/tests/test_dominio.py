@@ -38,42 +38,23 @@ class ValidadoresTest(SimpleTestCase):
 
 class CotizacionTest(SimpleTestCase):
     def test_semantica_de_montos(self):
-        ver = verificar("BO", "71234567", "", buscar)
-        rutas, rec = cotizar(monto=Decimal("200"), moneda="USD", pais="BO", verificacion=ver, tasa=TASA_BOB)
-        qr = next(r for r in rutas if r.id == "dolar_digital_qr")
-        self.assertEqual(rec, "dolar_digital_qr")
-        self.assertEqual((qr.monto_usd, qr.comision_usd, qr.total_usd), (Decimal("200.00"), Decimal("0.50"), Decimal("200.50")))
-        self.assertEqual(qr.recibe_monto, Decimal("2388.00"))  # 200 × 12 × 0,995
+        c = cotizar(monto=Decimal("200"), modo="envia", pais="BO", tasa=TASA_BOB)
+        self.assertEqual(c.ruta(None).comision_usd, Decimal("0.50"))
+        self.assertEqual(c.ruta(None).monto_destino, Decimal("2388"))
+        self.assertEqual(c.referencia_costo_usd, Decimal("21"))
 
     def test_monto_en_moneda_local_llega_completo(self):
-        ver = verificar("BO", "71234567", "", buscar)
-        rutas, _ = cotizar(monto=Decimal("1500"), moneda="BOB", pais="BO", verificacion=ver, tasa=TASA_BOB)
-        qr = rutas[0]
-        self.assertEqual(qr.recibe_monto, Decimal("1500.00"))
-        self.assertGreaterEqual(qr.monto_usd * qr.tasa_aplicada, Decimal("1500"))
+        c = cotizar(monto=Decimal("1500"), modo="recibe", pais="BO", tasa=TASA_BOB)
+        self.assertEqual(c.ruta(None).monto_destino, Decimal("1500"))
+        self.assertGreaterEqual(c.monto_usd * c.tasa, Decimal("1500"))
 
 
 class ReglasTest(SimpleTestCase):
-    def test_estafa_familiar(self):
-        ver = verificar("AR", "2850731800004815162348", "mi hijo", buscar)
-        e = evaluar(texto_pedido="Pasale 400 a mi hijo", mensaje_contexto="soy Mateo, cambié de número, es urgente, no le digas a papá",
-                    verificacion=ver, pais="AR", monto_usd=Decimal("400"), perfil=Perfil(n_envios=13, paises_conocidos=["BO"], umbral_usd=Decimal("200")))
-        self.assertEqual(e.nivel, "alto")
-        self.assertEqual(e.tipo_estafa, "falso_familiar")
-        self.assertEqual({r["regla"] for r in e.reglas}, {"R1", "R2", "R3", "R6", "R7", "R9"})
-
-    def test_ia_no_baja_el_riesgo(self):
-        ver = verificar("AR", "2850731800004815162348", "Pedro Gómez", buscar)
-        base = evaluar(texto_pedido="", mensaje_contexto="", verificacion=ver, pais="AR", monto_usd=Decimal("10"), perfil=Perfil())
-        con_ia = evaluar(texto_pedido="", mensaje_contexto="", verificacion=ver, pais="AR", monto_usd=Decimal("10"), perfil=Perfil(), senal_ia={"nivel": "bajo"})
-        self.assertEqual(base.puntaje, con_ia.puntaje)
-
-    def test_comportamiento_y_fraccionamiento(self):
-        ver = verificar("BO", "71234567", "", buscar)
-        e = evaluar(texto_pedido="", mensaje_contexto="", verificacion=ver, pais="BO", monto_usd=Decimal("150"),
-                    perfil=Perfil(total_24h_destinatario_usd=Decimal("200")), comportamiento={"pego_cuenta": True})
-        self.assertTrue({"R5", "R8"} <= {r["regla"] for r in e.reglas})
-
+    def test_puntaje_del_contrato(self):
+        perfil = Perfil(n_envios=11, promedio_usd=Decimal("200"), minutos_desde_alta=4, paises_conocidos=["PE"])
+        e = evaluar(monto_usd=Decimal("800"), pais="PE", perfil=perfil,
+                    comportamiento={"pego_cuenta": True, "cambios_pestana": 3})
+        self.assertEqual((e.puntaje, e.nivel), (85, "alto"))
 
 class ParserTest(SimpleTestCase):
     def test_bolivia(self):
@@ -137,9 +118,10 @@ class GeminiTest(SimpleTestCase):
         with patch("apps.ia.gemini_cliente.generar_json", return_value=crudo):
             self.assertEqual(servicio.interpretar_consulta("resumen"), {"herramienta": "resumen_mes", "parametros": {}})
 
-    def test_sin_gemini_usa_local(self):
+    def test_sin_gemini_informa_indisponibilidad(self):
         with patch("apps.ia.gemini_cliente.generar_json", return_value=None):
-            self.assertEqual(servicio.interpretar_consulta("¿cuál es mi saldo?")["herramienta"], "saldo")
+            with self.assertRaises(servicio.ServicioNoDisponible):
+                servicio.interpretar_consulta("¿cuál es mi saldo?")
 
     def test_parametros_de_la_llamada(self):
         from apps.ia import gemini_cliente

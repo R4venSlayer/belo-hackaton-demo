@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -19,23 +18,18 @@ log = logging.getLogger(__name__)
 FEATURES = [
     "monto_usd",            # monto del envío en USD (sin comisión)
     "ratio_promedio",       # monto / promedio de envíos (0 sin historial)
-    "destinatario_nuevo",   # 1 si el destinatario es nuevo (R2)
+    "destinatario_nuevo",   # 1 si el destinatario no tiene envíos completados (R2)
+    "minutos_desde_alta",   # minutos desde destinatario.fecha_alta
     "pais_nuevo",           # 1 si nunca envió a ese país (R3)
-    "nombre_no_coincide",   # 1 si el nombre no coincide con el titular (R9)
-    "patrones_estafa",      # cantidad de patrones de estafa detectados en el texto (R6)
-    "hora_utc",             # hora del día (UTC) en que se evalúa
+    "pego_cuenta",          # 1 si pegó el identificador (R9)
+    "cambios_pestana",      # cambios de pestaña durante el envío (R5)
 ]
 
 
-def armar_perfil(usuario_id, destinatario_id, fecha_alta, huella_hash: str | None) -> Perfil:
+def armar_perfil(usuario_id, destinatario, huella_hash: str | None) -> Perfil:
     p = consultas.una("perfil_envios", usuario_id=usuario_id) or {}
-    conocido = bool(destinatario_id) and consultas.una(
-        "destinatario_es_conocido", usuario_id=usuario_id, destinatario_id=destinatario_id
-    )["conocido"]
-    reciente = fecha_alta is None or timezone.now() - fecha_alta < timedelta(hours=24)
-    total_24h = Decimal("0")
-    if destinatario_id:
-        total_24h = consultas.una("total_a_destinatario_24h", usuario_id=usuario_id, destinatario_id=destinatario_id)["total"]
+    conocido = consultas.una("destinatario_es_conocido", usuario_id=usuario_id, destinatario_id=destinatario.id)["conocido"]
+    total_24h = consultas.una("total_a_destinatario_24h", usuario_id=usuario_id, destinatario_id=destinatario.id)["total"]
     disp = None
     if huella_hash:
         disp = consultas.una("dispositivo_es_conocido", usuario_id=usuario_id, huella_hash=huella_hash)["conocido"]
@@ -44,7 +38,8 @@ def armar_perfil(usuario_id, destinatario_id, fecha_alta, huella_hash: str | Non
         promedio_usd=p.get("promedio_usd"),
         umbral_usd=p.get("umbral_p95") or Decimal("300"),
         paises_conocidos=list(p.get("paises_conocidos") or []),
-        destinatario_nuevo=reciente or not conocido,
+        destinatario_conocido=bool(conocido),
+        minutos_desde_alta=int((timezone.now() - destinatario.fecha_alta).total_seconds() // 60),
         total_24h_destinatario_usd=Decimal(total_24h),
         dispositivo_conocido=disp,
     )

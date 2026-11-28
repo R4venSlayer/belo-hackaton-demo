@@ -4,10 +4,10 @@ from decimal import Decimal
 from test_integridad import destinatario, operacion, usuario
 
 
-def test_tasa_vigente_ignora_tasas_futuras(con):
-    con.execute("INSERT INTO tasa_cambio (moneda, unidades_por_usd, vigente_desde, fuente) VALUES "
-                "('PEN', 9, now() - interval '1 minute', 'prueba'), ('PEN', 99, now() + interval '1 day', 'prueba')")
-    assert con.execute("SELECT unidades_por_usd FROM v_tasa_vigente WHERE moneda = 'PEN'").fetchone()[0] == Decimal("9")
+def test_tasa_vigente_es_la_mas_reciente(con):
+    assert con.execute("SELECT unidades_por_usd FROM v_tasa_vigente WHERE moneda = 'ARS'").fetchone()[0] == Decimal("1400")
+    con.execute("INSERT INTO tasa_cambio (moneda, unidades_por_usd, vigente_desde, fuente) VALUES ('PEN', 99, '2099-01-01', 'prueba')")
+    assert con.execute("SELECT unidades_por_usd FROM v_tasa_vigente WHERE moneda = 'PEN'").fetchone()[0] == Decimal("99")
 
 
 def test_movimiento_de_envio_resta_monto_y_comision(con):

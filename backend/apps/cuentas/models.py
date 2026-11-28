@@ -1,10 +1,10 @@
 """Usuarios y cuentas (docs/modelo_datos.md §3.2 y §3.5). Tablas del esquema mandale (managed = False).
 
-Vínculo con la autenticación de Django: el User de Django tiene username = str(Usuario.id).
-El correo y la contraseña viven solo en auth_user (public); el modelo de datos no los incluye.
+Inicio de sesión: usuario.auth_user_id → public.auth_user (contraseña con hash Argon2, solo ahí).
 """
 import uuid
 
+from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
@@ -23,6 +23,9 @@ class Usuario(models.Model):
         CERRADO = "cerrado"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    auth_user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.DO_NOTHING, null=True,
+                                     db_column="auth_user_id", related_name="usuario_mandale")
+    email = models.CharField(max_length=254, unique=True)
     nombre = models.CharField(max_length=120)
     pais_residencia = models.ForeignKey(Pais, on_delete=models.DO_NOTHING, db_column="pais_residencia", related_name="+")
     segmento = models.CharField(max_length=20, choices=Segmento.choices)

@@ -1,23 +1,14 @@
-"""Carga la semilla del modelo de datos. Idempotente: corre en cada arranque del contenedor (entrypoint.sh).
-
-1. Ejecuta db/herramientas/cargar_csv.py <SEMILLA_PATH> (Hito 7 de db/PLAN.md) con DATABASE_URL.
-2. Crea el acceso (auth_user de Django) de cada usuario de usuario.csv que aún no lo tenga:
-   username = id del usuario, email = <primer nombre>@demo.mandale.app, contraseña = DEMO_PASSWORD.
-   Sin DEMO_PASSWORD el acceso se crea sin contraseña (no se puede iniciar sesión).
-"""
+"""Carga los CSV y vincula las identidades de demo de la semilla."""
 import csv
-import os
 import subprocess
 import sys
-import unicodedata
+from django.db import transaction
+from apps.cuentas.models import Usuario
 from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
-
-DOMINIO_DEMO = "demo.mandale.app"
-
 
 def cargador() -> Path | None:
     for base in (Path(settings.BASE_DIR) / "db", Path(settings.BASE_DIR).parent / "db"):
@@ -25,11 +16,6 @@ def cargador() -> Path | None:
         if f.exists():
             return f
     return None
-
-
-def email_demo(nombre: str) -> str:
-    primero = unicodedata.normalize("NFD", nombre.split()[0]).encode("ascii", "ignore").decode().lower()
-    return f"{primero}@{DOMINIO_DEMO}"
 
 
 class Command(BaseCommand):
@@ -40,6 +26,8 @@ class Command(BaseCommand):
         if not carpeta or not Path(carpeta).is_dir():
             self.stdout.write(f"SEMILLA_PATH no disponible ({carpeta}); se omite la semilla.")
             return
+        if len(settings.DEMO_PASSWORD or "") < 12:
+            raise CommandError("DEMO_PASSWORD debe tener al menos 12 caracteres.")
         script = cargador()
         if script is None:
             raise CommandError("No se encontró db/herramientas/cargar_csv.py.")
@@ -48,21 +36,22 @@ class Command(BaseCommand):
             raise CommandError("cargar_csv.py falló; revisa el mensaje anterior.")
         self._accesos(Path(carpeta) / "usuario.csv")
 
+    @transaction.atomic
     def _accesos(self, archivo: Path):
-        if not archivo.exists():
-            return
-        password = os.environ.get("DEMO_PASSWORD") or None
         User = get_user_model()
-        with archivo.open(encoding="utf-8", newline="") as f:
-            filas = list(csv.DictReader(f))
-        nuevos = 0
-        for fila in filas:
-            if User.objects.filter(username=fila["id"]).exists():
-                continue
-            email = email_demo(fila["nombre"])
-            if User.objects.filter(email__iexact=email).exists():
-                email = f"{fila['id'][:8]}@{DOMINIO_DEMO}"
-            User.objects.create_user(username=fila["id"], email=email, password=password)
-            nuevos += 1
-            self.stdout.write(f"Acceso de demo: {email}")
-        self.stdout.write(self.style.SUCCESS(f"Accesos nuevos: {nuevos}."))
+        with archivo.open(encoding="utf-8", newline="") as csvfile:
+            for fila in csv.DictReader(csvfile):
+                email = fila["email"].lower()
+                if not email.endswith("@demo.mandale.test"):
+                    continue
+                perfil = Usuario.objects.select_for_update().get(pk=fila["id"], email=email)
+                cuenta = User.objects.filter(username=email).first()
+                if cuenta is None:
+                    # La versión anterior identificaba la cuenta por el UUID del perfil.
+                    cuenta = User.objects.filter(username=fila["id"]).first() or User()
+                    cuenta.username = cuenta.email = email
+                    cuenta.set_password(settings.DEMO_PASSWORD)
+                    cuenta.save()
+                if perfil.auth_user_id != cuenta.pk:
+                    perfil.auth_user_id = cuenta.pk
+                    perfil.save(update_fields=["auth_user"])

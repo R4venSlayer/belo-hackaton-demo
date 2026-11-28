@@ -2,6 +2,7 @@
 
 Backend Django + DRF sobre PostgreSQL 16, bot de Telegram y PWA (React + Vite), todo en Docker.
 Guía completa: [infra/CONTENEDORES.md](infra/CONTENEDORES.md).
+Contrato de la API (fuente de verdad para PWA, bot y backend): [docs/contratos_api.md](docs/contratos_api.md).
 Cómo trabajar con agentes de IA: [docs/INSTRUCCIONES_AGENTE.md](docs/INSTRUCCIONES_AGENTE.md).
 
 ## Requisitos
@@ -42,7 +43,7 @@ En `DATABASE_URL` va la misma contraseña que en `POSTGRES_PASSWORD`.
 
 - Las tablas del negocio van en el esquema `mandale` y se crean con los scripts de `db/sql/`
   (`db/herramientas/crear_bd.py`). Django solo crea sus tablas (auth, admin, sesiones) en `public`.
-- Al arrancar, `app` espera a PostgreSQL, aplica el esquema, corre `migrate` y carga la semilla.
+- Al arrancar, `app` espera a PostgreSQL, corre `migrate`, aplica el esquema y carga la semilla.
   Mientras `crear_bd.py` y `cargar_csv.py` no existan (hitos 1 y 7 de `db/PLAN.md`), esos pasos se omiten.
 - `infra/postgres/init/01_usuario_app.sh` crea el usuario `mandale_app` **solo la primera vez**
   (volumen `pgdata` vacío). Si cambias su contraseña después, hazlo también con `ALTER ROLE`.
@@ -68,9 +69,9 @@ Solo usa la librería estándar de Python y verifica la integridad y las cifras 
   `docker compose exec -e POSTGRES_APP_USER=mandale_admin -e POSTGRES_APP_PASSWORD=<POSTGRES_PASSWORD> -e CACHE_DIR=/tmp/cache-tests app python manage.py test apps`
 - **Pruebas de la base** (scripts de `db/`, sobre una base temporal):
   `docker compose run --rm --no-deps --entrypoint sh app -c "pip install --user -q pytest && python -m pytest db/tests -q"`
-- **Usuario demo:** la semilla crea el acceso de cada persona de `ml/data/semilla/usuario.csv`. Valeria inicia
-  sesión con `valeria@demo.mandale.app` y la contraseña de `DEMO_PASSWORD` (sin esa variable, no puede entrar).
-- **IA:** Gemini (`GEMINI_API_KEY`, `GEMINI_MODEL`). Sin clave, la app usa el respaldo local (reglas y parser).
+- **Usuario demo:** la semilla crea los accesos con dominio `@demo.mandale.test` de `ml/data/semilla/usuario.csv`. Valeria inicia
+  sesión con `valeria@demo.mandale.test` y la contraseña de `DEMO_PASSWORD` (mínimo 12 caracteres).
+- **IA:** Gemini (`GEMINI_API_KEY`, `GEMINI_MODEL`). Sin clave o ante una falla del proveedor, los endpoints de IA responden 503.
 - **Modelo de riesgo:** si `ml/artefactos/riesgo.joblib` no existe, el backend arranca
   igual (solo reglas). Tras cambiarlo: `docker compose restart app`.
 - Versiones de `xgboost`, `scikit-learn` y `joblib` en `backend/requirements.txt` deben ser

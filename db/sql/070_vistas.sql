@@ -25,7 +25,16 @@ SELECT o.id,
        o.comision_usd,
        o.destinatario_id,
        o.comercio_id,
-       COALESCE(c.es_suscripcion, false) AS es_suscripcion
+       COALESCE(c.es_suscripcion, false) AS es_suscripcion,
+       -- Monto con signo en la moneda de la cuenta afectada (contrato §5.3). Conversión: moneda de destino.
+       CASE WHEN o.tipo = 'conversion' THEN o.moneda_destino ELSE o.moneda_origen END AS moneda,
+       CASE o.tipo
+           WHEN 'ingreso'    THEN o.monto_origen
+           WHEN 'recarga'    THEN o.monto_origen
+           WHEN 'envio'      THEN -(o.monto_origen + o.comision_usd)
+           WHEN 'gasto'      THEN -o.monto_origen
+           WHEN 'conversion' THEN o.monto_destino
+       END AS monto
 FROM operacion o
 LEFT JOIN destinatario d ON d.id = o.destinatario_id
 LEFT JOIN comercio c ON c.id = o.comercio_id;
@@ -80,11 +89,10 @@ WHERE o.estado = 'completada' AND o.tipo = 'gasto' AND c.es_suscripcion
 GROUP BY o.usuario_id, o.comercio_id, 3, o.monto_origen, o.moneda_origen
 HAVING COUNT(*) > 1;
 
--- Tasa vigente: la más reciente que ya empezó a regir (el CSV trae tasas con fecha futura).
+-- Tasa vigente: la más reciente por moneda (db/PLAN.md §8). Con la semilla, 1.400 ARS/USD.
 CREATE OR REPLACE VIEW v_tasa_vigente AS
 SELECT DISTINCT ON (moneda) moneda, unidades_por_usd, vigente_desde, fuente
 FROM tasa_cambio
-WHERE vigente_desde <= now()
 ORDER BY moneda, vigente_desde DESC;
 
 CREATE OR REPLACE VIEW v_saldo AS

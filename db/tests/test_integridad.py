@@ -7,8 +7,15 @@ import pytest
 
 def usuario(con, segmento="migrante") -> str:
     return con.execute(
-        "INSERT INTO usuario (nombre, pais_residencia, segmento) VALUES ('Prueba', 'AR', %s) RETURNING id", (segmento,)
+        "INSERT INTO usuario (email, nombre, pais_residencia, segmento) VALUES (%s, 'Prueba', 'AR', %s) RETURNING id",
+        (f"prueba-{uuid.uuid4().hex[:8]}@ejemplo.test", segmento),
     ).fetchone()[0]
+
+
+def test_email_en_minusculas_y_unico(con):
+    con.execute("INSERT INTO usuario (email, nombre, pais_residencia, segmento) VALUES ('a@x.test', 'A', 'AR', 'migrante')")
+    with pytest.raises(psycopg.errors.CheckViolation):
+        con.execute("INSERT INTO usuario (email, nombre, pais_residencia, segmento) VALUES ('B@x.test', 'B', 'AR', 'migrante')")
 
 
 def destinatario(con, u) -> str:

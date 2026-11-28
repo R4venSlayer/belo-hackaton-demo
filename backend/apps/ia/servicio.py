@@ -14,6 +14,7 @@ import re
 
 from django.utils import timezone
 
+from apps.cuentas.errores import ErrorNegocio
 from apps.envios.dominio.destinatario import sin_tildes
 from apps.envios.dominio.paises import PAISES as PAISES_DOMINIO
 from apps.riesgo.reglas import detectar_patrones, hay_urgencia
@@ -141,9 +142,10 @@ ESQUEMA_CONSULTA = {
         "mes": g.nullable({"type": "string", "description": "AAAA-MM"}),
         "anio": g.nullable({"type": "integer"}),
         "destinatario": g.nullable({"type": "string"}),
+        "categoria": g.nullable({"type": "string"}),
         "limite": g.nullable({"type": "integer"}),
     },
-    "required": ["herramienta", "mes", "anio", "destinatario", "limite"],
+    "required": ["herramienta", "mes", "anio", "destinatario", "limite", "categoria"],
 }
 
 
@@ -160,7 +162,7 @@ Elige la herramienta que responde la pregunta, sin calcular cifras:
 Si la pregunta no corresponde a ninguna, herramienta = null. "Este mes" = {hoy:%Y-%m}; "este año" = {hoy.year}."""
 
 
-PARAMETROS = {"resumen_mes": ["mes"], "saldo": [], "movimientos": ["limite"], "rendimiento": [], "por_destinatario": ["destinatario", "anio"]}
+PARAMETROS = {"resumen_mes": ["mes"], "saldo": [], "movimientos": ["limite", "categoria"], "rendimiento": [], "por_destinatario": ["destinatario", "anio"]}
 
 
 def _limpiar_parametros(herramienta: str | None, crudo: dict) -> dict:
@@ -175,35 +177,21 @@ def _limpiar_parametros(herramienta: str | None, crudo: dict) -> dict:
             p[k] = v
         elif k == "limite" and isinstance(v, int) and 1 <= v <= 100:
             p[k] = v
-        elif k == "destinatario" and isinstance(v, str) and v.strip():
+        elif k in ("destinatario", "categoria") and isinstance(v, str) and v.strip():
             p[k] = v.strip()[:80]
     return {"herramienta": herramienta, "parametros": p}
 
 
-def _consulta_local(texto: str) -> dict:
-    t = sin_tildes(texto)
-    hoy = timezone.now().date()
-    anio = int(m.group(0)) if (m := re.search(r"\b20\d{2}\b", t)) else hoy.year
-    dest = re.search(r"\b(?:le|les)\s+(?:mande|envie|transferi|pase)\b.*?\ba\s+(mi\s+)?([a-z]+)", t) or \
-        re.search(r"\b(?:a|para)\s+mi\s+([a-z]+)", t)
-    if dest:
-        nombre = dest.group(dest.lastindex)
-        return _limpiar_parametros("por_destinatario", {"destinatario": nombre.capitalize(), "anio": anio})
-    if re.search(r"\bsaldo|cuanto tengo|cuanta plata tengo\b", t):
-        return {"herramienta": "saldo", "parametros": {}}
-    if re.search(r"\bmovimiento|ultim[oa]s?\b", t):
-        return _limpiar_parametros("movimientos", {"limite": 5})
-    if re.search(r"\brendimiento|sirvio|ahorrar|ahorro en dolares\b", t):
-        return {"herramienta": "rendimiento", "parametros": {}}
-    if re.search(r"\bresumen|este mes|gaste|recibi|envie\b", t):
-        return _limpiar_parametros("resumen_mes", {"mes": f"{hoy:%Y-%m}"})
-    return {"herramienta": None}
+class ServicioNoDisponible(ErrorNegocio):
+    status_code = 503
+    default_code = "servicio_no_disponible"
+    default_detail = "El servicio de IA no está disponible. Intenta más tarde."
 
 
 def interpretar_consulta(texto: str) -> dict:
     crudo = g.generar_json(_instrucciones_consulta(), f"Pregunta:\n{texto}", ESQUEMA_CONSULTA, max_tokens=256)
-    if crudo is None:
-        return _consulta_local(texto)
+    if crudo is None or "herramienta" not in crudo:
+        raise ServicioNoDisponible()
     return _limpiar_parametros(crudo.get("herramienta"), crudo)
 
 
@@ -251,7 +239,7 @@ def analizar_estafa(texto: str) -> dict:
     local = _estafa_local(texto)
     crudo = g.generar_json(INSTRUCCIONES_ESTAFA, _aislar(texto), ESQUEMA_ESTAFA, max_tokens=512)
     if crudo is None or crudo.get("veredicto") not in VEREDICTOS:
-        return local
+        raise ServicioNoDisponible()
     senales = [s.strip()[:200] for s in (crudo.get("senales") or []) if isinstance(s, str) and s.strip()][:4]
     ia = {
         "veredicto": crudo["veredicto"],

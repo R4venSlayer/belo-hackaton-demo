@@ -1,36 +1,43 @@
-"""Reglas de riesgo reglas-v1 (R1–R11): explicables, deterministas y con fricción proporcional.
+"""Motor de riesgo reglas-v1 (R1–R11). Explicable, determinista y con fricción proporcional.
 
-Se guardan en mandale.evaluacion_riesgo: reglas_cumplidas = [{"regla", "puntos"}], senales_texto = frases.
-Las señales de la IA (R10) y del modelo XGBoost (R11) solo pueden SUMAR puntos: nunca bajan el riesgo.
+Se guarda en mandale.evaluacion_riesgo: reglas_cumplidas = [{"regla", "puntos"}], senales_texto = frases que ve
+la persona (docs/contratos_api.md §7.3). Niveles: bajo < 30 ≤ medio < 70 ≤ alto.
 
 | Regla | Qué mira | Puntos |
 |---|---|---|
-| R1 | Monto mayor al umbral del perfil (p95, o 300 USD con menos de 5 envíos; v_perfil_envios) | 20 |
-| R2 | Destinatario nuevo (fecha_alta en las últimas 24 h o sin envíos completados) | 15 |
+| R1 | Monto ≥ 3 veces el promedio (25) o mayor al umbral del perfil, p95 o 300 USD (20) | 20–25 |
+| R2 | Destinatario agregado hace menos de 1 hora (25) o sin envíos completados (15); usa fecha_alta | 15–25 |
 | R3 | País de destino al que nunca envió | 10 |
-| R4 | Dispositivo nuevo o no confiable | 10 |
-| R5 | Comportamiento: pegó la cuenta o cambió de pestaña varias veces | 10 |
-| R6 | Patrón de estafa en el pedido o en el mensaje recibido | 30 (35 si hay varios) |
-| R7 | Urgencia o secreto | 15 |
+| R4 | Dispositivo nuevo o no confiable (X-Dispositivo) | 10 |
+| R5 | Salió y volvió a la app 3 veces o más durante el envío | 15 |
+| R6 | Patrón de estafa en el mensaje (falso familiar, soporte, reclutador, inversión, vendedor…) | 30 |
+| R7 | Urgencia o secreto en el mensaje | 15 |
 | R8 | Fraccionamiento: lo enviado al mismo destinatario nuevo en 24 h supera el umbral | 20 |
-| R9 | El nombre no coincide con el titular de la cuenta (parcial: 8) | 30 |
-| R10 | La IA (Gemini) ve señales de estafa en el mensaje recibido | 15 / 30 (un tercio si ya pegó R6) |
+| R9 | Pegó el número de cuenta en vez de elegir un contacto | 20 |
+| R10 | Propósito frecuente en estafas: trabajo, inversión o "me lo pidieron por mensaje" | 30 |
 | R11 | Probabilidad del modelo XGBoost (riesgo.joblib) | 0–25 |
+
+Con la semilla de Valeria: 200 USD a Mamá = 0 (bajo); 800 USD a alguien agregado hace minutos, con la cuenta
+pegada y 3 cambios de pestaña = 85 (alto), como en el contrato.
 """
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
-from apps.envios.dominio.destinatario import Verificacion, sin_tildes
+from apps.envios.dominio.destinatario import sin_tildes
 
 VERSION_REGLAS = "reglas-v1"
+UMBRAL_MEDIO, UMBRAL_ALTO = 30, 70
+PROPOSITOS = ["familia", "compra", "servicio", "trabajo", "inversion", "pedido_por_mensaje"]
+PROPOSITOS_RIESGOSOS = {"trabajo": "trabajo", "inversion": "una inversión", "pedido_por_mensaje": "un pedido que te llegó por mensaje"}
+PARCIAL_MAXIMO_USD = Decimal("100")
 
 
 @dataclass
 class Patron:
-    tipo_estafa: str | None  # valores de reporte_fraude.tipo_estafa (None si el modelo no tiene un tipo)
+    tipo_estafa: str | None  # valores de reporte_fraude.tipo_estafa
     nombre: str
     frases: list[str]
     explicacion: str
@@ -74,52 +81,6 @@ PATRONES = [
 URGENCIA = ["urgente", "ya mismo", "ahora mismo", "cuanto antes", "lo antes posible", "hoy sin falta", "antes de que",
             "es una emergencia", "no le digas a nadie", "no le cuentes", "no le digas a", "hoy mismo"]
 
-FAMILIA_RE = re.compile(r"\b(hijo|hija|mama|papa|hermano|hermana|nieto|nieta|sobrino|sobrina)\b")
-
-PROPOSITOS = ["familia", "compra", "servicio", "trabajo", "inversion", "pedido_por_mensaje"]
-
-
-@dataclass
-class Perfil:
-    """Lo que se usó para evaluar (evaluacion_riesgo.perfil_snapshot)."""
-
-    n_envios: int = 0
-    promedio_usd: Decimal | None = None
-    umbral_usd: Decimal = Decimal("300")
-    paises_conocidos: list[str] = field(default_factory=list)
-    destinatario_nuevo: bool = True
-    total_24h_destinatario_usd: Decimal = Decimal("0")
-    dispositivo_conocido: bool | None = None  # None = no se informó huella
-
-    def a_dict(self) -> dict:
-        return {
-            "n_envios": self.n_envios, "promedio_usd": str(self.promedio_usd) if self.promedio_usd is not None else None,
-            "umbral_usd": str(self.umbral_usd), "paises_conocidos": self.paises_conocidos,
-            "destinatario_nuevo": self.destinatario_nuevo, "total_24h_destinatario_usd": str(self.total_24h_destinatario_usd),
-            "dispositivo_conocido": self.dispositivo_conocido,
-        }
-
-
-@dataclass
-class Evaluacion:
-    puntaje: int
-    nivel: str  # bajo | medio | alto
-    friccion: str  # ninguna | proposito | pausa
-    pregunta: str
-    reglas: list[dict]  # [{"regla": "R1", "puntos": 20}]
-    senales: list[str]
-    tipo_estafa: str | None
-    probabilidad_modelo: Decimal | None
-    uso_ia: bool
-
-    def a_dict(self) -> dict:
-        return {
-            "puntaje": self.puntaje, "nivel": self.nivel, "friccion": self.friccion, "pregunta": self.pregunta,
-            "propositos": PROPOSITOS if self.nivel == "medio" else [], "reglas": self.reglas, "senales": self.senales,
-            "tipo_estafa": self.tipo_estafa, "uso_ia": self.uso_ia,
-            "probabilidad_modelo": str(self.probabilidad_modelo) if self.probabilidad_modelo is not None else None,
-        }
-
 
 def detectar_patrones(*textos: str) -> list[Patron]:
     t = sin_tildes(" \n ".join(x for x in textos if x))
@@ -131,21 +92,48 @@ def hay_urgencia(*textos: str) -> bool:
     return any(f in t for f in URGENCIA)
 
 
+@dataclass
+class Perfil:
+    """Lo que se usó para evaluar (evaluacion_riesgo.perfil_snapshot)."""
+
+    n_envios: int = 0
+    promedio_usd: Decimal | None = None
+    umbral_usd: Decimal = Decimal("300")
+    paises_conocidos: list[str] = field(default_factory=list)
+    destinatario_conocido: bool = False
+    minutos_desde_alta: int | None = None
+    total_24h_destinatario_usd: Decimal = Decimal("0")
+    dispositivo_conocido: bool | None = None  # None = no se informó X-Dispositivo
+
+    def a_dict(self) -> dict:
+        return {
+            "n_envios": self.n_envios, "promedio_usd": str(self.promedio_usd) if self.promedio_usd is not None else None,
+            "umbral_usd": str(self.umbral_usd), "paises_conocidos": self.paises_conocidos,
+            "destinatario_conocido": self.destinatario_conocido, "minutos_desde_alta": self.minutos_desde_alta,
+            "total_24h_destinatario_usd": str(self.total_24h_destinatario_usd), "dispositivo_conocido": self.dispositivo_conocido,
+        }
+
+
+@dataclass
+class Evaluacion:
+    puntaje: int
+    nivel: str
+    reglas: list[dict]
+    senales: list[str]
+    tipo_estafa: str | None
+    probabilidad_modelo: Decimal | None
+    pedir_proposito: bool
+    opciones: list[str]
+    monto_parcial_max_usd: Decimal | None
+
+
 def nivel_para(puntaje: int) -> str:
-    return "alto" if puntaje >= 60 else "medio" if puntaje >= 25 else "bajo"
+    return "alto" if puntaje >= UMBRAL_ALTO else "medio" if puntaje >= UMBRAL_MEDIO else "bajo"
 
 
 def evaluar(
-    *,
-    texto_pedido: str,
-    mensaje_contexto: str,
-    verificacion: Verificacion,
-    pais: str,
-    monto_usd: Decimal,
-    perfil: Perfil,
-    comportamiento: dict | None = None,
-    senal_ia: dict | None = None,
-    probabilidad_modelo: Decimal | None = None,
+    *, monto_usd: Decimal, pais: str, perfil: Perfil, comportamiento: dict | None = None, pego_identificador: bool = False,
+    mensaje: str = "", proposito: str | None = None, probabilidad_modelo: Decimal | None = None,
 ) -> Evaluacion:
     reglas: list[dict] = []
     senales: list[str] = []
@@ -154,40 +142,44 @@ def evaluar(
         reglas.append({"regla": regla, "puntos": puntos})
         senales.append(texto)
 
-    if monto_usd > perfil.umbral_usd:
-        suma("R1", 20, f"El monto supera lo que sueles enviar (umbral ≈ US$ {perfil.umbral_usd:.0f}).")
-    if perfil.destinatario_nuevo:
-        suma("R2", 15, "Es la primera vez que le envías a esta cuenta.")
+    prom = perfil.promedio_usd
+    if prom and monto_usd >= prom * 3:
+        veces = int((monto_usd / prom).to_integral_value(rounding=ROUND_HALF_UP))
+        suma("R1", 25, f"Es {veces} veces lo que sueles enviar ({prom:.0f} USD).")
+    elif monto_usd > perfil.umbral_usd:
+        suma("R1", 20, f"Es más de lo que sueles enviar (hasta {perfil.umbral_usd:.0f} USD).")
+
+    if perfil.minutos_desde_alta is not None and perfil.minutos_desde_alta < 60:
+        m = perfil.minutos_desde_alta
+        suma("R2", 25, f"Agregaste a esta persona hace {m} minuto{'s' if m != 1 else ''}.")
+    elif not perfil.destinatario_conocido:
+        suma("R2", 15, "Es la primera vez que le envías a esta persona.")
+
     if perfil.n_envios > 0 and pais not in perfil.paises_conocidos:
         suma("R3", 10, "Nunca enviaste a este país.")
     if perfil.dispositivo_conocido is False:
         suma("R4", 10, "Estás usando un dispositivo que no reconocemos.")
+
     c = comportamiento or {}
-    if c.get("pego_cuenta") or int(c.get("cambios_pestana") or 0) >= 3:
-        suma("R5", 10, "Pegaste la cuenta de destino o cambiaste varias veces de pestaña: ¿alguien te está dictando los datos?")
+    cambios = int(c.get("cambios_pestana") or 0)
+    if cambios >= 3:
+        suma("R5", 15, f"Saliste y volviste a la app {cambios} veces durante el envío.")
 
-    patrones = detectar_patrones(texto_pedido, mensaje_contexto)
+    patrones = detectar_patrones(mensaje)
     if patrones:
-        p = patrones[0]
-        suma("R6", 35 if len(patrones) > 1 else 30, f"{p.nombre}: {p.explicacion}")
-    if hay_urgencia(texto_pedido, mensaje_contexto):
+        suma("R6", 30, f"{patrones[0].nombre}: {patrones[0].explicacion}")
+    if hay_urgencia(mensaje):
         suma("R7", 15, "La presión por pagar ya o en secreto es una señal típica: te quita tiempo para verificar.")
-    if perfil.destinatario_nuevo and perfil.total_24h_destinatario_usd + monto_usd > perfil.umbral_usd and perfil.total_24h_destinatario_usd > 0:
-        suma("R8", 20, "Con este envío, lo mandado a esta cuenta nueva en 24 horas supera tu monto habitual: parece un envío fraccionado.")
 
-    v = verificacion
-    if v.coincidencia_nombre == "no_coincide" and v.titular:
-        suma("R9", 30, f"La cuenta no es de quien dijiste: es de {v.titular.nombre}.")
-    elif v.coincidencia_nombre == "parcial" and v.titular:
-        suma("R9", 8, f"El titular ({v.titular.nombre}) coincide solo en parte con el nombre que escribiste.")
-    elif v.titular and FAMILIA_RE.search(sin_tildes(f"{texto_pedido} {mensaje_contexto}")) and any(p.tipo_estafa == "falso_familiar" for p in patrones):
-        suma("R9", 15, f"Dice ser un familiar, pero pide que deposites en una cuenta a nombre de {v.titular.nombre}.")
+    if not perfil.destinatario_conocido and perfil.total_24h_destinatario_usd > 0 \
+            and perfil.total_24h_destinatario_usd + monto_usd > perfil.umbral_usd:
+        suma("R8", 20, "Con este envío, lo mandado a esta persona nueva en 24 horas supera tu monto habitual.")
 
-    uso_ia = False
-    if senal_ia and senal_ia.get("nivel") in ("medio", "alto"):
-        uso_ia = True
-        puntos = {"medio": 15, "alto": 30}[senal_ia["nivel"]]
-        suma("R10", round(puntos / 3) if patrones else puntos, senal_ia.get("explicacion") or "La IA encontró señales de estafa en el mensaje.")
+    if c.get("pego_cuenta") or pego_identificador:
+        suma("R9", 20, "Pegaste el número de cuenta en vez de elegir un contacto.")
+
+    if proposito in PROPOSITOS_RIESGOSOS:
+        suma("R10", 30, f"Dijiste que es por {PROPOSITOS_RIESGOSOS[proposito]}: es uno de los motivos más usados en estafas.")
 
     if probabilidad_modelo is not None:
         puntos = max(0, min(25, round(float(probabilidad_modelo) * 25)))
@@ -196,21 +188,9 @@ def evaluar(
 
     puntaje = min(100, sum(r["puntos"] for r in reglas))
     nivel = nivel_para(puntaje)
-    tipo = patrones[0].tipo_estafa if patrones else (senal_ia or {}).get("tipo")
-
-    if senal_ia and senal_ia.get("pregunta"):
-        pregunta = senal_ia["pregunta"]
-    elif any(p.tipo_estafa == "falso_familiar" for p in patrones):
-        pregunta = "¿Llamaste a tu familiar a su número de siempre para confirmar que es quien te escribe?"
-    elif v.coincidencia_nombre == "no_coincide" and v.titular:
-        pregunta = f"¿Conoces a {v.titular.nombre} y sabes por qué la plata va a su cuenta?"
-    elif nivel == "medio":
-        pregunta = "¿Para qué es esta plata?"
-    else:
-        pregunta = "¿Conoces en persona a quien recibe y sabes para qué es esta plata?"
-
-    return Evaluacion(
-        puntaje=puntaje, nivel=nivel, friccion={"bajo": "ninguna", "medio": "proposito", "alto": "pausa"}[nivel],
-        pregunta=pregunta, reglas=reglas, senales=senales, tipo_estafa=tipo,
-        probabilidad_modelo=probabilidad_modelo, uso_ia=uso_ia,
-    )
+    pedir = nivel == "medio" and proposito is None
+    opciones = {"bajo": ["confirmar", "cancelar"], "alto": ["cancelar", "esperar", "parcial"]}.get(
+        nivel, ["responder_proposito", "cancelar"] if pedir else ["confirmar", "cancelar"])
+    parcial = min(PARCIAL_MAXIMO_USD, prom) if nivel == "alto" and prom else (PARCIAL_MAXIMO_USD if nivel == "alto" else None)
+    return Evaluacion(puntaje, nivel, reglas, senales, patrones[0].tipo_estafa if patrones else None, probabilidad_modelo,
+                      pedir, opciones, parcial.quantize(Decimal("0.01")) if parcial is not None else None)

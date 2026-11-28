@@ -53,6 +53,9 @@ def url_base(url_admin):
         con.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(nombre)))
     url = make_conninfo(url_admin, dbname=nombre)
     try:
+        # En la app la crea `migrate`; aquí basta una tabla mínima para la FK usuario.auth_user_id (db/PLAN.md, Hito 2).
+        with psycopg.connect(url, autocommit=True) as con:
+            con.execute("CREATE TABLE IF NOT EXISTS public.auth_user (id SERIAL PRIMARY KEY)")
         crear_bd.crear(url)
         if SEMILLA.is_dir():
             cargar_csv.cargar(SEMILLA, url)
