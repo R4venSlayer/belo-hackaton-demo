@@ -279,7 +279,9 @@ function Home({
         <section className="balance">
           <div>
             <span>Saldo disponible</span>
-            <h2>{balance === undefined ? "—" : money(balance, "USD")}</h2>
+            <h2 aria-live="polite" aria-atomic="true">
+              {balance === undefined ? "—" : money(balance, "USD")}
+            </h2>
             <div className="send-actions">
               <button className="primary" onClick={() => go("/enviar")}>
                 Enviar dinero
