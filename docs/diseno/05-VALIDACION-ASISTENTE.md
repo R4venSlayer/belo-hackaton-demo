@@ -48,6 +48,8 @@ el camino con Gemini no se pudo validar (queda para el dueño del backend).
 | **N4** | P2 | frontend · Chat | **El borrador del asistente reutiliza los copys del agente de portapapeles**: «El agente preparó este borrador» / «Revisa los datos del mensaje», y la pestaña activa desaparece en subrutas | Captura `05-borrador-en-formulario.png`; nav sin `aria-current` | MND-033 |
 | **N5** | P2 | frontend · Chat | **El diálogo no atrapa el foco** (`role="dialog"` sin `aria-modal` ni ciclo de Tab); el foco se va al contenido de atrás | Inspección de atributos + Tab | MND-034 |
 | **N6** | P2 | backend · docs | **§9.4 dice que `accion.envio` «lleva `borrador`, `faltan` y `opciones`»**, pero la implementación los devuelve en la raíz (igual que el ejemplo JSON). Además `borrador` vuelve `{}` y no `null` fuera de un envío | Respuestas reales del endpoint | PENDIENTES |
+| **N7** | **P0** | backend · apps/envios | **La clave de idempotencia no se puede regenerar en el cliente.** El arreglo propuesto para MND-004 («si no hay registro, generar una clave nueva») no puede funcionar: `_verificar_clave` rechaza cualquier clave distinta de la de la operación (`servicios.py:328-330`) y `GET /envios/{id}` no la devuelve. Confirmar desde otro dispositivo sigue siendo imposible sin backend | Con la operación creada por API y sin registro local, la UI mostró el botón pero el `POST /confirmar` devolvió 400 «No corresponde a este envío»; la operación siguió `pendiente` | MND-004 |
+
 
 ### Lo que no es un problema
 
@@ -72,6 +74,10 @@ el camino con Gemini no se pudo validar (queda para el dueño del backend).
 
 **Consecuencia:** mientras no haya clave de Gemini, el paso que gana la demo (Radar) sigue roto en las
 dos puertas de entrada. MND-001 y MND-032 son el mismo incendio visto desde dos lados.
+
+**MND-004 no es un bug de frontend.** Se probó el arreglo propuesto y el backend lo rechaza (N7). Para
+cerrarla hace falta que `GET /envios/{id}` devuelva `clave_idempotencia` o que `confirmar` acepte una
+clave nueva cuando la operación está pendiente.
 
 ---
 
