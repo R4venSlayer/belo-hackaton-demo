@@ -50,14 +50,19 @@ TEMPLATES = [
     },
 ]
 
+# Django se conecta como mandale_app (DATABASE_URL). La URL de administrador (DATABASE_ADMIN_URL)
+# la usan solo los scripts de arranque de db/herramientas/ (docs/DECISIONES.md S1).
+from urllib.parse import unquote, urlsplit  # noqa: E402
+
+_bd = urlsplit(os.environ["DATABASE_URL"])
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.environ["POSTGRES_DB"],
-        "USER": os.environ["POSTGRES_APP_USER"],
-        "PASSWORD": os.environ["POSTGRES_APP_PASSWORD"],
-        "HOST": os.environ.get("POSTGRES_HOST", "db"),
-        "PORT": os.environ.get("POSTGRES_PORT", "5432"),
+        "NAME": _bd.path.lstrip("/"),
+        "USER": unquote(_bd.username or ""),
+        "PASSWORD": unquote(_bd.password or ""),
+        "HOST": _bd.hostname or "db",
+        "PORT": str(_bd.port or 5432),
         "CONN_MAX_AGE": 60,
         # Tablas del negocio en "mandale" (scripts de db/), las de Django en "public"
         "OPTIONS": {"options": "-c search_path=mandale,public"},

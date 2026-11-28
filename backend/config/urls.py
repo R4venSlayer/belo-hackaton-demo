@@ -23,3 +23,7 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/", include(api)),
 ]
+
+# 404 y 500 en JSON bajo /api (docs/DECISIONES.md S2)
+handler404 = "apps.cuentas.errores.no_encontrado"
+handler500 = "apps.cuentas.errores.error_interno"

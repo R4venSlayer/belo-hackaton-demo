@@ -19,9 +19,9 @@ COPY backend/ .
 COPY db/ ./db/
 
 # Archivos estáticos del admin (los sirve WhiteNoise).
-# collectstatic no se conecta a la base: las variables de PostgreSQL son de relleno.
+# collectstatic no se conecta a la base: las variables son de relleno.
 RUN DJANGO_SECRET_KEY=build-only JWT_SIGNING_KEY=build-only \
-    POSTGRES_DB=x POSTGRES_APP_USER=x POSTGRES_APP_PASSWORD=x \
+    DATABASE_URL=postgresql://x:x@db:5432/x \
     python manage.py collectstatic --noinput
 
 # Usuario sin privilegios. sed elimina CRLF por si el repo se clonó en Windows sin .gitattributes.

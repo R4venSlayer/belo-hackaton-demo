@@ -16,6 +16,19 @@ Contrato vigente: `docs/contratos_api.md`. Configuración base: `infra/CONTENEDO
   porque la CSP de Caddy (`script-src 'self'`) bloquea el CDN y los scripts en línea.
 - Orden de arranque (`entrypoint.sh`): `migrate` → `crear_bd.py` → `cargar_semilla` (db/PLAN.md, Hito 10).
 
+## Hecho al aplicar docs/DECISIONES.md (28-11-2026)
+
+- **D10:** se borró `apps/telegram/permisos.py` (`EsBot`). El bot se autentica solo con `ClaveServicio`;
+  las vistas usan `IsAuthenticated`. Ninguna vista ni prueba lo importaba.
+- **S2:** `handler404` y `handler500` (`apps/cuentas/errores.py`, registrados en `config/urls.py`): bajo
+  `/api` responden `{"error": "no_encontrado" | "error_interno", "mensaje": ...}`; fuera de `/api`, la
+  respuesta normal de Django. El 500 no incluye traza ni datos. Pruebas: `apps/cuentas/tests/test_errores.py`
+  (`docker compose exec app python manage.py test apps`, 4 pruebas, sin base de datos).
+- **S1:** Django se conecta con `DATABASE_URL` (`mandale_app`); los scripts de arranque usan
+  `DATABASE_ADMIN_URL`. El `entrypoint.sh` quita `DATABASE_ADMIN_URL`, `POSTGRES_APP_PASSWORD` y
+  `POSTGRES_LECTURA_PASSWORD` del entorno antes de arrancar Gunicorn.
+- **D7:** `preferencia.actualizado_en` lo pone un trigger de la base; no hace falta escribirlo en el PATCH.
+
 ## Por implementar (contrato)
 
 - §2.1 `POST /api/auth/token`, `/api/auth/token/renovar`, `/api/auth/salir` y `GET /api/me`:
@@ -29,7 +42,15 @@ Contrato vigente: `docs/contratos_api.md`. Configuración base: `infra/CONTENEDO
 - §2.1 `cargar_semilla`: después de `cargar_csv.py`, crear el usuario de Django de cada usuaria con
   acceso (Valeria, `valeria@demo.mandale.test`) con `DEMO_PASSWORD` y llenar `usuario.auth_user_id`.
   Validar que `DEMO_PASSWORD` tenga al menos 12 caracteres.
-- §4 a §10: catálogos, gestión, destinatarios, envíos, Telegram, IA y demo.
-- §10 `DEMO_HABILITADA`: el contrato la menciona pero no está en `.env.example` ni en CONTENEDORES.
-- `apps/telegram/permisos.py` (`EsBot`) quedó duplicado con `ClaveServicio`; decidir si se elimina
-  (CONTENEDORES §3 todavía lo menciona).
+- §4 a §9: catálogos, gestión, destinatarios, envíos, Telegram e IA. Ya no hay endpoint de demo (§10, D2).
+
+## Reglas de docs/DECISIONES.md para los endpoints que faltan
+
+- **D1:** la tasa siempre desde `v_tasa_vigente` (la última de la serie); nunca `vigente_desde <= now()`.
+- **D3:** `GET /api/me/movimientos` solo `completada` (ya lo hace `v_movimiento`); endpoint nuevo
+  `GET /api/envios?estado=pausada` (contrato §7.10), PWA o bot vinculado, solo lectura.
+- **D4:** al confirmar el token de vinculación, desactivar el vínculo activo de la persona y crear el nuevo
+  en la misma transacción (la base lo exige con `uq_vinculo_usuario_activo`).
+- **D5:** la evaluación que vale es la más reciente de la operación.
+- **D6:** operaciones y asientos solo con `fn_registrar_operacion`; ante `UniqueViolation` (23505) por dos
+  llamadas simultáneas con la misma clave, reintentar una vez.
