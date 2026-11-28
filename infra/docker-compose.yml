@@ -1,13 +1,11 @@
+# Variables: un archivo por servicio en infra/env/ (docs/DECISIONES.md S1). Cada servicio recibe
+# solo lo suyo; en el repositorio solo van los ejemplos (infra/env/*.env.example).
+# infra/.env (opcional) solo tiene DOMINIO, que usa este archivo para Caddy.
 services:
   db:
     image: postgres:16-alpine
-    # Solo las variables que necesita PostgreSQL (no se le pasan las claves de Gemini ni Telegram)
+    env_file: env/db.env
     environment:
-      - POSTGRES_DB=${POSTGRES_DB}
-      - POSTGRES_USER=${POSTGRES_USER}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
-      - POSTGRES_APP_USER=${POSTGRES_APP_USER}
-      - POSTGRES_APP_PASSWORD=${POSTGRES_APP_PASSWORD}
       - TZ=UTC
     command: >
       postgres -c shared_buffers=128MB -c work_mem=4MB
@@ -17,7 +15,7 @@ services:
       # Se ejecuta solo la primera vez (volumen vacío): crea el usuario de la app
       - ./postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -28,7 +26,7 @@ services:
     build:
       context: ..
       dockerfile: backend/Dockerfile
-    env_file: .env
+    env_file: env/app.env
     depends_on:
       db:
         condition: service_healthy
@@ -40,7 +38,8 @@ services:
   bot:
     build:
       context: ../bot
-    env_file: .env
+    # Sin acceso a la base ni a las claves del backend
+    env_file: env/bot.env
     environment:
       - API_URL=http://app:8000/api
     depends_on:
@@ -54,7 +53,7 @@ services:
     build:
       context: ../db
       dockerfile: Dockerfile.pruebas
-    env_file: .env
+    env_file: env/app.env          # usa DATABASE_ADMIN_URL
     environment:
       - SEMILLA_PATH=/semilla
     depends_on:
@@ -69,7 +68,7 @@ services:
     build:
       context: ../frontend
     environment:
-      - DOMINIO=${DOMINIO}
+      - DOMINIO=${DOMINIO:-:80}   # sin secretos; se toma de infra/.env
     ports:
       - "80:80"
       - "443:443"

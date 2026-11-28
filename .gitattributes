@@ -3,6 +3,6 @@
 Dockerfile  text eol=lf
 Caddyfile   text eol=lf
 *.yml       text eol=lf
-.env.example text eol=lf
+*.env.example text eol=lf
 *.joblib    binary
 *.png       binary
