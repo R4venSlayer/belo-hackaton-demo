@@ -1,0 +1,16 @@
+# Contexto de construcción del backend = raíz del repositorio (ver infra/docker-compose.yml).
+# Solo se necesitan backend/ y db/.
+.git/
+frontend/
+bot/
+docs/
+infra/
+ml/
+**/node_modules
+**/__pycache__
+**/*.pyc
+**/.venv
+**/staticfiles
+**/*.db
+.env
+**/.env

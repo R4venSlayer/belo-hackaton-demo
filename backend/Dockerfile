@@ -11,29 +11,30 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY requirements.txt .
+# El contexto de construcción es la raíz del repositorio (ver docker-compose)
+COPY backend/requirements.txt .
 RUN pip install -r requirements.txt
 
-COPY . .
+COPY backend/ .
+COPY db/ ./db/
 
-# Archivos estáticos del admin (los sirve WhiteNoise)
-RUN DJANGO_SECRET_KEY=build-only python manage.py collectstatic --noinput
+# Archivos estáticos del admin (los sirve WhiteNoise).
+# collectstatic no se conecta a la base: las variables de PostgreSQL son de relleno.
+RUN DJANGO_SECRET_KEY=build-only POSTGRES_DB=x POSTGRES_APP_USER=x POSTGRES_APP_PASSWORD=x \
+    python manage.py collectstatic --noinput
 
-# Usuario sin privilegios y carpeta de datos con permisos correctos.
-# sed elimina CRLF por si el repo se clonó en Windows sin .gitattributes.
+# Usuario sin privilegios. sed elimina CRLF por si el repo se clonó en Windows sin .gitattributes.
 RUN useradd --create-home appuser \
- && mkdir -p /app/data \
- && chown -R appuser:appuser /app/data \
  && sed -i 's/\r$//' /app/entrypoint.sh \
  && chmod +x /app/entrypoint.sh
 USER appuser
 
 EXPOSE 8000
-HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/salud')" || exit 1
 
 ENTRYPOINT ["/app/entrypoint.sh"]
-# 1 worker (SQLite + modelo en memoria) con hilos; timeout amplio por las llamadas al LLM
+# 2 workers con hilos (PostgreSQL admite concurrencia); timeout amplio por las llamadas al LLM
 CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", \
-     "--workers", "1", "--threads", "4", "--timeout", "60", \
+     "--workers", "2", "--threads", "4", "--timeout", "60", \
      "--access-logfile", "-"]
