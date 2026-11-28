@@ -1,16 +1,41 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { api, ApiError, Dest, message, money } from "./api";
+import { api, ApiError, go, message, money } from "./api";
 import type { MessageDraft } from "./ClipboardAction";
 
 /*
- * Asistente flotante. Responde consultas (§9.1 → /api/me/*), ayuda a completar los datos de un envío (§9.3) y revisa
- * mensajes sospechosos (§9.2). Nunca evalúa ni confirma envíos: con los datos completos y aceptados por la persona,
- * abre el formulario de envío, donde ella cotiza y confirma como siempre (§7).
+ * Asistente flotante (§9.4). El backend conoce la conversación, el borrador y el contexto de la cuenta; decide la
+ * respuesta y UNA acción. Aquí se muestran las cifras de /api/me/* (§9.1), se revisan mensajes (§9.2) y, con el borrador
+ * completo y aceptado por la persona, se abre el formulario de envío, donde ella cotiza y confirma (§7).
+ * El asistente nunca evalúa ni confirma envíos.
  */
-type Draft = MessageDraft & { destinatario_id?: string };
+type Slots = {
+  monto: number | null;
+  moneda: string | null;
+  pais: string | null;
+  destinatario_id: string | null;
+  nombre: string | null;
+  clave: string | null;
+  proposito: string | null;
+};
+type Reply = {
+  respuesta: string | null;
+  accion: {
+    tipo: "ninguna" | "consulta" | "envio" | "pantalla" | "estafa";
+    herramienta?: string;
+    parametros?: Record<string, string | number>;
+    pantalla?: string;
+    texto?: string | null;
+  };
+  borrador: Slots | null;
+  faltan: string[];
+  opciones: { id: string; nombre: string; pais: string }[];
+  senal: { nivel: string; explicacion: string | null; pregunta: string | null } | null;
+  fuente: "gemini" | "local";
+};
 type Action = { label: string; run: () => void };
 type Msg = { from: "bot" | "me"; text: string; lines?: string[]; actions?: Action[]; tone?: "warn" };
 type Tool = { herramienta: string | null; parametros?: Record<string, string | number> };
+type Turn = { rol: "persona" | "asistente"; texto: string };
 
 const COUNTRIES: Record<string, string> = {
   AR: "Argentina",
@@ -20,35 +45,27 @@ const COUNTRIES: Record<string, string> = {
   CO: "Colombia",
   PE: "Perú",
 };
-const LOCAL_CURRENCY: Record<string, string> = { AR: "ARS", BO: "BOB", BR: "BRL", CL: "CLP", CO: "COP", PE: "PEN" };
-const SEND_WORDS = /(mand|envi|enví|transf|gir[aá]|pas[aá]le|pag[aá]le|deposit)/i;
-// Preguntas y verbos en pasado ("¿cuánto le mandé…?") son consultas, no pedidos de envío.
-const QUESTION =
-  /[?¿]|^\s*(y\s+)?(cu[aá]nto|cu[aá]l|qu[eé]|c[oó]mo|d[oó]nde|mis?|me sirvi)(?![a-záéíóúñ])|(mand[eé]|envi[eé]|gast[eé]|recib[ií]|ahorr[eé])(?![a-záéíóúñ])/i;
-const HELP =
-  "Puedo consultar tu saldo, tu resumen del mes, tus últimos movimientos, cuánto le enviaste a alguien o si te sirvió ahorrar en dólares. También te ayudo a preparar un envío o a revisar un mensaje sospechoso. Yo no envío dinero: tú confirmas cada envío.";
-const plain = (s: string) =>
-  s
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/^(mi|a mi|para mi)\s+/, "")
-    .trim();
+const SCREENS: Record<string, [string, string]> = {
+  inicio: ["/", "Inicio"],
+  enviar: ["/enviar", "Enviar"],
+  historial: ["/historial", "Historial"],
+  dinero: ["/dinero", "Mi dinero"],
+  seguridad: ["/seguridad", "¿Es estafa?"],
+  ajustes: ["/ajustes", "Ajustes"],
+};
+const HELLO = "Hola, soy tu asistente de Mándale. Te ayudo con tu dinero, tus envíos y la app. ¿En qué te ayudo?";
 const fmtMonth = (m: string) =>
   new Intl.DateTimeFormat("es-CO", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(m + "-01T12:00:00Z"));
 
-const empty = (): Draft["datos"] => ({ monto: null, moneda: null, pais: null, nombre: null, clave: null, proposito: null });
-
-export function Chat({ onDraft, onClose }: { onDraft: (d: Draft) => void; onClose?: () => void }) {
+export function Chat({ onDraft, onClose }: { onDraft: (d: MessageDraft) => void; onClose?: () => void }) {
   const [open, setOpen] = useState(false),
-    [msgs, setMsgs] = useState<Msg[]>([
-      { from: "bot", text: "Hola, soy tu asistente de Mándale. ¿En qué te ayudo?" },
-    ]),
+    [msgs, setMsgs] = useState<Msg[]>([{ from: "bot", text: HELLO }]),
     [text, setText] = useState(""),
     [busy, setBusy] = useState(false),
     [mode, setMode] = useState<"" | "estafa">("");
-  const draft = useRef<Draft | null>(null),
-    book = useRef<Dest[] | null>(null),
+  const draft = useRef<Slots | null>(null),
+    signal = useRef<Reply["senal"]>(null),
+    history = useRef<Turn[]>([]),
     list = useRef<HTMLDivElement>(null),
     input = useRef<HTMLTextAreaElement>(null);
 
@@ -63,12 +80,11 @@ export function Chat({ onDraft, onClose }: { onDraft: (d: Draft) => void; onClos
     return () => window.removeEventListener("keydown", esc);
   }, [open]);
 
-  const say = (m: Omit<Msg, "from">) => setMsgs((old) => [...old, { from: "bot", ...m }]);
-
-  async function recipients() {
-    if (!book.current) book.current = (await api<{ destinatarios: Dest[] }>("/destinatarios")).destinatarios;
-    return book.current;
-  }
+  // Lo que dice el asistente también va al historial que recibe el backend (solo texto visible, sin cifras de la app).
+  const say = (m: Omit<Msg, "from">, remember = true) => {
+    setMsgs((old) => [...old, { from: "bot", ...m }]);
+    if (remember) history.current.push({ rol: "asistente", texto: m.text });
+  };
 
   // ---------- Consultas (§9.1): el LLM elige la herramienta; las cifras salen del backend ----------
   async function answer(t: Tool): Promise<boolean> {
@@ -184,56 +200,39 @@ export function Chat({ onDraft, onClose }: { onDraft: (d: Draft) => void; onClos
     return false;
   }
 
-  // ---------- Envíos (§9.3): completar datos; la persona confirma y la app hace el resto ----------
-  function merge(base: Draft["datos"], extra: Draft["datos"]) {
-    const out = { ...base };
-    (Object.keys(out) as (keyof Draft["datos"])[]).forEach((k) => {
-      if (out[k] === null && extra[k] !== null && extra[k] !== undefined) (out as Record<string, unknown>)[k] = extra[k];
-    });
-    return out;
-  }
-  async function match(d: Draft) {
-    if (d.destinatario_id || !d.datos.nombre) return;
-    const name = plain(d.datos.nombre);
-    const found = (await recipients()).filter(
-      (r) => plain(r.nombre) === name && (!d.datos.pais || r.pais === d.datos.pais),
-    );
-    if (found.length === 1) {
-      d.destinatario_id = found[0].id;
-      d.datos.nombre = found[0].nombre;
-      d.datos.pais = found[0].pais;
-    }
-  }
-  function missing(d: Draft) {
-    const x = d.datos;
-    if (x.monto === null) return "¿Cuánto quieres enviar?";
-    if (!x.pais) return "¿A qué país va el dinero?";
-    if (!d.destinatario_id && !x.nombre) return "¿A quién se lo envías? Puede ser un contacto que ya tengas.";
-    if (!d.destinatario_id && !x.clave)
-      return `No tienes a ${x.nombre} entre tus contactos de ${COUNTRIES[x.pais] || x.pais}. ¿Cuál es su cuenta o llave?`;
-    if (!x.moneda) return `¿El monto es en dólares (USD) o en ${LOCAL_CURRENCY[x.pais] || "moneda local"}?`;
-    return "";
-  }
-  function review(d: Draft) {
-    const x = d.datos;
+  // ---------- Envíos: el asistente completa el borrador; la persona lo acepta y confirma en el formulario ----------
+  function review(d: Slots) {
     say({
       text: "Revisa estos datos. Yo no envío nada: si están bien, abro el formulario para que cotices y confirmes tú.",
       lines: [
-        `Monto: ${money(Number(x.monto), x.moneda || "")}`,
-        `País: ${COUNTRIES[x.pais || ""] || x.pais}`,
-        `Para: ${x.nombre}${d.destinatario_id ? " (contacto guardado)" : ""}`,
-        ...(d.destinatario_id ? [] : [`Cuenta: ${x.clave}`]),
-        ...(x.proposito ? [`Mensaje: ${x.proposito}`] : []),
+        `Monto: ${money(Number(d.monto), d.moneda || "")}`,
+        `País: ${COUNTRIES[d.pais || ""] || d.pais}`,
+        `Para: ${d.nombre}${d.destinatario_id ? " (contacto guardado)" : ""}`,
+        ...(d.destinatario_id ? [] : [`Cuenta: ${d.clave}`]),
+        ...(d.proposito ? [`Mensaje: ${d.proposito}`] : []),
       ],
       actions: [
         {
           label: "Sí, preparar el envío",
           run: () => {
             const ready = draft.current;
-            draft.current = null;
             if (!ready) return;
+            draft.current = null;
             say({ text: "Listo. Revisa la cotización y confirma el envío en el formulario." });
-            onDraft({ ...ready, origen: "chat" });
+            onDraft({
+              datos: {
+                monto: ready.monto,
+                moneda: ready.moneda,
+                pais: ready.pais,
+                nombre: ready.nombre,
+                clave: ready.clave,
+                proposito: ready.proposito,
+              },
+              destinatario_id: ready.destinatario_id || undefined,
+              senal: signal.current,
+              fuente: "gemini",
+              origen: "chat",
+            });
             setOpen(false);
             onClose?.();
           },
@@ -242,44 +241,15 @@ export function Chat({ onDraft, onClose }: { onDraft: (d: Draft) => void; onClos
           label: "Corregir algo",
           run: () => say({ text: "Dime qué cambio: por ejemplo, «son 300 dólares» o «la cuenta es …»." }),
         },
-        { label: "Cancelar", run: () => ((draft.current = null), say({ text: "Listo, descarté el borrador." })) },
+        {
+          label: "Cancelar",
+          run: () => {
+            draft.current = null;
+            say({ text: "Listo, descarté el borrador." });
+          },
+        },
       ],
     });
-  }
-  async function fill(t: string, fresh: boolean) {
-    const r = await api<MessageDraft>("/ia/interpretar-envio", { texto: t });
-    const x = r.datos;
-    if (fresh && x.monto === null && !x.nombre && !x.clave) {
-      // No es un pedido de envío: avisa si el texto tiene señales de estafa o explica qué sabe hacer.
-      if (r.senal && r.senal.nivel !== "bajo")
-        say({
-          tone: "warn",
-          text: r.senal.explicacion || "Este mensaje tiene señales de riesgo.",
-          lines: r.senal.pregunta ? [r.senal.pregunta] : undefined,
-        });
-      else say({ text: HELP });
-      return;
-    }
-    const base: Draft = fresh || !draft.current ? { ...r, datos: empty() } : draft.current;
-    // Una corrección reemplaza lo que la persona dice explícitamente; lo que no menciona se conserva.
-    const datos = fresh ? merge(empty(), r.datos) : { ...base.datos };
-    if (!fresh)
-      (Object.keys(r.datos) as (keyof Draft["datos"])[]).forEach((k) => {
-        if (r.datos[k] !== null && r.datos[k] !== undefined) (datos as Record<string, unknown>)[k] = r.datos[k];
-      });
-    const d: Draft = { ...base, datos, senal: r.senal ?? base.senal, fuente: r.fuente };
-    if (!fresh && (r.datos.nombre || r.datos.clave)) delete d.destinatario_id;
-    await match(d);
-    draft.current = d;
-    if (d.senal && d.senal.nivel !== "bajo")
-      say({
-        tone: "warn",
-        text: "Antes de seguir: " + (d.senal.explicacion || "este pedido tiene señales de riesgo."),
-        lines: d.senal.pregunta ? [d.senal.pregunta] : undefined,
-      });
-    const ask = missing(d);
-    if (ask) say({ text: (r.respuesta && fresh ? r.respuesta + " " : "") + ask });
-    else review(d);
   }
 
   // ---------- Mensajes sospechosos (§9.2) ----------
@@ -311,26 +281,54 @@ export function Chat({ onDraft, onClose }: { onDraft: (d: Draft) => void; onClos
     setBusy(true);
     try {
       if (mode === "estafa") {
+        // El mensaje sospechoso va directo al análisis (§9.2) y no al historial del asistente.
         setMode("");
         await scam(t);
         return;
       }
-      // Primero se intenta como consulta, salvo un pedido de envío claro ("mandale 200 a…").
-      if (QUESTION.test(t) || !SEND_WORDS.test(t)) {
-        let tool: Tool = { herramienta: null };
-        try {
-          tool = await api<Tool>("/ia/interpretar", { texto: t });
-        } catch (e) {
-          if (!(e instanceof ApiError && e.code === "servicio_no_disponible")) throw e;
+      history.current.push({ rol: "persona", texto: t });
+      const r = await api<Reply>("/ia/asistente", {
+        mensajes: history.current.slice(-12),
+        borrador: draft.current,
+      });
+      const a = r.accion;
+      if (a.tipo === "envio" && r.borrador) {
+        draft.current = r.borrador;
+        if (r.senal) {
+          signal.current = r.senal;
+          say({
+            tone: "warn",
+            text: "Antes de seguir: " + (r.senal.explicacion || "este pedido tiene señales de riesgo."),
+            lines: r.senal.pregunta ? [r.senal.pregunta] : undefined,
+          });
         }
-        if (await answer(tool)) {
-          if (draft.current)
-            say({ text: "Sigo con tu envío cuando quieras. " + (missing(draft.current) || "¿Confirmas los datos de arriba?") });
-          return;
+        if (r.faltan.length)
+          say({
+            text: r.respuesta || "¿Me das el dato que falta?",
+            actions: r.opciones.length
+              ? r.opciones.map((o) => ({
+                  label: `${o.nombre} · ${COUNTRIES[o.pais] || o.pais}`,
+                  run: () => void send(`Para ${o.nombre} en ${COUNTRIES[o.pais] || o.pais}`),
+                }))
+              : undefined,
+          });
+        else review(r.borrador);
+        return;
+      }
+      if (r.respuesta) say({ text: r.respuesta });
+      if (a.tipo === "consulta") {
+        await answer({ herramienta: a.herramienta || null, parametros: a.parametros });
+        if (draft.current) say({ text: "Cuando quieras seguimos con tu envío." });
+      } else if (a.tipo === "pantalla" && a.pantalla && SCREENS[a.pantalla]) {
+        const [path, label] = SCREENS[a.pantalla];
+        say({ text: "Abre la sección cuando quieras.", actions: [{ label: "Ir a " + label, run: () => go(path) }] }, false);
+      } else if (a.tipo === "estafa") {
+        if (a.texto) await scam(a.texto);
+        else {
+          setMode("estafa");
+          if (!r.respuesta) say({ text: "Pega el mensaje que recibiste y lo reviso. No lo guardo." });
         }
       }
-      // Con un borrador abierto, el mensaje completa o corrige ese envío.
-      await fill(t, !draft.current);
     } catch (e) {
       say({ tone: "warn", text: message(e) });
     } finally {

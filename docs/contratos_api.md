@@ -128,6 +128,7 @@ Set-Cookie: __Host-mandale_refresh=<refresh nuevo>; HttpOnly; Secure; SameSite=S
 | `/api/telegram/confirmar` | No | — | Sí |
 | `/api/telegram/desvincular` | Sí | Sí | No |
 | `/api/ia/interpretar-envio` | Sí | No | No |
+| `/api/ia/asistente` | Sí | No | No |
 | `/api/ia/interpretar` | Sí | Sí | No |
 | `/api/ia/analizar-estafa` | Sí | Sí | Sí |
 | `/api/salud`, `/api/catalogos` | Sin autenticación | | |
@@ -533,6 +534,44 @@ Prepara un borrador editable a partir de un mensaje recibido. Entrada: `{"texto"
 ```
 
 Los campos desconocidos son nulos. `fuente` es `gemini` o `local` (respaldo de reglas). La señal opcional incluye `nivel`, `tipo`, `explicacion` y `pregunta`. El mensaje solo se procesa en la petición. La interpretación no registra destinatarios ni operaciones. El usuario revisa los datos antes de cotizar y confirmar mediante §6–7.
+
+### 9.4 `POST /api/ia/asistente` (PWA con JWT)
+
+Chat del asistente de la app. Recibe la conversación y el borrador en curso; responde y propone **una** acción. El backend agrega el contexto de la cuenta **sin cifras** (nombre, contactos, Telegram) y los datos del producto (países, rutas, comisiones, pausas).
+```json
+// entrada (hasta 40 mensajes; se usan los últimos 12; el último es de la persona)
+{"mensajes": [{"rol": "persona", "texto": "quiero enviar 200 mil a mama"},
+              {"rol": "asistente", "texto": "¿El monto es en dólares (USD) o en BOB?"},
+              {"rol": "persona", "texto": "son 300 soles para Carlos"}],
+ "borrador": {"monto": 200000, "moneda": null, "pais": "BO", "destinatario_id": "…", "nombre": "Mamá",
+              "clave": null, "proposito": null}}
+
+// salida 200
+{"respuesta": "Perfecto, actualizo el envío para Carlos.",
+ "accion": {"tipo": "envio"},
+ "borrador": {"monto": 300.0, "moneda": "PEN", "pais": "PE", "destinatario_id": "…", "nombre": "Carlos",
+              "clave": null, "proposito": null},
+ "faltan": [], "opciones": [], "senal": null, "fuente": "gemini"}
+```
+- `accion.tipo`:
+  - `consulta`: lleva `herramienta` y `parametros` de §9.1. La app pide las cifras al endpoint correspondiente y las muestra.
+  - `envio`: lleva `borrador`, `faltan` y `opciones`.
+  - `pantalla`: lleva `pantalla`, que es `inicio | enviar | historial | dinero | seguridad | ajustes`.
+  - `estafa`: lleva `texto`, que es el mensaje pegado o `null`. La app lo analiza con §9.2.
+  - `ninguna`.
+- `borrador`: lo valida el backend, nunca la IA.
+  - `destinatario_id` solo puede ser un contacto de la persona.
+  - `moneda` tiene que ser USD o la moneda del país destino, y la persona tiene que haberla nombrado; nunca se supone.
+  - Una moneda local fija el país: "es en COP" cambia a Colombia y busca de nuevo el contacto.
+  - Una `clave` nueva tiene que aparecer literalmente en lo que escribió la persona.
+- `faltan`: los datos que faltan, en orden (`monto`, `destinatario`, `pais`, `moneda`). Si hay alguno, `respuesta` pregunta solo el primero.
+- `opciones`: los contactos posibles cuando el nombre es ambiguo.
+- `senal`: las señales de estafa que las reglas encuentran en el pedido.
+- La IA no cita cifras de la cuenta. Si `respuesta` trae un número que no dijo la persona ni sale de los datos del producto, se descarta.
+- Con un borrador completo (`faltan: []`), la app muestra un resumen. Si la persona lo acepta, abre el formulario de §7, donde ella cotiza y confirma.
+- **El asistente nunca cotiza, evalúa ni confirma envíos.** Tampoco guarda la conversación.
+- Si Gemini no responde, contesta un asistente local de reglas con el mismo formato (`fuente: "local"`).
+- Solo la PWA: el bot recibe `403 prohibido`.
 
 ## 10. Demo (solo hackatón)
 
