@@ -17,6 +17,7 @@ import {
   User,
 } from "./api";
 import { Chat } from "./Chat";
+import { setPais } from "./formato";
 import { Money } from "./Money";
 import { Safety } from "./Safety";
 import { Settings } from "./Settings";
@@ -361,7 +362,10 @@ export default function App() {
     [ready, setReady] = useState(false),
     [error, setError] = useState("");
   async function identify() {
-    setUser(await api<User>("/me"));
+    const found = await api<User>("/me");
+    // El formato de dinero y fecha sigue al país de la persona, no a es-CO.
+    setPais(found.pais);
+    setUser(found);
   }
   async function start() {
     setError("");
@@ -400,6 +404,22 @@ export default function App() {
       setError(message(e));
     }
   }
+  // Foco al título de la pantalla nueva (lector de pantalla y teclado); no en el primer render.
+  const lastPath = useRef(path);
+  useEffect(() => {
+    if (lastPath.current === path) return;
+    lastPath.current = path;
+    if (!user) return;
+    const frame = requestAnimationFrame(() => {
+      const h1 = document.querySelector<HTMLElement>("main h1");
+      if (!h1) return;
+      h1.tabIndex = -1;
+      h1.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [path, user]);
+  // El envío es un flujo de atención completa: el asistente flotante no tapa el formulario.
+  const sendFlow = path.startsWith("/enviar") || path.startsWith("/envios/");
   return (
     <>
       <header>
@@ -424,19 +444,26 @@ export default function App() {
                 ["/dinero", "Mi dinero"],
                 ["/seguridad", "¿Es estafa?"],
                 ["/ajustes", "Ajustes"],
-              ].map(([href, label]) => (
-                <a
-                  className={path === href ? "active" : ""}
-                  key={href}
-                  href={href}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    go(href);
-                  }}
-                >
-                  {label}
-                </a>
-              ))}
+              ].map(([href, label]) => {
+                const active =
+                  href === "/"
+                    ? path === "/"
+                    : path === href || path.startsWith(href + "/");
+                return (
+                  <a
+                    className={active ? "active" : ""}
+                    aria-current={active ? "page" : undefined}
+                    key={href}
+                    href={href}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      go(href);
+                    }}
+                  >
+                    {label}
+                  </a>
+                );
+              })}
             </nav>
           )}
           <div className="userNav">
@@ -477,7 +504,7 @@ export default function App() {
           />
         )}
       </main>
-      {user && (
+      {user && !sendFlow && (
         <Chat
           key={user.id}
           onDraft={(value) => {

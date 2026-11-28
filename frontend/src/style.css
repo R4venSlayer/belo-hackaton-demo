@@ -970,7 +970,10 @@ nav {
   margin: 0;
 }
 .chips button {
-  padding: 0.4rem 0.7rem;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 0.85rem;
   border-radius: 99px;
   font-size: 0.85rem;
   border-color: var(--lav);

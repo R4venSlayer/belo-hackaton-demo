@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, date, message, money } from "./api";
+import { month as monthLabel, percent, rate } from "./formato";
 import { Notice } from "./App";
 import { Line } from "./Transfer";
 
@@ -77,10 +78,10 @@ function Rate({ serie, currency }: { serie: Yield["serie_tasa"]; currency: strin
       </svg>
       <figcaption>
         <span>
-          {serie[0].mes}: {money(Math.round(serie[0].tasa), currency)}
+          {monthLabel(serie[0].mes, "short")}: {rate(serie[0].tasa)} {currency}
         </span>
         <span>
-          {serie[serie.length - 1].mes}: {money(Math.round(values[values.length - 1]), currency)}
+          {monthLabel(serie[serie.length - 1].mes, "short")}: {rate(values[values.length - 1])} {currency}
         </span>
       </figcaption>
     </figure>
@@ -167,7 +168,7 @@ export function Money() {
           {balance &&
             Object.entries(balance.tasa_usada).map(([m, t]) => (
               <small key={m}>
-                Tasa usada: 1 USD = {money(t, m)}
+                Tasa usada: 1 USD = {rate(t)} {m}
               </small>
             ))}
         </section>
@@ -177,7 +178,7 @@ export function Money() {
             {alerts.map((a) => (
               <p key={a.comercio + a.mes} className="notice">
                 {a.tipo === "cobro_duplicado"
-                  ? `${a.comercio} te cobró ${a.veces} veces ${money(a.monto, "USD")} en ${a.mes}. Revisa si es un cobro duplicado.`
+                  ? `${a.comercio} te cobró ${a.veces} veces ${money(a.monto, "USD")} en ${monthLabel(a.mes)}. Revisa si es un cobro duplicado.`
                   : a.comercio}
               </p>
             ))}
@@ -247,7 +248,7 @@ export function Money() {
             {money(gain.valor_hoy_local, gain.moneda_local)}:{" "}
             <strong className={gain.diferencia_pct >= 0 ? "up" : "down"}>
               {gain.diferencia_pct >= 0 ? "+" : ""}
-              {gain.diferencia_pct}% ({money(gain.diferencia_local, gain.moneda_local)})
+              {percent(gain.diferencia_pct)} ({money(gain.diferencia_local, gain.moneda_local)})
             </strong>
             .
           </p>
@@ -257,7 +258,7 @@ export function Money() {
       )}
       <section className="history">
         <div className="sectionTitle">
-          <h2>Movimientos desde {month}</h2>
+          <h2>Movimientos desde {monthLabel(month)}</h2>
         </div>
         {moves.map((m) => (
           <div className="row static" key={m.id}>

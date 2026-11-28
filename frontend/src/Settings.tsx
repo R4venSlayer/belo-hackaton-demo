@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { api, date, message } from "./api";
 import { Notice } from "./App";
+import { time } from "./formato";
 
 // §5.8 preferencias y §8.1, 8.2, 8.4 vinculación de Telegram.
 type Prefs = { ocultar_montos_telegram: boolean; umbral_alerta_usd: number | null; idioma: string };
@@ -91,8 +92,7 @@ export function Settings() {
                     Abrir Telegram
                   </a>
                   <small>
-                    El enlace sirve una sola vez y vence a las{" "}
-                    {new Date(invite.expira_en).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}.
+                    El enlace sirve una sola vez y vence a las {time(invite.expira_en)}.
                   </small>
                   <button disabled={busy} onClick={() => run(load)}>
                     Ya lo vinculé

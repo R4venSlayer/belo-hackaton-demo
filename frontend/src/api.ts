@@ -118,7 +118,7 @@ export const message = (e: unknown) =>
   e instanceof ApiError
     ? e.message
     : "No pudimos conectar. Comprueba tu conexión y vuelve a intentar.";
-export type User = { id: string; nombre: string };
+export type User = { id: string; nombre: string; pais?: string };
 export type Dest = {
   id: string;
   nombre: string;
@@ -198,16 +198,9 @@ export function remember(user: string, rec: RecordInfo) {
     ),
   );
 }
-export const money = (n: number, c: string) =>
-  new Intl.NumberFormat("es-CO", { maximumFractionDigits: 6 }).format(n) +
-  " " +
-  c;
-export const date = (s: string) =>
-  new Intl.DateTimeFormat("es-CO", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(new Date(s));
+// Formato regional en un solo módulo (montos, tasas, fechas). Se reexporta para no cambiar
+// los imports existentes.
+export { money, date } from "./formato";
 export const states: Record<string, string> = {
   completada: "Dinero acreditado",
   pendiente: "Envío solicitado",

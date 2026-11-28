@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { api, ApiError, go, message, money } from "./api";
+import { api, ApiError, date, go, message, money } from "./api";
+import { month, percent } from "./formato";
 import type { MessageDraft } from "./ClipboardAction";
 
 /*
@@ -54,8 +55,6 @@ const SCREENS: Record<string, [string, string]> = {
   ajustes: ["/ajustes", "Ajustes"],
 };
 const HELLO = "Hola, soy tu asistente de Mándale. Te ayudo con tu dinero, tus envíos y la app. ¿En qué te ayudo?";
-const fmtMonth = (m: string) =>
-  new Intl.DateTimeFormat("es-CO", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(m + "-01T12:00:00Z"));
 
 export function Chat({ onDraft, onClose }: { onDraft: (d: MessageDraft) => void; onClose?: () => void }) {
   const [open, setOpen] = useState(false),
@@ -114,7 +113,7 @@ export function Chat({ onDraft, onClose }: { onDraft: (d: MessageDraft) => void;
           comisiones: number;
         }>("/me/resumen" + (p.mes ? "?mes=" + p.mes : ""));
         say({
-          text: `En ${fmtMonth(r.mes)}:`,
+          text: `En ${month(r.mes)}:`,
           lines: [
             `Recibiste ${money(r.recibido, "USD")} (${r.n_recibidos})`,
             `Enviaste ${money(r.enviado, "USD")} en ${r.n_envios} envíos, con ${money(r.comisiones, "USD")} de comisiones`,
@@ -135,7 +134,7 @@ export function Chat({ onDraft, onClose }: { onDraft: (d: MessageDraft) => void;
                 text: "Tus últimos movimientos:",
                 lines: r.movimientos.map(
                   (m) =>
-                    `${new Date(m.fecha).toLocaleDateString("es-CO", { day: "numeric", month: "short" })} · ${m.descripcion}: ${m.monto > 0 ? "+" : ""}${money(m.monto, m.moneda)}`,
+                    `${date(m.fecha)} · ${m.descripcion}: ${m.monto > 0 ? "+" : ""}${money(m.monto, m.moneda)}`,
                 ),
               }
             : { text: "No encontré movimientos con ese filtro." },
@@ -154,7 +153,7 @@ export function Chat({ onDraft, onClose }: { onDraft: (d: MessageDraft) => void;
         say(
           r.guardado_usd > 0
             ? {
-                text: `Guardaste ${money(r.guardado_usd, "USD")} usando ${money(r.pesos_usados, r.moneda_local)}. Hoy valen ${money(r.valor_hoy_local, r.moneda_local)}: ${r.diferencia_pct >= 0 ? "+" : ""}${r.diferencia_pct}%.`,
+                text: `Guardaste ${money(r.guardado_usd, "USD")} usando ${money(r.pesos_usados, r.moneda_local)}. Hoy valen ${money(r.valor_hoy_local, r.moneda_local)}: ${r.diferencia_pct >= 0 ? "+" : ""}${percent(r.diferencia_pct)}.`,
                 lines: [`Supuesto: ${r.supuesto}.`],
               }
             : { text: "Todavía no tienes ahorros en dólares para comparar." },
@@ -362,7 +361,15 @@ export function Chat({ onDraft, onClose }: { onDraft: (d: MessageDraft) => void;
         aria-controls="asistente"
         onClick={() => setOpen(!open)}
       >
-        {open ? "✕" : "💬"}
+        {open ? (
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+          </svg>
+        ) : (
+          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+            <path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9.6 9.6 0 0 1-4.3-1L3 20l1.2-4A8.3 8.3 0 0 1 3 11.5a8.4 8.4 0 0 1 9-8.4 8.4 8.4 0 0 1 9 8.4Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+          </svg>
+        )}
       </button>
       {open && (
         <section id="asistente" className="chatPanel" role="dialog" aria-label="Asistente de Mándale">
@@ -425,7 +432,9 @@ export function Chat({ onDraft, onClose }: { onDraft: (d: MessageDraft) => void;
               }}
             />
             <button className="primary" disabled={busy || !text.trim()} aria-label="Enviar mensaje">
-              ➤
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                <path d="M4 12l16-8-6 8 6 8-16-8Z" fill="currentColor" />
+              </svg>
             </button>
           </form>
         </section>

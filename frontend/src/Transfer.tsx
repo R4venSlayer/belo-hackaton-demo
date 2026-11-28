@@ -18,6 +18,7 @@ import {
   User,
 } from "./api";
 import type { MessageDraft } from "./ClipboardAction";
+import { amountInput, dateTime, rate, time } from "./formato";
 import { Notice, Status } from "./App";
 
 const available: Record<string, string[]> = {
@@ -73,12 +74,7 @@ export function Send({
     [country, setCountry] = useState(draft ? draft.datos.pais || "" : "CO"),
     [dest, setDest] = useState<Dest | null>(null);
   const [amount, setAmount] = useState(
-      draft
-        ? (draft.datos.monto?.toLocaleString("es-CO", {
-            useGrouping: false,
-            maximumFractionDigits: 6,
-          }) ?? "")
-        : prev?.amount || "450.000",
+      draft ? amountInput(draft.datos.monto) : prev?.amount || "450.000",
     ),
     [name, setName] = useState(draft?.datos.nombre || ""),
     [account, setAccount] = useState(draft?.datos.clave || ""),
@@ -267,9 +263,11 @@ export function Send({
         <h1>
           {quote
             ? "Revisa tu cotización."
-            : draft
-              ? "Revisa los datos del mensaje."
-              : "¿Cuánto quieres que reciba?"}
+            : draft?.origen === "chat"
+              ? "Revisa los datos del envío."
+              : draft
+                ? "Revisa los datos del mensaje."
+                : "¿Cuánto quieres que reciba?"}
         </h1>
       </div>
       <div className="grid">
@@ -279,9 +277,11 @@ export function Send({
               {draft && (
                 <>
                   <p className="info">
-                    {draft.fuente === "local"
-                      ? "El lector local preparó este borrador."
-                      : "El agente preparó este borrador."}{" "}
+                    {draft.origen === "chat"
+                      ? "El asistente preparó este borrador."
+                      : draft.fuente === "local"
+                        ? "El lector local preparó este borrador."
+                        : "El agente preparó este borrador."}{" "}
                     Revisa el monto y la cuenta, y completa los datos que
                     falten.
                   </p>
@@ -498,7 +498,7 @@ export function Send({
               ))}
               <Line
                 name="Tipo de cambio"
-                value={"1 USD = " + money(quote.tasa, currency)}
+                value={"1 USD = " + rate(quote.tasa) + " " + currency}
               />
               {chosen && quote.referencia_banco_tradicional && (
                 <p className="savings">
@@ -607,7 +607,7 @@ export function Tracking({ id, user }: { id: string; user: User }) {
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [expired, setExpired] = useState(false),
-    [purpose, setPurpose] = useState("familia"),
+    [purpose, setPurpose] = useState(""),
     [uncertain, setUncertain] = useState(false),
     [part, setPart] = useState(""),
     [outcome, setOutcome] = useState("");
@@ -706,11 +706,7 @@ export function Tracking({ id, user }: { id: string; user: User }) {
           " ahora. El resto (" +
           money(r.resto.monto_usd, "USD") +
           ") queda en pausa hasta " +
-          new Date(r.resto.disponible_desde).toLocaleString("es-CO", {
-            dateStyle: "short",
-            timeStyle: "short",
-            hourCycle: "h23",
-          }),
+          dateTime(r.resto.disponible_desde),
       );
       await refresh();
     } catch (e) {
@@ -774,7 +770,8 @@ export function Tracking({ id, user }: { id: string; user: User }) {
             </h2>
             {pending &&
               rec?.requested !== undefined &&
-              rec.requested !== op.resumen.monto_destino && (
+              Math.abs(rec.requested - op.resumen.monto_destino) >
+                Math.max(0.25, Math.abs(rec.requested) * 0.005) && (
                 <p className="info">
                   Pediste {money(rec.requested, op.resumen.moneda_destino)}. Al
                   evaluar el envío, el proveedor actualizó el monto que recibirá{" "}
@@ -808,30 +805,22 @@ export function Tracking({ id, user }: { id: string; user: User }) {
             {op.completada_en && (
               <Line
                 name="Fecha de acreditación"
-                value={date(op.completada_en)}
+                value={dateTime(op.completada_en)}
               />
             )}
             <Line name="Referencia" value={id} />
             {pending && rec && (
               <Line
                 name="Confirmar antes de"
-                value={new Date(
-                  Date.parse(rec.date) + 1800000,
-                ).toLocaleTimeString("es-CO", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
+                value={time(
+                  new Date(Date.parse(rec.date) + 1800000).toISOString(),
+                )}
               />
             )}
             {paused && op.disponible_desde && (
               <p className="info">
-                Puedes confirmar desde el{" "}
-                {new Date(op.disponible_desde).toLocaleString("es-CO", {
-                  dateStyle: "short",
-                  timeStyle: "short",
-            hourCycle: "h23",
-                })}
-                . El envío requiere tu confirmación.
+                Puedes confirmar desde el {dateTime(op.disponible_desde)}. El
+                envío requiere tu confirmación.
               </p>
             )}
             {(pending || paused) &&
@@ -866,8 +855,12 @@ export function Tracking({ id, user }: { id: string; user: User }) {
                         ¿Para qué es el envío?
                         <select
                           value={purpose}
+                          required
                           onChange={(e) => setPurpose(e.target.value)}
                         >
+                          <option value="" disabled>
+                            Elige
+                          </option>
                           {Object.entries(purposes).map(([k, v]) => (
                             <option key={k} value={k}>
                               {v}
@@ -876,7 +869,7 @@ export function Tracking({ id, user }: { id: string; user: User }) {
                         </select>
                       </label>
                       <button
-                        disabled={busy}
+                        disabled={busy || !purpose}
                         className="primary"
                         onClick={() => act("proposito")}
                       >
