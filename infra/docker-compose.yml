@@ -67,6 +67,9 @@ services:
   web:
     build:
       context: ../frontend
+      args:
+        # Pista de acceso para el jurado; infra/desplegar.sh la toma de env/app.env.
+        VITE_DEMO_PASSWORD: ${VITE_DEMO_PASSWORD:-}
     environment:
       - DOMINIO=${DOMINIO:-:80}   # sin secretos; se toma de infra/.env
     ports:

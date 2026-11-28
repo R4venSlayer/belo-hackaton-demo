@@ -383,6 +383,20 @@ input[aria-invalid="true"] {
   color: var(--violet);
   font-size: 0.85rem;
 }
+.entryForm .demoHint {
+  margin: -4px 0 14px;
+  font-size: 0.86rem;
+  color: #5d5a70;
+}
+.entryForm .demoHint code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: #f1eee4;
+  border: 1px solid #d9d4c3;
+  border-radius: 6px;
+  padding: 2px 7px;
+  color: var(--ink);
+  user-select: all;
+}
 .primary {
   display: block;
   background: var(--violet);

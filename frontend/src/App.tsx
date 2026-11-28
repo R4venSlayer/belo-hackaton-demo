@@ -75,6 +75,8 @@ function Entry({ done }: { done: () => Promise<void> }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [visible, setVisible] = useState(false);
+  // Solo se define cuando la demo se compila para el jurado (infra/desplegar.sh).
+  const demo = import.meta.env.VITE_DEMO_PASSWORD as string | undefined;
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy) return;
@@ -139,6 +141,11 @@ function Entry({ done }: { done: () => Promise<void> }) {
             </button>
           </span>
         </label>
+        {demo ? (
+          <p className="demoHint">
+            Acceso de la demo: la contraseña es <code>{demo}</code>
+          </p>
+        ) : null}
         <Notice text={error} />
         <button className="primary" disabled={busy}>
           {busy ? "Ingresando…" : "Iniciar sesión"}
