@@ -60,14 +60,14 @@ def test_indice_tasa_vigente(conn):
 
 
 def test_usdt_cabe_y_claves_foraneas(conn):
-    conn.execute("INSERT INTO mandale.moneda VALUES ('USDT', 'Tether', 6, true)")
+    conn.execute("INSERT INTO mandale.moneda VALUES ('USDT', 'Tether', 6, true) ON CONFLICT DO NOTHING")
     conn.execute("INSERT INTO mandale.pais VALUES ('ZZ', 'Prueba', 'USDT', true)")
     with pytest.raises(psycopg.errors.ForeignKeyViolation):
         conn.execute("INSERT INTO mandale.pais VALUES ('ZY', 'Prueba', 'XXX', true)")
 
 
 def test_tasa_duplicada_rechazada(conn):
-    conn.execute("INSERT INTO mandale.moneda VALUES ('ARS', 'Peso', 2, false)")
+    conn.execute("INSERT INTO mandale.moneda VALUES ('ARS', 'Peso', 2, false) ON CONFLICT DO NOTHING")
     insertar = ("INSERT INTO mandale.tasa_cambio (moneda, unidades_por_usd, vigente_desde, fuente) "
                 "VALUES ('ARS', 1400, '2026-11-01T00:00:00Z', 'simulada')")
     conn.execute(insertar)
@@ -93,3 +93,62 @@ def test_scripts_en_orden_numerico(tmp_path):
     for n in ("100_c.sql", "020_b.sql", "000_a.sql", "notas.txt"):
         (tmp_path / n).write_text("", encoding="utf-8")
     assert [p.name for p in crear_bd.scripts(tmp_path)] == ["000_a.sql", "020_b.sql", "100_c.sql"]
+
+
+# =============================================================================
+# Hito 6: datos de referencia (080_datos_referencia.sql)
+# =============================================================================
+
+PAISES = {"AR", "BO", "BR", "CL", "CO", "PE"}
+MONEDAS = {"USD", "USDT", "ARS", "BOB", "BRL", "CLP", "COP", "PEN"}
+CATEGORIAS = {"envios", "arriendo", "servicios", "compras", "suscripciones", "ingresos", "conversiones"}
+
+
+def conteos(conn):
+    return tuple(conn.execute(f"SELECT count(*) FROM mandale.{t}").fetchone()[0]
+                 for t in ("pais", "moneda", "categoria"))
+
+
+def test_6_paises_8_monedas_7_categorias(conn):
+    assert conteos(conn) == (6, 8, 7)
+    assert {f[0] for f in conn.execute("SELECT codigo FROM mandale.pais")} == PAISES
+    assert {f[0] for f in conn.execute("SELECT codigo FROM mandale.moneda")} == MONEDAS
+    assert {f[0] for f in conn.execute("SELECT codigo FROM mandale.categoria")} == CATEGORIAS
+
+
+def test_ejecutar_dos_veces_no_duplica(bd_prueba):
+    conninfo, nombre = bd_prueba
+    crear_bd.aplicar(conninfo, nombre)
+    crear_bd.aplicar(conninfo, nombre)
+    with psycopg.connect(conninfo) as c:
+        assert conteos(c) == (6, 8, 7)
+
+
+def test_monedas_del_plan(conn):
+    monedas = {f[0]: f[1:] for f in conn.execute("SELECT codigo, decimales, es_digital FROM mandale.moneda")}
+    assert monedas["USD"] == (2, False)
+    assert monedas["USDT"] == (6, True)  # dólar digital
+
+
+def test_cada_pais_usa_su_moneda_local(conn):
+    assert dict(conn.execute("SELECT codigo, moneda_local FROM mandale.pais").fetchall()) == {
+        "AR": "ARS", "BO": "BOB", "BR": "BRL", "CL": "CLP", "CO": "COP", "PE": "PEN"}
+
+
+@pytest.mark.parametrize("tabla, consulta", [
+    ("pais", "SELECT codigo, nombre, moneda_local, activo::text FROM mandale.pais"),
+    ("moneda", "SELECT codigo, nombre, decimales::text, es_digital::text FROM mandale.moneda"),
+    ("categoria", "SELECT codigo, nombre FROM mandale.categoria"),
+])
+def test_coincide_con_los_csv_de_la_semilla(conn, tabla, consulta):
+    """Mismos valores que ml/data/semilla: así el Hito 7 (ON CONFLICT DO NOTHING) no deja diferencias."""
+    import csv
+    import os
+    from pathlib import Path
+
+    carpeta = os.environ.get("SEMILLA_PATH")
+    if not carpeta or not (Path(carpeta) / f"{tabla}.csv").exists():
+        pytest.skip("falta semilla")
+    with open(Path(carpeta) / f"{tabla}.csv", encoding="utf-8", newline="") as f:
+        esperado = {tuple(fila.values()) for fila in csv.DictReader(f)}
+    assert set(conn.execute(consulta).fetchall()) == esperado

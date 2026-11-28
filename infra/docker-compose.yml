@@ -55,11 +55,14 @@ services:
       context: ../db
       dockerfile: Dockerfile.pruebas
     env_file: .env
+    environment:
+      - SEMILLA_PATH=/semilla
     depends_on:
       db:
         condition: service_healthy
     volumes:
       - ../db:/db:ro
+      - ../ml/data/semilla:/semilla:ro
 
   web:
     build:

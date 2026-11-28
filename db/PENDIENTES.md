@@ -135,6 +135,19 @@ Decisiones abiertas y diferencias con docs/modelo_datos.md.
   → Confirmar si debe ser uno solo por persona.
 - `reporte_fraude.csv` del set completo: 227 filas, todas `sintetico`, tipos válidos.
 
+## Hito 6 (datos de referencia)
+
+- **Valores copiados de `ml/data/semilla/{moneda,pais,categoria}.csv`** (iguales en el set completo),
+  incluidos los nombres con tilde y los decimales. Una prueba compara la base con los CSV fila por
+  fila, así que si el generador cambia un nombre, la prueba avisa.
+- **Decimales:** el plan fija USD = 2 y USDT = 6; para el resto se tomó el CSV: `CLP` = 0 y las demás = 2.
+- **`ON CONFLICT DO NOTHING`:** si alguien cambia un nombre a mano en la base, volver a ejecutar el
+  script no lo pisa. Para corregir un valor de referencia hace falta un `UPDATE` explícito.
+- **Pruebas de los hitos 1 a 5** que insertaban `USDT`/`ARS` ahora usan `ON CONFLICT DO NOTHING`
+  (esos datos ya los inserta 080).
+- **`pruebas_db` monta la semilla** en `/semilla` (solo lectura, `SEMILLA_PATH=/semilla`): la usan esta
+  prueba y las del Hito 7.
+
 ## Indicaciones para hitos siguientes
 
 - **Hito 7:** `pais`, `moneda` y `categoria` también vienen en CSV: cargarlas con
