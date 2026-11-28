@@ -1,0 +1,183 @@
+const base = (import.meta.env.VITE_API_URL || "/api").replace(/\/$/, "");
+let access = "";
+let renewal: Promise<boolean> | undefined;
+export class ApiError extends Error {
+  constructor(
+    public code: string,
+    message: string,
+    public details: Record<string, unknown> = {},
+    public status?: number,
+  ) {
+    super(message);
+  }
+}
+async function request<T>(path: string, data?: unknown): Promise<T> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (path.startsWith("/auth/")) headers["X-Requested-With"] = "mandale-pwa";
+  else if (access) headers.Authorization = "Bearer " + access;
+  if (data !== undefined) headers["Content-Type"] = "application/json";
+  const r = await fetch(base + path, {
+    method: data === undefined ? "GET" : "POST",
+    headers,
+    credentials: "same-origin",
+    cache: "no-store",
+    body: data === undefined ? undefined : JSON.stringify(data),
+  });
+  if (r.status === 204) return undefined as T;
+  const json = await r.json().catch(() => ({}));
+  if (!r.ok)
+    throw new ApiError(
+      json.error || "servicio",
+      json.mensaje || "El servicio no respondió. Intenta de nuevo.",
+      json.detalles,
+      r.status,
+    );
+  return json;
+}
+export function renew() {
+  if (!renewal)
+    renewal = request<{ access: string }>("/auth/token/renovar", {})
+      .then((r) => {
+        access = r.access;
+        return true;
+      })
+      .catch((e) => {
+        if (e instanceof ApiError && e.code === "sesion_expirada") {
+          access = "";
+          return false;
+        }
+        throw e;
+      })
+      .finally(() => {
+        renewal = undefined;
+      });
+  return renewal;
+}
+export async function api<T>(path: string, data?: unknown): Promise<T> {
+  try {
+    return await request<T>(path, data);
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.code !== "token_expirado") throw e;
+    if (await renew()) return request<T>(path, data);
+    window.dispatchEvent(new Event("sesion-vencida"));
+    throw e;
+  }
+}
+export async function login(email: string, password: string) {
+  const r = await request<{ access: string }>("/auth/token", {
+    email,
+    password,
+  });
+  access = r.access;
+}
+export async function logout() {
+  await request("/auth/salir", {});
+  access = "";
+}
+export const message = (e: unknown) =>
+  e instanceof ApiError
+    ? e.message
+    : "No pudimos conectar. Comprueba tu conexión y vuelve a intentar.";
+export type User = { id: string; nombre: string };
+export type Dest = {
+  id: string;
+  nombre: string;
+  pais: string;
+  moneda: string;
+  metodo: string;
+  identificador: string;
+};
+export type Country = { codigo: string; nombre: string; moneda_local: string };
+export type Route = {
+  ruta: string;
+  comision_usd: number;
+  monto_destino: number;
+  llega_en: string;
+  disponible?: boolean;
+  recomendada: boolean;
+  avisos?: { texto: string }[];
+};
+export type Quote = {
+  monto_usd: number;
+  tasa: number;
+  moneda_destino: string;
+  rutas: Route[];
+  recarga: { necesaria: boolean; desde_moneda: string; monto_local: number };
+};
+export type Op = {
+  operacion_id: string;
+  estado: string;
+  disponible_desde?: string;
+  completada_en?: string;
+  riesgo: null | {
+    pedir_proposito: boolean;
+    nivel: string;
+    opciones: string[];
+    senales: string[];
+  };
+  resumen: {
+    destinatario_id: string;
+    monto_usd: number;
+    comision_usd: number;
+    monto_destino: number;
+    moneda_destino: string;
+    ruta: string;
+    recarga_usd: number;
+  };
+};
+export type RecordInfo = {
+  id: string;
+  key: string;
+  date: string;
+  amount: string;
+  dest: string;
+  old?: number;
+  oldFee?: number;
+  requested?: number;
+};
+export function records(user: string): RecordInfo[] {
+  try {
+    return JSON.parse(localStorage.getItem("mandale.envios." + user) || "[]");
+  } catch {
+    return [];
+  }
+}
+export function remember(user: string, rec: RecordInfo) {
+  localStorage.setItem(
+    "mandale.envios." + user,
+    JSON.stringify(
+      [rec, ...records(user).filter((x) => x.id !== rec.id)].slice(0, 50),
+    ),
+  );
+}
+export const money = (n: number, c: string) =>
+  new Intl.NumberFormat("es-CO", { maximumFractionDigits: 6 }).format(n) +
+  " " +
+  c;
+export const date = (s: string) =>
+  new Intl.DateTimeFormat("es-CO", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(s));
+export const states: Record<string, string> = {
+  completada: "Dinero acreditado",
+  pendiente: "Envío solicitado",
+  pausada: "En pausa",
+  fallida: "Envío fallido",
+  cancelada: "Cancelado",
+};
+export const methods: Record<string, string> = {
+  billetera: "Billetera digital",
+  cuenta_bancaria: "Cuenta bancaria",
+  qr: "Código QR",
+};
+export const paths: Record<string, string> = {
+  dolar_digital_qr: "Dólar digital",
+  transferencia_bancaria: "Transferencia bancaria",
+};
+export function go(path: string) {
+  history.pushState({}, "", path);
+  window.dispatchEvent(new Event("popstate"));
+  window.scrollTo(0, 0);
+}

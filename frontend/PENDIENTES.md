@@ -1,0 +1,11 @@
+# PWA de envíos
+
+## Contratos disponibles
+
+- La PWA usa la API del mismo origen bajo `/api`. En desarrollo, Vite reenvía esas llamadas al Caddy local. Se puede configurar otra base con `VITE_API_URL` al compilar.
+- La persona inicia sesión con la cuenta demo y la contraseña de `DEMO_PASSWORD`. El acceso JWT vive en memoria. La renovación usa la cookie segura del backend y una promesa compartida.
+- La cotización empieza con `modo: recibe`. La evaluación recibe `monto_usd` y vuelve a cotizar. El monto definitivo de destino se presenta antes de confirmar. Los importes en USD y la comisión aparecen desglosados porque la API devuelve ambos valores por separado.
+- La transferencia pendiente vence a los 30 minutos según §7.1. El detalle no incluye la fecha de creación ni el vencimiento del pendiente. Para envíos iniciados aquí, el navegador estima el límite desde la evaluación. El servidor decide si admite la confirmación. Actualizar la cotización cancela el pendiente anterior y conserva el monto y el destinatario.
+- El historial de movimientos devuelve solo operaciones completadas. La PWA complementa el historial con las referencias creadas por la persona en este navegador y consulta el estado de cada una al backend. Para retomar pendientes en otro dispositivo haría falta un listado autenticado de operaciones pendientes y un mecanismo para confirmar allí con la clave original.
+- El bot dispone de interpretación de consultas de gestión. Falta un contrato PWA para interpretar pedidos de remesa en lenguaje natural.
+- El proveedor es simulado. Un envío completado representa una acreditación dentro de la demo.

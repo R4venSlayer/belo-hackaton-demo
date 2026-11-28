@@ -1,26 +1,428 @@
-import { useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import {
+  api,
+  ApiError,
+  date,
+  Dest,
+  go,
+  login,
+  logout,
+  message,
+  money,
+  Op,
+  records,
+  renew,
+  states,
+  User,
+} from "./api";
+import { Send, Tracking } from "./Transfer";
+import "./style.css";
 
-const API_URL = import.meta.env.VITE_API_URL ?? "/api";
-
-type Estado = "cargando" | "ok" | "error";
-
-export default function App() {
-  const [estado, setEstado] = useState<Estado>("cargando");
-
-  useEffect(() => {
-    fetch(`${API_URL}/salud`)
-      .then((r) => r.json())
-      .then((d) => setEstado(d.ok ? "ok" : "error"))
-      .catch(() => setEstado("error"));
-  }, []);
-
+function Mark() {
   return (
-    <main style={{ fontFamily: "system-ui, sans-serif", padding: 16, maxWidth: 480, margin: "0 auto" }}>
-      <h1>Mándale</h1>
-      <p>
-        Backend:{" "}
-        {estado === "cargando" ? "verificando…" : estado === "ok" ? "en línea ✅" : "sin conexión ⚠️"}
-      </p>
-    </main>
+    <span className="mark" aria-hidden="true">
+      <i />
+      <i />
+      <i />
+    </span>
+  );
+}
+export function Art() {
+  return (
+    <div className="art" aria-hidden="true">
+      <div className="globe">
+        <i />
+        <i />
+        <i />
+        <b />
+        <b />
+      </div>
+      <div className="orbit" />
+      <div className="plane">
+        <i />
+        <b />
+      </div>
+      <span className="spark a">✦</span>
+      <span className="spark b">✧</span>
+    </div>
+  );
+}
+export function Status({ state }: { state: string }) {
+  return (
+    <span className={"status " + state}>
+      {state === "completada"
+        ? "✓"
+        : state === "pendiente" || state === "pausada"
+          ? "◷"
+          : "•"}{" "}
+      {states[state] || state}
+    </span>
+  );
+}
+export function Notice({ text }: { text: string }) {
+  return text ? (
+    <p role="alert" className="notice">
+      {text}
+    </p>
+  ) : null;
+}
+function Entry({ done }: { done: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState(""),
+    [visible, setVisible] = useState(false);
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (busy) return;
+    const data = new FormData(e.currentTarget);
+    setBusy(true);
+    setError("");
+    try {
+      await login(String(data.get("email")), String(data.get("password")));
+      await done();
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="entry">
+      <div className="entryHero">
+        <div className="kicker light">Billetera internacional</div>
+        <h1>
+          Tu dinero,
+          <br />
+          <em>más cerca.</em>
+        </h1>
+        <p>Envía dinero y consulta cuándo llega a su destino.</p>
+        <Art />
+        <div className="ticket">
+          <span>
+            Origen <b>USD</b>
+          </span>
+          <i>········· ✈ ·········</i>
+          <span>
+            Destino <b>COP</b>
+          </span>
+        </div>
+      </div>
+      <form className="entryForm" onSubmit={submit}>
+        <div className="kicker">Acceso a la demo</div>
+        <h2>Hola de nuevo.</h2>
+        <p>Ingresa para consultar tu saldo y hacer un envío simulado.</p>
+        <label>
+          Correo electrónico
+          <input
+            name="email"
+            type="email"
+            autoComplete="username"
+            required
+            defaultValue="valeria@demo.mandale.test"
+          />
+        </label>
+        <label>
+          Contraseña
+          <span className="password">
+            <input
+              autoComplete="current-password"
+              type={visible ? "text" : "password"}
+              name="password"
+              required
+            />
+            <button type="button" onClick={() => setVisible(!visible)}>
+              {visible ? "Ocultar" : "Ver"}
+            </button>
+          </span>
+        </label>
+        <Notice text={error} />
+        <button className="primary" disabled={busy}>
+          {busy ? "Ingresando…" : "Iniciar sesión"}
+        </button>
+      </form>
+    </section>
+  );
+}
+type Row = { id: string; fecha: string; nombre: string; op: Op };
+function Home({ user, all }: { user: User; all: boolean }) {
+  const [rows, setRows] = useState<Row[]>([]),
+    [balance, setBalance] = useState<number>(),
+    [cursor, setCursor] = useState<string | null>(null),
+    [error, setError] = useState(""),
+    [loading, setLoading] = useState(true),
+    [retry, setRetry] = useState(0);
+  const nextLock = useRef(false);
+  async function page(c: string | null) {
+    const r = await api<{
+      movimientos: { id: string; fecha: string; contraparte: string }[];
+      siguiente_cursor: string | null;
+    }>(
+      "/me/movimientos?tipo=envio&limite=" +
+        (all ? 12 : 4) +
+        (c ? "&cursor=" + encodeURIComponent(c) : ""),
+    );
+    const list = await Promise.all(
+      r.movimientos.map(async (m) => ({
+        ...m,
+        nombre: m.contraparte,
+        op: await api<Op>("/envios/" + m.id),
+      })),
+    );
+    return { list, cursor: r.siguiente_cursor };
+  }
+  useEffect(() => {
+    let live = true;
+    setLoading(true);
+    setError("");
+    (async () => {
+      const [s, p, d] = await Promise.all([
+        api<{ cuentas: { moneda: string; saldo: number }[] }>("/me/saldo"),
+        page(null),
+        api<{ destinatarios: Dest[] }>("/destinatarios"),
+      ]);
+      const more = await Promise.all(
+        records(user.id)
+          .filter((x) => !p.list.some((y) => y.id === x.id))
+          .map(async (x) => {
+            try {
+              const op = await api<Op>("/envios/" + x.id);
+              return {
+                id: x.id,
+                fecha: x.date,
+                nombre:
+                  d.destinatarios.find(
+                    (y) => y.id === op.resumen.destinatario_id,
+                  )?.nombre || "Destinatario",
+                op,
+              };
+            } catch (e) {
+              if (e instanceof ApiError && e.status === 404) return null;
+              throw e;
+            }
+          }),
+      );
+      if (live) {
+        setBalance(s.cuentas.find((x) => x.moneda === "USD")?.saldo);
+        setRows(
+          [...more.filter((x): x is Row => !!x), ...p.list].sort(
+            (a, b) => Date.parse(b.fecha) - Date.parse(a.fecha),
+          ),
+        );
+        setCursor(p.cursor);
+      }
+    })()
+      .catch((e) => {
+        if (live) setError(message(e));
+      })
+      .finally(() => {
+        if (live) setLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [user.id, all, retry]);
+  async function next() {
+    if (nextLock.current || !cursor) return;
+    nextLock.current = true;
+    setLoading(true);
+    try {
+      const p = await page(cursor);
+      setRows((old) => [
+        ...old,
+        ...p.list.filter((x) => !old.some((y) => y.id === x.id)),
+      ]);
+      setCursor(p.cursor);
+      setError("");
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setLoading(false);
+      nextLock.current = false;
+    }
+  }
+  const pending = rows.find((x) =>
+    ["pendiente", "pausada"].includes(x.op.estado),
+  );
+  return (
+    <>
+      <div className="heading">
+        <div className="kicker">Mi billetera</div>
+        <h1>
+          {all
+            ? "Historial de envíos"
+            : "Hola, " + user.nombre.split(" ")[0] + "."}
+        </h1>
+      </div>
+      {!all && (
+        <section className="balance">
+          <div>
+            <span>Saldo disponible</span>
+            <h2>{balance === undefined ? "—" : money(balance, "USD")}</h2>
+            <button className="primary" onClick={() => go("/enviar")}>
+              Enviar dinero
+            </button>
+          </div>
+          <Art />
+        </section>
+      )}
+      {pending && (
+        <button className="resume" onClick={() => go("/envios/" + pending.id)}>
+          ◷　Retomar envío a {pending.nombre}
+        </button>
+      )}
+      <section className="history">
+        <div className="sectionTitle">
+          <h2>{all ? "Tus transferencias" : "Últimos envíos"}</h2>
+          {!all && (
+            <button className="link" onClick={() => go("/historial")}>
+              Ver historial
+            </button>
+          )}
+        </div>
+        <Notice text={error} />
+        {error && (
+          <button onClick={() => setRetry(retry + 1)}>Reintentar</button>
+        )}
+        {(all ? rows : rows.slice(0, 4)).map((x) => (
+          <button
+            className="row"
+            key={x.id}
+            onClick={() => go("/envios/" + x.id)}
+          >
+            <span className="avatar">{x.nombre.slice(0, 1)}</span>
+            <span className="recipient">
+              <strong>{x.nombre}</strong>
+              <small>{date(x.fecha)}</small>
+            </span>
+            <span className="value">
+              <strong>
+                {money(x.op.resumen.monto_destino, x.op.resumen.moneda_destino)}
+              </strong>
+              <Status state={x.op.estado} />
+            </span>
+            <span aria-hidden="true">›</span>
+          </button>
+        ))}
+        {loading && <p role="status">Consultando tus envíos…</p>}
+        {!loading && !error && !rows.length && (
+          <p>
+            Aún no tienes envíos.{" "}
+            <button className="link" onClick={() => go("/enviar")}>
+              Hacer mi primer envío
+            </button>
+          </p>
+        )}
+        {all && cursor && (
+          <button disabled={loading} onClick={next}>
+            Ver más envíos
+          </button>
+        )}
+      </section>
+    </>
+  );
+}
+export default function App() {
+  const [path, setPath] = useState(location.pathname),
+    [user, setUser] = useState<User | null>(null),
+    [ready, setReady] = useState(false),
+    [error, setError] = useState("");
+  async function identify() {
+    setUser(await api<User>("/me"));
+  }
+  async function start() {
+    setError("");
+    setReady(false);
+    try {
+      if (await renew()) await identify();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setReady(true);
+    }
+  }
+  useEffect(() => {
+    void start();
+    const nav = () => setPath(location.pathname),
+      expired = () => setUser(null);
+    window.addEventListener("popstate", nav);
+    window.addEventListener("sesion-vencida", expired);
+    return () => {
+      window.removeEventListener("popstate", nav);
+      window.removeEventListener("sesion-vencida", expired);
+    };
+  }, []);
+  async function exit() {
+    try {
+      await logout();
+      setUser(null);
+      go("/");
+    } catch (e) {
+      setError(message(e));
+    }
+  }
+  return (
+    <>
+      <header>
+        <div className="bar">
+          <a
+            className="brand"
+            href="/"
+            onClick={(e) => {
+              e.preventDefault();
+              go("/");
+            }}
+          >
+            <Mark />
+            Mándale<span>.</span>
+          </a>
+          {user && (
+            <nav aria-label="Principal">
+              {[
+                ["/", "Inicio"],
+                ["/enviar", "Enviar"],
+                ["/historial", "Historial"],
+              ].map(([href, label]) => (
+                <a
+                  className={path === href ? "active" : ""}
+                  key={href}
+                  href={href}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    go(href);
+                  }}
+                >
+                  {label}
+                </a>
+              ))}
+            </nav>
+          )}
+          <div className="userNav">
+            <span className="demo">Demo</span>
+            {user && (
+              <button className="link" onClick={exit}>
+                Salir
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+      <main>
+        <Notice text={error} />
+        {error && <button onClick={start}>Reintentar conexión</button>}
+        {!ready ? (
+          <p role="status">Abriendo tu billetera…</p>
+        ) : !user ? (
+          <Entry done={identify} />
+        ) : path === "/enviar" ? (
+          <Send key={location.search} user={user} />
+        ) : path.startsWith("/envios/") ? (
+          <Tracking key={path} id={path.slice(8)} user={user} />
+        ) : (
+          <Home user={user} all={path === "/historial"} />
+        )}
+      </main>
+      <footer>
+        <span>Mándale</span> Entorno de simulación · Sin dinero real
+      </footer>
+    </>
   );
 }

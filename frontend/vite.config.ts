@@ -13,8 +13,8 @@ export default defineConfig({
         lang: "es",
         start_url: "/",
         display: "standalone",
-        background_color: "#ffffff",
-        theme_color: "#0f766e",
+        background_color: "#f8f7f2",
+        theme_color: "#282343",
         icons: [
           { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
           { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any maskable" },
@@ -28,6 +28,6 @@ export default defineConfig({
   ],
   server: {
     // En desarrollo (npm run dev) la API se redirige al backend local
-    proxy: { "/api": "http://localhost:8000" },
+    proxy: { "/api": "http://localhost" },
   },
 });
