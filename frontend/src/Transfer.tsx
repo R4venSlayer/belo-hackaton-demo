@@ -86,7 +86,10 @@ export function Send({
       available[country]?.[0] || "cuenta_bancaria",
     ),
     [selected, setSelected] = useState(""),
-    [pasted, setPasted] = useState(Boolean(draft?.datos.clave)),
+    // Una cuenta escrita en el chat del asistente no cuenta como pegada (R9).
+    [pasted, setPasted] = useState(
+      Boolean(draft?.datos.clave) && draft?.origen !== "chat",
+    ),
     [note, setNote] = useState(draft?.datos.proposito || "");
   const [mode, setMode] = useState(
     draft
@@ -132,7 +135,9 @@ export function Send({
         if (!live) return;
         setCountries(c.paises);
         setBook(d.destinatarios);
-        const initial = d.destinatarios.find((x) => x.id === prev?.dest);
+        const initial = d.destinatarios.find(
+          (x) => x.id === (draft?.destinatario_id || prev?.dest),
+        );
         if (initial) {
           setCountry(initial.pais);
           setSelected(initial.id);
@@ -146,7 +151,7 @@ export function Send({
     return () => {
       live = false;
     };
-  }, [retry, prev?.dest]);
+  }, [retry, prev?.dest, draft?.destinatario_id]);
   const currency =
     countries.find((p) => p.codigo === country)?.moneda_local || "—";
   const selectedDest = book.find((d) => d.id === selected),

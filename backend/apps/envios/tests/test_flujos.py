@@ -153,7 +153,8 @@ class FlujosTest(TestCase):
         self.assertEqual(self.bot.post("/api/envios/evaluar").status_code, 403)
         with patch("apps.ia.gemini_cliente.generar_json", return_value={"herramienta": "saldo"}):
             self.assertEqual(self.bot.post("/api/ia/interpretar", {"texto": "saldo"}).json()["herramienta"], "saldo")
-        self.assertEqual(self.post("ia/interpretar", {"texto": "saldo"}, 403)["error"], "prohibido")
+        with patch("apps.ia.gemini_cliente.generar_json", return_value={"herramienta": "saldo"}):
+            self.assertEqual(self.post("ia/interpretar", {"texto": "saldo"})["herramienta"], "saldo")
         self.assertTrue(self.bot.post("/api/telegram/desvincular").json()["desvinculado"])
         self.assertEqual(self.bot.post("/api/ia/interpretar", {"texto": "saldo"}).json()["error"], "no_vinculado")
         r = self.bot.post("/api/ia/analizar-estafa", {"texto": "hola"})

@@ -2,6 +2,9 @@ import { useRef, useState, type FormEvent } from "react";
 import { api, message } from "./api";
 
 export type MessageDraft = {
+  // Solo del chat del asistente: contacto guardado elegido y origen del borrador.
+  destinatario_id?: string;
+  origen?: "chat";
   datos: {
     monto: number | null;
     moneda: string | null;
@@ -11,6 +14,7 @@ export type MessageDraft = {
     proposito: string | null;
   };
   fuente: "gemini" | "local";
+  respuesta?: string | null;
   senal: {
     nivel: string;
     explicacion: string | null;

@@ -6,7 +6,7 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.cuentas.perfil import perfil_de
-from apps.telegram.permisos import Cualquiera, SoloBot, SoloPersona
+from apps.telegram.permisos import Cualquiera, PersonaOBotVinculado, SoloPersona
 
 from . import servicio
 
@@ -40,7 +40,9 @@ class InterpretarEnvioView(APIView):
 
 
 class InterpretarView(APIView):
-    permission_classes = [SoloBot]
+    """Bot vinculado o PWA (chat del asistente). Solo elige la consulta; las cifras salen de /api/me/*."""
+
+    permission_classes = [PersonaOBotVinculado]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "ia"
 

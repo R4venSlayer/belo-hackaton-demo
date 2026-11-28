@@ -16,6 +16,7 @@ import {
   states,
   User,
 } from "./api";
+import { Chat } from "./Chat";
 import { Money } from "./Money";
 import { Safety } from "./Safety";
 import { Settings } from "./Settings";
@@ -458,6 +459,15 @@ export default function App() {
           />
         )}
       </main>
+      {user && (
+        <Chat
+          key={user.id}
+          onDraft={(value) => {
+            setDraft(value);
+            go("/enviar/mensaje");
+          }}
+        />
+      )}
       <footer>
         <span>Mándale</span> Entorno de simulación · Sin dinero real
       </footer>
