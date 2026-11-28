@@ -1714,3 +1714,300 @@ textarea {
 .row:hover:not(:disabled) {
   background: transparent;
 }
+
+/* Fase 1 del envío: libreta y búsqueda */
+.contactList {
+  margin: var(--e-2) 0 var(--e-4);
+}
+.contactRow {
+  display: flex;
+  align-items: center;
+  gap: var(--e-3);
+  width: 100%;
+  min-height: 64px;
+  padding: var(--e-3) 0;
+  border: 0;
+  border-top: 1px solid var(--linea);
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+}
+.contactRow:first-child {
+  border-top: 0;
+}
+.contactRow .recipient {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.contactRow strong {
+  font-size: var(--t-body);
+  font-weight: 600;
+}
+.contactRow small {
+  color: var(--tinta-600);
+  font-size: var(--t-body-s);
+}
+.contactRow svg {
+  flex-shrink: 0;
+  color: var(--tinta-400);
+}
+.contactRow:active {
+  background: var(--tinte-neutro);
+}
+.emptyNote {
+  padding: var(--e-4) 0;
+  color: var(--tinta-600);
+}
+
+/* Fase 2: destinatario elegido y segmented Envía / Recibe */
+.recipientCard {
+  display: flex;
+  align-items: center;
+  gap: var(--e-3);
+  padding: var(--e-3);
+  margin: var(--e-3) 0;
+  border: 1px solid var(--linea);
+  border-radius: var(--r-input);
+  background: var(--tinte-neutro);
+}
+.recipientCard .recipient {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.recipientCard strong {
+  font-size: var(--t-body);
+}
+.recipientCard small {
+  color: var(--tinta-600);
+  font-size: var(--t-body-s);
+}
+.segmented {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--e-1);
+  padding: var(--e-1);
+  margin: var(--e-3) 0 var(--e-1);
+  border-radius: var(--r-accion);
+  background: var(--tinte-neutro);
+}
+.segmented button {
+  min-height: 44px;
+  padding: 0 var(--e-3);
+  border: 0;
+  border-radius: var(--r-accion);
+  background: transparent;
+  color: var(--tinta-600);
+  font-weight: 600;
+}
+.segmented button.on {
+  background: var(--superficie);
+  color: var(--tinta-900);
+  box-shadow: 0 1px 3px rgb(20 18 14 / 0.12);
+}
+.segmented button:hover:not(:disabled) {
+  background: transparent;
+}
+.segmented button.on:hover:not(:disabled) {
+  background: var(--superficie);
+}
+.fieldHelp {
+  display: block;
+  margin-top: var(--e-1);
+  color: var(--tinta-600);
+  font-size: var(--t-body-s);
+}
+
+/* RiskPanel: nivel explícito, señales y decisiones */
+.riskPanel {
+  margin: var(--e-4) 0;
+  padding: var(--e-5);
+  border: 1px solid var(--linea);
+  border-radius: var(--r-tarjeta);
+  background: var(--superficie);
+}
+.riskPanel.alto {
+  background: var(--tinte-aviso);
+  border-color: #e6d2a8;
+}
+.riskPanel.medio {
+  background: var(--tinte-neutro);
+}
+.riskPanel.bajo {
+  background: var(--tinte-positivo);
+  border-color: #cbe3d7;
+}
+.riskPanel.alto .kicker {
+  color: var(--aviso);
+}
+.riskPanel.bajo .kicker {
+  color: var(--positivo);
+}
+.riskPanel h2 {
+  margin: var(--e-1) 0 var(--e-2);
+  font-family: var(--fuente-display);
+  font-size: 1.6rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.riskPanel > p {
+  margin: 0;
+  color: var(--tinta-600);
+  font-size: var(--t-body-s);
+}
+.riskSignals {
+  list-style: none;
+  padding: 0;
+  margin: var(--e-4) 0;
+  display: grid;
+  gap: var(--e-2);
+}
+.riskSignals li {
+  display: flex;
+  gap: var(--e-2);
+  color: var(--tinta-700);
+  font-size: var(--t-body-s);
+  line-height: 1.45;
+}
+.riskDot {
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--acento);
+}
+.riskPanel.alto .riskDot {
+  background: var(--aviso);
+}
+.riskPanel.bajo .riskDot {
+  background: var(--positivo);
+}
+.riskActions {
+  display: grid;
+  gap: var(--e-2);
+  margin-top: var(--e-4);
+}
+.riskActions .primary,
+.riskActions > button {
+  width: 100%;
+}
+.riskCancel {
+  width: 100%;
+  min-height: 48px;
+  margin-top: var(--e-1);
+  border: 0;
+  background: transparent;
+  color: var(--negativo);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.riskCancel:hover:not(:disabled) {
+  background: transparent;
+  color: var(--negativo);
+}
+.riskFoot {
+  display: flex;
+  align-items: center;
+  gap: var(--e-2);
+  margin: var(--e-4) 0 0;
+  color: var(--tinta-600);
+  font-size: var(--t-body-s);
+}
+.riskFoot svg {
+  flex-shrink: 0;
+  color: var(--tinta-600);
+}
+.countdown {
+  display: grid;
+  gap: 2px;
+  padding: var(--e-1) 0 var(--e-2);
+}
+.countdown strong {
+  color: var(--tinta-900);
+  font-size: 2rem;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.countdown span {
+  color: var(--tinta-600);
+  font-size: var(--t-body-s);
+}
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+.purposeChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--e-2);
+}
+.purposeChips button {
+  min-height: 44px;
+  padding: 0 var(--e-4);
+  border: 1px solid var(--linea);
+  border-radius: var(--r-accion);
+  background: var(--superficie);
+  color: var(--tinta-900);
+  font-size: var(--t-body-s);
+}
+.purposeChips button.on {
+  background: var(--tinta-900);
+  border-color: var(--tinta-900);
+  color: var(--papel);
+}
+.purposeChips button:hover:not(:disabled) {
+  background: var(--superficie);
+}
+.purposeChips button.on:hover:not(:disabled) {
+  background: var(--tinta-900);
+}
+.partial .amount {
+  min-height: 48px;
+}
+.partial .amount input {
+  font-family: var(--fuente-ui);
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+.receiptDetails {
+  margin-top: var(--e-5);
+  border-top: 1px solid var(--linea);
+}
+.receiptActions {
+  display: grid;
+  margin-top: var(--e-4);
+  padding-top: var(--e-3);
+  border-top: 1px solid var(--linea);
+}
+.ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--e-2);
+  min-height: 48px;
+  border: 0;
+  background: transparent;
+  color: var(--tinta-900);
+  font-weight: 600;
+}
+.ghost:hover:not(:disabled) {
+  background: var(--tinte-neutro);
+}
+.amount input::placeholder {
+  color: var(--tinta-400);
+  font-weight: 400;
+}

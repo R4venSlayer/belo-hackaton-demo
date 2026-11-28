@@ -132,6 +132,9 @@ export type Dest = {
   moneda: string;
   metodo: string;
   identificador: string;
+  relacion?: string;
+  conocido?: boolean;
+  fecha_alta?: string;
 };
 export type Country = { codigo: string; nombre: string; moneda_local: string };
 export type Route = {
