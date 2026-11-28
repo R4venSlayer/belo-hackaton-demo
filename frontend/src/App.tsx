@@ -103,8 +103,16 @@ export function Art() {
         <i />
         <b />
       </div>
-      <span className="spark a">✦</span>
-      <span className="spark b">✧</span>
+      <span className="spark a" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor">
+          <path d="M12 2c.5 4.5 3.5 7.5 8 8-4.5.5-7.5 3.5-8 8-.5-4.5-3.5-7.5-8-8 4.5-.5 7.5-3.5 8-8Z" />
+        </svg>
+      </span>
+      <span className="spark b" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="1.4">
+          <path d="M12 3c.4 4 2.6 6.2 6.6 6.6-4 .4-6.2 2.6-6.6 6.6-.4-4-2.6-6.2-6.6-6.6 4-.4 6.2-2.6 6.6-6.6Z" />
+        </svg>
+      </span>
     </div>
   );
 }
@@ -163,7 +171,9 @@ function Entry({ done }: { done: () => Promise<void> }) {
           <span>
             Origen <b>USD</b>
           </span>
-          <i>········· ✈ ·········</i>
+          <i>
+            ········· <Icon name="enviar" size={14} /> ·········
+          </i>
           <span>
             Destino <b>COP</b>
           </span>
@@ -355,8 +365,8 @@ function Home({
       )}
       {paused.length > 0 && (
         <button className="resume" onClick={() => go("/envios/" + paused[0].id)}>
-          ◷　Tienes {paused.length === 1 ? "un envío" : paused.length + " envíos"} en
-          pausa
+          <Icon name="reloj" size={18} /> Tienes{" "}
+          {paused.length === 1 ? "un envío" : paused.length + " envíos"} en pausa
           {paused[0].destinatario
             ? ": " + money(paused[0].monto_origen, paused[0].moneda_origen) + " a " + paused[0].destinatario.alias
             : ""}
@@ -364,7 +374,7 @@ function Home({
       )}
       {pending && (
         <button className="resume" onClick={() => go("/envios/" + pending.id)}>
-          ◷　Retomar envío a {pending.nombre}
+          <Icon name="reloj" size={18} /> Retomar envío a {pending.nombre}
         </button>
       )}
       <section className="history">

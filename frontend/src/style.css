@@ -2075,3 +2075,15 @@ textarea {
 .receiptDetails > .line:last-child {
   border-bottom: 0;
 }
+
+.spark svg {
+  display: block;
+}
+.ticket i svg {
+  vertical-align: -2px;
+}
+.resume {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--e-2);
+}
