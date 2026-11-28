@@ -112,6 +112,29 @@ Decisiones abiertas y diferencias con docs/modelo_datos.md.
   recibe `saldo_insuficiente`, y que 10 gastos en paralelo no pierden ninguna actualización.
   Repetidas 5 veces sin fallas.
 
+## Hito 5 (riesgo y canales)
+
+- **Varias evaluaciones por operación:** el diagrama del modelo dice `OPERACION ||--o| EVALUACION_RIESGO`
+  (cero o una), pero el contrato §7.4 recalcula el riesgo al responder el propósito y devuelve un
+  `evaluacion_id` nuevo, y el modelo dice "una por cada intento de envío evaluado". Se permite más de
+  una (sin `UNIQUE (operacion_id)`) con índice `(operacion_id, creado_en DESC)` para la última (§7.9).
+  → Confirmar o corregir el diagrama.
+- **`notificacion.tipo` como valor cerrado:** `envio_entregado`, `cobro_duplicado`, `pausa_lista`
+  (los que lista el modelo). Si el bot o el backend necesitan otro, hay que agregarlo al modelo y al CHECK.
+- **`token_vinculacion.creado_en`:** agregada (el modelo pide `creado_en` en tablas transaccionales y
+  define `expira_en` como "creado + 10 min"). `CHECK (expira_en > creado_en)`.
+- **`CHECK` agregados para integridad:** `probabilidad_modelo` entre 0 y 1; forma de los JSON
+  (`reglas_cumplidas` y `senales_texto` listas, `perfil_snapshot` y `senales_comportamiento` objetos,
+  `payload` objeto); `token_hash` SHA-256 hexadecimal; en `vinculo_telegram`, `activo` equivale a no
+  tener `desvinculado_en`, y `desvinculado_en >= vinculado_en`; una notificación `enviada` lleva `enviada_en`.
+- **Índices agregados** (búsquedas del contrato): `evaluacion_riesgo (operacion_id, creado_en DESC)`,
+  `reporte_fraude (operacion_id)`, `token_vinculacion (usuario_id)`,
+  `vinculo_telegram (usuario_id) WHERE activo` (estado §8.2 y X-Chat-Id → usuario) y
+  `notificacion (usuario_id, creado_en DESC)`.
+- **Un usuario puede tener más de un vínculo activo** (con chats distintos): el modelo no lo limita.
+  → Confirmar si debe ser uno solo por persona.
+- `reporte_fraude.csv` del set completo: 227 filas, todas `sintetico`, tipos válidos.
+
 ## Indicaciones para hitos siguientes
 
 - **Hito 7:** `pais`, `moneda` y `categoria` también vienen en CSV: cargarlas con

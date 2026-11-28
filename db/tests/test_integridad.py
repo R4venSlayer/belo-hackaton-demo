@@ -336,3 +336,176 @@ def test_indices_del_hito_3(conn):
     assert "WHERE" in indices["ix_operacion_pausadas"] and "'pausada'" in indices["ix_operacion_pausadas"]
     assert "(cuenta_id, creado_en)" in indices["ix_asiento_cuenta_creado"]
     assert "(operacion_id)" in indices["ix_asiento_operacion"]
+
+
+# =============================================================================
+# Hito 5: riesgo y canales (040_riesgo.sql y 050_canales.sql)
+# =============================================================================
+
+TABLAS_HITO_5 = {"evaluacion_riesgo", "reporte_fraude", "token_vinculacion", "vinculo_telegram", "notificacion"}
+
+
+def crear_evaluacion(b, operacion_id=None, **campos):
+    from psycopg.types.json import Jsonb
+    fila = {
+        "operacion_id": operacion_id or crear_operacion(b, estado="pendiente", completada_en=None),
+        "puntaje": 85, "nivel": "alto",
+        "reglas_cumplidas": Jsonb([{"regla": "R2", "puntos": 25}]),
+        "senales_texto": Jsonb(["Agregaste a esta persona hace 4 minutos."]),
+        "probabilidad_modelo": "0.8765", "version_reglas": "reglas-v1", "version_modelo": "riesgo.joblib",
+        "perfil_snapshot": Jsonb({"promedio_usd": 200, "umbral_p95": 300, "n_envios": 11}),
+        "senales_comportamiento": Jsonb({"pego_cuenta": True, "cambios_pestana": 3}),
+    }
+    fila.update(campos)
+    columnas = ", ".join(fila)
+    marcas = ", ".join(f"%({c})s" for c in fila)
+    return b["conn"].execute(f"INSERT INTO mandale.evaluacion_riesgo ({columnas}) VALUES ({marcas}) RETURNING id",
+                             fila).fetchone()[0]
+
+
+def test_tablas_del_hito_5_existen(conn):
+    tablas = {f[0] for f in conn.execute(
+        "SELECT table_name FROM information_schema.tables WHERE table_schema = 'mandale'")}
+    assert TABLAS_HITO_5 <= tablas
+
+
+def test_evaluacion_valida_se_acepta(base_op):
+    crear_evaluacion(base_op)
+
+
+# --- Aceptación del Hito 5 ---------------------------------------------------
+
+@pytest.mark.parametrize("puntaje", [-1, 101])
+def test_puntaje_fuera_de_rango_rechazado(base_op, puntaje):
+    with pytest.raises(psycopg.errors.CheckViolation, match="ck_evaluacion_puntaje"):
+        crear_evaluacion(base_op, puntaje=puntaje)
+
+
+def crear_vinculo(conn, usuario_id, chat_id, activo=True):
+    conn.execute("INSERT INTO mandale.vinculo_telegram (usuario_id, chat_id, activo, vinculado_en, desvinculado_en) "
+                 "VALUES (%s, %s, %s, '2026-11-27T19:06:00Z', %s)",
+                 (usuario_id, chat_id, activo, None if activo else "2026-11-27T20:00:00Z"))
+
+
+def test_dos_vinculos_activos_con_el_mismo_chat_rechazados(base_op):
+    c = base_op["conn"]
+    crear_vinculo(c, base_op["usuario"], 123456789)
+    otro = crear_usuario(c, email="otro@demo.mandale.test")
+    with pytest.raises(psycopg.errors.UniqueViolation, match="uq_vinculo_chat_activo"):
+        crear_vinculo(c, otro, 123456789)
+
+
+# --- Riesgo: integridad adicional ----------------------------------------------
+
+def test_puntaje_en_los_limites_aceptado(base_op):
+    op = crear_operacion(base_op, estado="pendiente", completada_en=None)
+    crear_evaluacion(base_op, op, puntaje=0, nivel="bajo")
+    crear_evaluacion(base_op, op, puntaje=100)  # reevaluar la misma operación está permitido (§7.4)
+
+
+@pytest.mark.parametrize("campos, restriccion", [
+    ({"nivel": "critico"}, "ck_evaluacion_nivel"),
+    ({"proposito": "regalo"}, "ck_evaluacion_proposito"),
+    ({"decision": "aprobo"}, "ck_evaluacion_decision"),
+    ({"probabilidad_modelo": "1.5"}, "ck_evaluacion_probabilidad"),
+])
+def test_valores_invalidos_de_evaluacion(base_op, campos, restriccion):
+    with pytest.raises(psycopg.errors.CheckViolation, match=restriccion):
+        crear_evaluacion(base_op, **campos)
+
+
+def test_json_con_forma_incorrecta_rechazado(base_op):
+    from psycopg.types.json import Jsonb
+    with pytest.raises(psycopg.errors.CheckViolation, match="ck_evaluacion_json"):
+        crear_evaluacion(base_op, reglas_cumplidas=Jsonb({"R2": 25}))  # debe ser una lista
+
+
+def test_evaluacion_guarda_json_consultable(base_op):
+    ev = crear_evaluacion(base_op)
+    fila = base_op["conn"].execute(
+        "SELECT senales_comportamiento->>'cambios_pestana', probabilidad_modelo FROM mandale.evaluacion_riesgo "
+        "WHERE id = %s", (ev,)).fetchone()
+    assert fila[0] == "3" and str(fila[1]) == "0.8765"
+
+
+def test_reporte_de_fraude(base_op):
+    c = base_op["conn"]
+    op = crear_operacion(base_op)
+    c.execute("INSERT INTO mandale.reporte_fraude (operacion_id, origen, tipo_estafa, confirmado) "
+              "VALUES (%s, 'sintetico', 'falso_reclutador', true)", (op,))
+    with pytest.raises(psycopg.errors.CheckViolation, match="ck_reporte_tipo_estafa"):
+        c.execute("INSERT INTO mandale.reporte_fraude (operacion_id, origen, tipo_estafa, confirmado) "
+                  "VALUES (%s, 'usuario', 'phishing', false)", (op,))
+
+
+def test_reporte_con_origen_invalido_rechazado(base_op):
+    with pytest.raises(psycopg.errors.CheckViolation, match="ck_reporte_origen"):
+        base_op["conn"].execute("INSERT INTO mandale.reporte_fraude (operacion_id, origen, confirmado) "
+                                "VALUES (%s, 'banco', false)", (crear_operacion(base_op),))
+
+
+def test_indices_de_riesgo(conn):
+    indices = {f[0]: f[1] for f in conn.execute(
+        "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'mandale' AND tablename = 'evaluacion_riesgo'")}
+    assert "(nivel, creado_en)" in indices["ix_evaluacion_nivel_creado"]
+
+
+# --- Canales: integridad adicional --------------------------------------------------
+
+def test_mismo_chat_permitido_si_el_anterior_se_desvinculo(base_op):
+    c = base_op["conn"]
+    crear_vinculo(c, base_op["usuario"], 555, activo=False)
+    otro = crear_usuario(c, email="otro@demo.mandale.test")
+    crear_vinculo(c, otro, 555)
+
+
+def test_vinculo_activo_con_fecha_de_desvinculo_rechazado(base_op):
+    with pytest.raises(psycopg.errors.CheckViolation, match="ck_vinculo_activo"):
+        base_op["conn"].execute(
+            "INSERT INTO mandale.vinculo_telegram (usuario_id, chat_id, activo, vinculado_en, desvinculado_en) "
+            "VALUES (%s, 1, true, now(), now())", (base_op["usuario"],))
+
+
+def crear_token(conn, usuario_id, token_hash=HASH):
+    conn.execute("INSERT INTO mandale.token_vinculacion (usuario_id, token_hash, expira_en) "
+                 "VALUES (%s, %s, now() + interval '10 minutes')", (usuario_id, token_hash))
+
+
+def test_token_repetido_rechazado(base_op):
+    crear_token(base_op["conn"], base_op["usuario"])
+    with pytest.raises(psycopg.errors.UniqueViolation, match="uq_token_hash"):
+        crear_token(base_op["conn"], base_op["usuario"])
+
+
+def test_token_en_claro_rechazado(base_op):
+    with pytest.raises(psycopg.errors.CheckViolation, match="ck_token_hash"):
+        crear_token(base_op["conn"], base_op["usuario"], token_hash="Q2xhdmVVbmljYQ".ljust(64, "Z"))
+
+
+def test_token_que_vence_antes_de_crearse_rechazado(base_op):
+    with pytest.raises(psycopg.errors.CheckViolation, match="ck_token_vigencia"):
+        base_op["conn"].execute("INSERT INTO mandale.token_vinculacion (usuario_id, token_hash, expira_en) "
+                                "VALUES (%s, %s, now() - interval '1 minute')", (base_op["usuario"], HASH))
+
+
+def crear_notificacion(conn, usuario_id, **campos):
+    from psycopg.types.json import Jsonb
+    fila = {"usuario_id": usuario_id, "canal": "telegram", "tipo": "envio_entregado",
+            "payload": Jsonb({"destinatario": "Mamá", "moneda": "BOB"}), "estado": "pendiente"}
+    fila.update(campos)
+    conn.execute(f"INSERT INTO mandale.notificacion ({', '.join(fila)}) "
+                 f"VALUES ({', '.join(f'%({c})s' for c in fila)})", fila)
+
+
+def test_notificacion_valida_se_acepta(base_op):
+    crear_notificacion(base_op["conn"], base_op["usuario"])
+
+
+@pytest.mark.parametrize("campos, restriccion", [
+    ({"estado": "enviada"}, "ck_notificacion_enviada"),
+    ({"tipo": "promocion"}, "ck_notificacion_tipo"),
+    ({"canal": "sms"}, "ck_notificacion_canal"),
+])
+def test_notificacion_invalida_rechazada(base_op, campos, restriccion):
+    with pytest.raises(psycopg.errors.CheckViolation, match=restriccion):
+        crear_notificacion(base_op["conn"], base_op["usuario"], **campos)
