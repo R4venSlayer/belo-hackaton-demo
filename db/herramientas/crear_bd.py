@@ -56,6 +56,29 @@ def aplicar(conninfo: str, nombre_bd: str, carpeta: Path = CARPETA_SQL) -> list[
     return aplicados
 
 
+# Rol -> variable de entorno con su contraseña (db/PLAN.md, Hito 9). Sin variable, el rol queda como esté.
+CONTRASENAS = {"mandale_app": "POSTGRES_APP_PASSWORD", "mandale_lectura": "POSTGRES_LECTURA_PASSWORD"}
+
+
+def asignar_contrasenas(conninfo: str, contrasenas: dict[str, str | None]) -> list[str]:
+    """ALTER ROLE ... LOGIN PASSWORD para cada rol con contraseña. Devuelve los roles actualizados.
+
+    Nunca imprime ni registra las contraseñas. Si el rol no existe, lo informa como error.
+    """
+    actualizados = []
+    with conectar(conninfo) as conn:
+        for rol, contrasena in contrasenas.items():
+            if not contrasena:
+                continue
+            if not conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (rol,)).fetchone():
+                raise ErrorScript(f"asignar contraseñas: no existe el rol {rol}")
+            # ALTER ROLE no acepta parámetros: el valor va como literal escapado por psycopg
+            conn.execute(sql.SQL("ALTER ROLE {} WITH LOGIN PASSWORD {}").format(
+                sql.Identifier(rol), sql.Literal(contrasena)))
+            actualizados.append(rol)
+    return actualizados
+
+
 def main() -> int:
     faltan = [v for v in ("DATABASE_URL", "POSTGRES_DB") if not os.environ.get(v)]
     if faltan:
@@ -63,6 +86,8 @@ def main() -> int:
         return 1
     try:
         aplicados = aplicar(os.environ["DATABASE_URL"], os.environ["POSTGRES_DB"])
+        roles = asignar_contrasenas(os.environ["DATABASE_URL"],
+                                    {rol: os.environ.get(var) for rol, var in CONTRASENAS.items()})
     except ErrorScript as e:
         print(f"crear_bd: ERROR en {e}", file=sys.stderr)
         return 1
@@ -70,6 +95,8 @@ def main() -> int:
         print(f"crear_bd: no se pudo conectar a PostgreSQL: {str(e).strip()}", file=sys.stderr)
         return 1
     print(f"crear_bd: esquema mandale al día ({len(aplicados)} scripts: {', '.join(aplicados)})")
+    if roles:
+        print(f"crear_bd: contraseñas asignadas desde el entorno: {', '.join(roles)}")
     return 0
 
 

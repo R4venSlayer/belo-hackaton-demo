@@ -210,6 +210,22 @@ Decisiones abiertas y diferencias con docs/modelo_datos.md.
   Scan + Limit) y la alerta usa `ix_operacion_usuario_tipo_fecha`. Ningún `Seq Scan` sobre `operacion`.
   La prueba genera el set completo al vuelo (`pruebas_db` monta `ml/generar_datos.py`): suma ~25 s.
 
+## Hito 9 (roles y permisos)
+
+- **`mandale_app` sin `DELETE` ni `TRUNCATE` en ninguna tabla** (el plan exige al menos `asiento` y
+  `operacion`; el contrato no tiene endpoints que borren) y **sin `UPDATE` en `asiento`** (además del
+  trigger). → Si el backend necesita borrar algo (p. ej. tokens vencidos), otorgarlo puntualmente.
+- **`mandale_lectura`:** solo `SELECT` en las vistas `v_*`, sin `LOGIN` salvo que exista
+  `POSTGRES_LECTURA_PASSWORD` (agregada a `.env.example`).
+- **Contraseñas:** `crear_bd.py` hace `ALTER ROLE ... LOGIN PASSWORD` desde `POSTGRES_APP_PASSWORD` y
+  `POSTGRES_LECTURA_PASSWORD` en cada arranque, así cambiar la clave de `mandale_app` en `.env` ya
+  funciona sin recrear el volumen. Nunca se imprimen.
+- **Nombres de rol fijos** (`mandale_app`, `mandale_lectura`), como en el plan: si se cambia
+  `POSTGRES_APP_USER` en `.env`, hay que cambiar también `090_permisos.sql`.
+- **090 quita y vuelve a dar todos los permisos en cada ejecución**, porque 070 recrea las vistas.
+- Las pruebas usan `SET ROLE` (sin contraseñas) y un rol desechable para probar la asignación de claves.
+- Verificado en `app`: Django conecta como `mandale_app`, lee `v_saldo` y `DELETE FROM asiento` se rechaza.
+
 ## Resuelto en docs/modelo_datos.md y db/PLAN.md (versión del 28-11-2026)
 
 - `moneda.codigo` y todas sus referencias son `VARCHAR(4)` (admite `USDT`).
