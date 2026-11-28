@@ -150,9 +150,9 @@ set -e
 until python -c "import psycopg, os; psycopg.connect(os.environ['DATABASE_URL']).close()" 2>/dev/null; do
   echo "Esperando a PostgreSQL..."; sleep 2
 done
-python db/herramientas/crear_bd.py          # esquema mandale (idempotente)
-python manage.py migrate --noinput          # tablas de Django en public
-python manage.py cargar_semilla             # datos de demo (idempotente)
+python manage.py migrate --noinput          # tablas de Django en public (auth_user, lista negra de JWT)
+python db/herramientas/crear_bd.py          # esquema mandale (idempotente; referencia public.auth_user)
+python manage.py cargar_semilla             # datos de demo + usuario de Valeria con DEMO_PASSWORD (idempotente)
 exec "$@"
 ```
 
@@ -236,7 +236,7 @@ USE_X_FORWARDED_HOST = True
 INSTALLED_APPS = [
     "django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes",
     "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles",
-    "rest_framework", "drf_spectacular",
+    "rest_framework", "rest_framework_simplejwt.token_blacklist", "drf_spectacular",
     "apps.cuentas", "apps.gestion", "apps.envios", "apps.riesgo",
     "apps.ia", "apps.telegram", "apps.proveedor",
 ]
@@ -275,10 +275,40 @@ APPEND_SLASH = False   # rutas sin barra final
 
 REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "apps.telegram.autenticacion.ClaveServicio",       # bot: X-Service-Key + X-Chat-Id
+    ],
+    "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+    "DEFAULT_THROTTLE_RATES": {"auth": "5/min"},           # ScopedRateThrottle en /api/auth/token
+    "COERCE_DECIMAL_TO_STRING": False,
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "EXCEPTION_HANDLER": "apps.cuentas.errores.manejador",  # formato {"error", "mensaje"}
 }
 SPECTACULAR_SETTINGS = {"TITLE": "Mándale API", "VERSION": "0.1.0"}
+
+# Autenticación OAuth2 con JWT (docs/contratos_api.md, sección 2)
+from datetime import timedelta
+SIMPLE_JWT = {
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=15),
+    "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
+    "ROTATE_REFRESH_TOKENS": True,
+    "BLACKLIST_AFTER_ROTATION": True,
+    "UPDATE_LAST_LOGIN": True,
+    "ALGORITHM": "HS256",
+    "SIGNING_KEY": os.environ["JWT_SIGNING_KEY"],          # distinta de DJANGO_SECRET_KEY
+    "AUTH_HEADER_TYPES": ("Bearer",),
+}
+REFRESH_COOKIE = {"key": "__Host-mandale_refresh", "httponly": True, "secure": True,
+                  "samesite": "Strict", "path": "/", "max_age": 7 * 24 * 3600}
+PASSWORD_HASHERS = [
+    "django.contrib.auth.hashers.Argon2PasswordHasher",
+    "django.contrib.auth.hashers.PBKDF2PasswordHasher",
+]
+SESSION_COOKIE_SECURE = True
+CSRF_COOKIE_SECURE = True
+SECURE_CONTENT_TYPE_NOSNIFF = True
+DEMO_PASSWORD = os.environ.get("DEMO_PASSWORD")
 
 MODELO_PATH = os.environ.get("MODELO_PATH")
 SEMILLA_PATH = os.environ.get("SEMILLA_PATH")
@@ -288,7 +318,7 @@ TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN")
 ```
 
 **Paquetes mínimos en `backend/requirements.txt`** (fijar versiones exactas con `pip freeze`):
-`django`, `djangorestframework`, `psycopg[binary]`, `drf-spectacular`, `gunicorn`, `whitenoise`, `pandas`, `numpy`, `scikit-learn`, `xgboost`, `joblib`, `httpx`, `google-genai`.
+`django`, `djangorestframework`, `djangorestframework-simplejwt`, `argon2-cffi`, `psycopg[binary]`, `drf-spectacular`, `gunicorn`, `whitenoise`, `pandas`, `numpy`, `scikit-learn`, `xgboost`, `joblib`, `httpx`, `google-genai`.
 
 ---
 
@@ -297,6 +327,13 @@ TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN")
 ```
 {$DOMINIO} {
     encode gzip
+
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    }
 
     @backend path /api/* /admin/* /static/*
     handle @backend {
@@ -312,6 +349,7 @@ TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN")
 ```
 
 - `/api`, `/admin` y `/static` van a Django; todo lo demás es la PWA.
+- **Encabezados de seguridad:** la CSP (`Content-Security-Policy`) limita qué scripts pueden ejecutarse; es la principal defensa del token de acceso guardado en memoria. Si la PWA necesita otro origen (por ejemplo, otra fuente tipográfica), agregarlo aquí de forma explícita. El admin de Django usa estilos en línea: si se ve mal, ajustar `style-src` solo para `/admin/*`.
 - `try_files ... /index.html` permite recargar rutas de la PWA como `/movimientos`.
 - Con `DOMINIO=mandale.duckdns.org` (o `3-85-120-45.sslip.io`), Caddy obtiene el certificado HTTPS solo.
 - **En local:** `DOMINIO=:80` (HTTP simple en `http://localhost`).
@@ -428,6 +466,10 @@ SEMILLA_PATH=/app/semilla
 GEMINI_API_KEY=
 LOG_LEVEL=INFO
 
+# Autenticación (generar con: python -c "import secrets; print(secrets.token_urlsafe(64))")
+JWT_SIGNING_KEY=
+DEMO_PASSWORD=                       # contraseña de Valeria para la demo (mínimo 12 caracteres)
+
 # Compartido backend ↔ bot (generar con: openssl rand -hex 32)
 SERVICE_KEY=
 
@@ -519,6 +561,8 @@ docker compose exec db psql -U $POSTGRES_USER -d $POSTGRES_DB                   
 - [ ] `https://<DOMINIO>/api/salud` responde `{"ok": true}`
 - [ ] `https://<DOMINIO>/api/docs` muestra Swagger con los contratos
 - [ ] `https://<DOMINIO>/admin` carga con estilos
+- [ ] `POST /api/auth/token` con Valeria devuelve `access` y la cookie `__Host-mandale_refresh` con `HttpOnly; Secure; SameSite=Strict`
+- [ ] Recargar la PWA mantiene la sesión (renovación con la cookie)
 - [ ] La PWA se puede instalar en el celular (requiere HTTPS)
 - [ ] El bot responde `/ayuda` en Telegram
 - [ ] `docker compose ps`: `db` healthy

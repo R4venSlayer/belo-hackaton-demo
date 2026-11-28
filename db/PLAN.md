@@ -140,6 +140,8 @@ Todos los scripts siguientes empiezan con `SET search_path = mandale, public;`.
 
 ### Hito 2. Usuarios y cuentas
 - `020_cuentas.sql`: `usuario`, `cuenta`, `dispositivo`, `destinatario`, `preferencia`.
+- `usuario.email` `VARCHAR(254) NOT NULL UNIQUE` con `CHECK (email = lower(email))`.
+- `usuario.auth_user_id INTEGER UNIQUE NULL REFERENCES public.auth_user(id) ON DELETE SET NULL`. La tabla `public.auth_user` la crea `python manage.py migrate`, por eso **Django migra antes** de aplicar estos scripts (hito 10). En las pruebas, crear una tabla mínima `public.auth_user (id SERIAL PRIMARY KEY)` si no existe.
 - `UNIQUE (usuario_id, moneda, tipo)` en `cuenta`; `UNIQUE (usuario_id, huella_hash)` en `dispositivo`.
 - `cuenta.saldo NUMERIC(20,6) NOT NULL DEFAULT 0 CHECK (saldo >= 0)` y `cuenta.version INTEGER NOT NULL DEFAULT 0`.
 - Índices: `destinatario (usuario_id, fecha_alta)` y `destinatario (identificador_hash)`.
@@ -239,7 +241,7 @@ WHERE usuario_id = %(usuario_id)s
 
 ### Hito 10. Integración con Django y contenedores (coordinar con backend)
 Documentar en `db/README.md`:
-1. **Orden de arranque del contenedor `app`:** esperar a que `db` esté listo → `python db/herramientas/crear_bd.py` → `python manage.py migrate` (solo tablas de Django) → `python manage.py cargar_semilla` → Gunicorn.
+1. **Orden de arranque del contenedor `app`:** esperar a que `db` esté listo → `python manage.py migrate` (tablas de Django en `public`, incluidas `auth_user` y la lista negra de tokens) → `python db/herramientas/crear_bd.py` (esquema `mandale`, que referencia `public.auth_user`) → `python manage.py cargar_semilla` (datos y usuario de Django de Valeria) → Gunicorn.
 2. **Modelos de Django** de estas tablas con `managed = False` y `db_table = 'mandale"."operacion'` (o `search_path` en `OPTIONS`; ver sección 7). Borrador con `python manage.py inspectdb --database default` y ajuste a mano.
 3. **Respaldos:** `herramientas/respaldar.sh` con `pg_dump -Fc`.
 4. **No** escribir modelos ni vistas de Django: es tarea del backend.

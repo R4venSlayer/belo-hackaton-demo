@@ -1,0 +1,541 @@
+# Mándale: contrato de la API
+
+> Fuente de verdad de la comunicación entre **frontend (PWA)**, **bot de Telegram** y **backend (Django + DRF)**.
+> Los datos salen de la base PostgreSQL (`docs/modelo_datos.md`); los mockups son solo referencia visual.
+> Los ejemplos usan la semilla de Valeria (`ml/data/semilla/`).
+>
+> **Regla de cambios:** cualquier cambio a este documento se avisa al equipo **antes** de implementarlo.
+> Agregar campos opcionales está permitido; quitar o renombrar campos, no, sin acuerdo.
+
+---
+
+## 1. Convenciones
+
+| Tema | Regla |
+|---|---|
+| **Base** | Todas las rutas bajo `/api`. En el navegador: `https://<dominio>/api/...`. Desde el bot (red interna): `http://app:8000/api/...` |
+| **Barra final** | Sin barra final: `/api/me/resumen`, no `/api/me/resumen/` |
+| **Formato** | JSON, UTF-8, nombres en `snake_case` y en español |
+| **Montos** | Números JSON con hasta 6 decimales (`1941.5`, `0.5`). El backend usa `Decimal` y serializa con `COERCE_DECIMAL_TO_STRING = False`. **El frontend y el bot no hacen aritmética de dinero:** solo muestran |
+| **Monedas** | Códigos de `moneda.codigo` (`USD`, `ARS`, `BOB`, `USDT`…) |
+| **Fechas** | ISO 8601 en UTC con `Z`: `2026-11-05T15:00:00Z`. Meses como `YYYY-MM`. La zona horaria de la persona la aplica el frontend al mostrar |
+| **Identificadores** | UUID en texto |
+| **Paginación** | `limite` (por defecto 20, máximo 100) y `cursor` (opaco). La respuesta trae `siguiente_cursor` o `null` |
+| **Idempotencia** | Las operaciones que mueven plata exigen `clave_idempotencia` (UUID generado por el cliente). Repetir la misma clave devuelve el mismo resultado, sin duplicar |
+| **Documentación viva** | drf-spectacular: OpenAPI en `/api/schema` y Swagger en `/api/docs`. Debe coincidir con este documento |
+
+### Encabezados
+
+| Encabezado | Quién lo envía | Para qué |
+|---|---|---|
+| `Authorization: Bearer <access>` | PWA | Token de acceso JWT (sección 2) |
+| `X-Requested-With: mandale-pwa` | PWA | Obligatorio en `/api/auth/*`: un encabezado propio obliga a que la petición venga del mismo origen (defensa CSRF adicional) |
+| `X-Dispositivo: <uuid>` | PWA | Identificador del navegador, generado una vez y guardado en `localStorage`. El backend guarda su hash en `dispositivo` |
+| `X-Service-Key: <secreto>` | Bot | Autentica al bot (`SERVICE_KEY` en `.env`) |
+| `X-Chat-Id: <id>` | Bot | Chat de Telegram; el backend lo traduce al usuario vinculado |
+| `Idempotency-Key` | — | **No se usa**: la clave va en el cuerpo (`clave_idempotencia`) |
+
+---
+
+## 2. Autenticación
+
+### 2.1 Persona (PWA): OAuth2 con tokens JWT
+
+Inicio de sesión con correo y contraseña. El backend emite un **token de acceso** (JWT, corto) y un **token de renovación** (largo, rotativo). Se usa el formato de token *Bearer* de OAuth 2.0. Implementación: `djangorestframework-simplejwt` con rotación y lista negra.
+
+| Token | Duración | Dónde vive | Cómo viaja |
+|---|---|---|---|
+| Acceso | 15 minutos | **Solo en memoria** de la PWA (una variable), nunca en `localStorage`, `sessionStorage` ni IndexedDB | Encabezado `Authorization: Bearer <access>` |
+| Renovación | 7 días, **rota en cada uso** | Cookie `__Host-mandale_refresh` con `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/` | La envía el navegador solo; JavaScript no puede leerla |
+
+**`POST /api/auth/token`**: iniciar sesión
+```http
+POST /api/auth/token
+X-Requested-With: mandale-pwa
+Content-Type: application/json
+
+{"email": "valeria@demo.mandale.test", "password": "••••••••"}
+```
+```http
+200 OK
+Set-Cookie: __Host-mandale_refresh=<refresh>; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=604800
+
+{"access": "eyJhbGciOi…", "token_type": "Bearer", "expires_in": 900,
+ "usuario": {"id": "00000000-0000-4000-8000-00000000a1e1", "nombre": "Valeria Rojas", "pais": "AR"}}
+```
+- El token de renovación **no** va en el cuerpo de la respuesta.
+- Errores: `401 credenciales_invalidas` (mismo mensaje si el correo no existe o si la contraseña es incorrecta), `429 demasiados_intentos` (máximo 5 intentos por minuto por IP), `403 origen_no_permitido` (falta `X-Requested-With`).
+
+**`POST /api/auth/token/renovar`**: obtener un acceso nuevo
+```http
+POST /api/auth/token/renovar
+X-Requested-With: mandale-pwa
+(sin cuerpo; la cookie viaja sola)
+```
+```http
+200 OK
+Set-Cookie: __Host-mandale_refresh=<refresh nuevo>; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=604800
+
+{"access": "eyJhbGciOi…", "token_type": "Bearer", "expires_in": 900}
+```
+- **Rotación:** cada renovación entrega un refresh nuevo y el anterior pasa a la lista negra. Un refresh ya usado se rechaza.
+- Errores: `401 sesion_expirada` (sin cookie, vencida, revocada o ya usada), `403 origen_no_permitido`.
+
+**`POST /api/auth/salir`**: cerrar sesión
+- Envía la cookie y `X-Requested-With`. El backend pone el refresh en la lista negra y borra la cookie (`Max-Age=0`). Respuesta `204`.
+
+**`GET /api/me`**: datos de la persona autenticada (requiere acceso válido).
+```json
+{"id": "00000000-0000-4000-8000-00000000a1e1", "nombre": "Valeria Rojas", "email": "valeria@demo.mandale.test",
+ "pais": "AR", "segmento": "freelancer", "telegram_vinculado": false}
+```
+
+**Reglas:**
+- **No hay registro público ni recuperación de contraseña** en la hackatón. Las cuentas con acceso se crean al cargar la semilla (Valeria), con la contraseña de la variable `DEMO_PASSWORD`.
+- Las contraseñas se guardan solo como hash (Argon2) en la tabla de usuarios de Django; nunca en `mandale.usuario`, en los CSV ni en los logs.
+- El JWT de acceso solo lleva `sub` (id del usuario de Django), `exp`, `iat`, `jti` y `token_type`. Nada de datos financieros.
+- Cuando el acceso vence, cualquier endpoint protegido responde `401 token_expirado`.
+
+### 2.2 Guía para la PWA: almacenamiento seguro
+
+1. **Al iniciar sesión:** guardar `access` en una variable del módulo de autenticación (memoria). No guardarlo en ningún almacenamiento del navegador.
+2. **Al recargar la página o abrir otra pestaña:** el acceso se pierde, y es lo esperado. Llamar a `POST /api/auth/token/renovar`: si responde `200`, la sesión sigue; si responde `401`, mostrar el inicio de sesión.
+3. **Renovación anticipada:** renovar unos 60 segundos antes de que venza (`expires_in`).
+4. **Si una llamada responde `401 token_expirado`:** renovar una vez y reintentar esa llamada una sola vez. Si la renovación falla, cerrar la sesión en la interfaz.
+5. **Evitar renovaciones simultáneas:** si varias llamadas fallan a la vez, compartir una sola promesa de renovación. Con rotación, dos renovaciones en paralelo invalidan la sesión.
+6. **`fetch` con `credentials: "same-origin"`** (el valor por defecto), para que la cookie viaje en `/api/auth/*`. Como la PWA y la API comparten dominio, no hace falta CORS.
+7. **Service worker:** no cachear nada bajo `/api/`, solo los archivos estáticos de la PWA.
+8. **Cerrar sesión:** llamar a `/api/auth/salir` y borrar la variable en memoria.
+9. **XSS:** el token en memoria depende de que no se inyecte código. No usar `dangerouslySetInnerHTML` con datos del servidor y respetar la política de seguridad de contenido (CSP) que entrega Caddy.
+10. **En local** (`http://localhost`), Chrome y Firefox aceptan cookies `Secure`, así que la cookie funciona igual sin HTTPS.
+
+### 2.3 Bot
+
+- Toda llamada lleva `X-Service-Key`. Sin ella o incorrecta: `401 no_autorizado`.
+- Los endpoints de datos personales (`/api/me/*`) además requieren `X-Chat-Id` de un chat **vinculado**; si no: `403 no_vinculado`.
+- `/api/ia/analizar-estafa` y `/api/telegram/confirmar` solo requieren `X-Service-Key` (sirven a chats sin vincular).
+
+### 2.4 Quién puede llamar qué
+
+| Endpoint | PWA (token) | Bot (clave + chat vinculado) | Bot (solo clave) |
+|---|---|---|---|
+| `/api/auth/token`, `/api/auth/token/renovar`, `/api/auth/salir` | Sin token (credenciales o cookie) | No | No |
+| `/api/me`, `/api/me/*` (consultas) | Sí | Sí | No |
+| `/api/destinatarios`, `/api/envios/*`, `/api/me/preferencias` | Sí | **No** | No |
+| `/api/telegram/vincular`, `/api/telegram/estado` | Sí | No | No |
+| `/api/telegram/confirmar` | No | — | Sí |
+| `/api/telegram/desvincular` | Sí | Sí | No |
+| `/api/ia/interpretar` | No | Sí | No |
+| `/api/ia/analizar-estafa` | Sí | Sí | Sí |
+| `/api/salud`, `/api/catalogos` | Sin autenticación | | |
+
+**El bot nunca puede crear, confirmar ni cancelar envíos.**
+
+---
+
+## 3. Errores
+
+Formato único (lo produce el manejador de excepciones de DRF del proyecto):
+
+```json
+{"error": "saldo_insuficiente", "mensaje": "No tienes saldo suficiente para este envío.", "detalles": {"faltan_usd": 80.1}}
+```
+`detalles` es opcional. `mensaje` está en español y se puede mostrar a la persona.
+
+| HTTP | `error` | Cuándo |
+|---|---|---|
+| 400 | `datos_invalidos` | Validación del serializer (en `detalles` van los campos) |
+| 400 | `token_invalido`, `token_vencido`, `token_usado` | Vinculación de Telegram |
+| 401 | `no_autorizado` | Falta el token de acceso o la clave de servicio |
+| 401 | `credenciales_invalidas` | Correo o contraseña incorrectos (mismo mensaje en ambos casos) |
+| 401 | `token_expirado` | El token de acceso venció: renovar y reintentar una vez |
+| 401 | `sesion_expirada` | El token de renovación no existe, venció, fue revocado o ya se usó |
+| 403 | `origen_no_permitido` | Falta `X-Requested-With: mandale-pwa` en `/api/auth/*` |
+| 403 | `no_vinculado` | Chat de Telegram sin vincular |
+| 403 | `prohibido` | El recurso es de otro usuario o el bot intenta una operación |
+| 404 | `no_encontrado`, `usuario_no_existe` | |
+| 409 | `saldo_insuficiente` | No alcanza el saldo y no se pidió recarga (o la recarga tampoco alcanza) |
+| 409 | `falta_proposito` | Riesgo medio: se intenta confirmar sin responder el propósito |
+| 409 | `en_pausa` | Riesgo alto: se intenta confirmar antes de `disponible_desde` |
+| 409 | `estado_invalido` | Acción no permitida en el estado actual (ej. confirmar algo cancelado) |
+| 409 | `clave_repetida_otros_datos` | Misma `clave_idempotencia` con datos distintos |
+| 429 | `demasiados_intentos` | Más de 5 intentos de inicio de sesión por minuto desde la misma IP |
+| 503 | `servicio_no_disponible` | Falla del LLM u otro servicio externo (el cliente usa su respaldo) |
+
+---
+
+## 4. Endpoints generales
+
+**`GET /api/salud`** → `{"ok": true}` (lo usa el healthcheck de Docker).
+
+**`GET /api/catalogos`**
+```json
+{"paises": [{"codigo": "BO", "nombre": "Bolivia", "moneda_local": "BOB"}],
+ "monedas": [{"codigo": "USD", "nombre": "Dólar estadounidense", "decimales": 2, "es_digital": false}],
+ "categorias": [{"codigo": "envios", "nombre": "Envíos"}],
+ "propositos": ["familia", "compra", "servicio", "trabajo", "inversion", "pedido_por_mensaje"]}
+```
+
+---
+
+## 5. Módulo 1: gestión del dinero
+
+Todos cuentan **solo operaciones `completada`**, salvo que se indique.
+
+### 5.1 `GET /api/me/saldo`
+```json
+{"total_usd": 3105.36,
+ "tasa_usada": {"ARS": 1400.0},
+ "cuentas": [
+   {"moneda": "USD", "tipo": "principal", "saldo": 1941.5, "saldo_usd": 1941.5},
+   {"moneda": "ARS", "tipo": "principal", "saldo": 1629400.0, "saldo_usd": 1163.86}
+ ]}
+```
+`saldo_usd` usa la tasa vigente (`v_tasa_vigente`). `total_usd` = suma de `saldo_usd`.
+
+### 5.2 `GET /api/me/resumen?mes=2026-11`
+`mes` opcional; por defecto, el mes actual.
+```json
+{"mes": "2026-11", "recibido": 2400.0, "n_recibidos": 2,
+ "enviado": 400.0, "n_envios": 2, "gastado": 610.0, "n_gastos": 9,
+ "comisiones": 1.0}
+```
+- `recibido` = ingresos; `enviado` = envíos **sin** comisión; `gastado` = gastos; `comisiones` = comisiones de envíos (sección 3.7 del modelo).
+
+### 5.3 `GET /api/me/movimientos`
+Parámetros: `desde`, `hasta` (fechas ISO), `tipo`, `categoria`, `limite`, `cursor`. Orden: más reciente primero.
+```json
+{"movimientos": [
+  {"id": "…", "fecha": "2026-11-25T14:00:00Z", "tipo": "ingreso", "estado": "completada",
+   "categoria": "ingresos", "descripcion": "Pago de cliente · Canadá", "contraparte": null,
+   "monto_usd": 1200.0, "moneda": "USD", "monto": 1200.0, "alerta": null},
+  {"id": "…", "fecha": "2026-11-12T11:02:00Z", "tipo": "gasto", "estado": "completada",
+   "categoria": "suscripciones", "descripcion": "Música streaming", "contraparte": "Música streaming",
+   "monto_usd": -11.99, "moneda": "USD", "monto": -11.99, "alerta": "cobro_duplicado"},
+  {"id": "…", "fecha": "2026-11-05T15:00:00Z", "tipo": "envio", "estado": "completada",
+   "categoria": "envios", "descripcion": "Envío a Mamá", "contraparte": "Mamá",
+   "monto_usd": -200.5, "moneda": "USD", "monto": -200.5, "alerta": null}
+ ],
+ "siguiente_cursor": "eyJmZWNoYSI6…"}
+```
+- `monto_usd` y `monto` **con signo**: positivo entra, negativo sale. En envíos incluye la comisión (lo que salió del saldo).
+- `alerta`: `cobro_duplicado` o `null`.
+- Las conversiones aparecen como una sola fila con `monto` en la moneda de destino y `descripcion` "Conversión ARS → USD".
+
+### 5.4 `GET /api/me/gasto-por-categoria?mes=2026-11`
+```json
+{"mes": "2026-11", "total": 1010.0,
+ "categorias": [{"categoria": "envios", "total": 400.0}, {"categoria": "arriendo", "total": 320.0},
+                {"categoria": "servicios", "total": 140.0}, {"categoria": "compras", "total": 96.0},
+                {"categoria": "suscripciones", "total": 54.0}]}
+```
+Incluye envíos (sin comisión) y gastos; no incluye conversiones ni recargas.
+
+### 5.5 `GET /api/me/por-destinatario?anio=2026`
+Parámetro opcional `destinatario` (nombre como lo guardó la persona, sin distinguir mayúsculas, o UUID).
+```json
+// sin "destinatario": todos
+{"anio": 2026, "destinatarios": [
+  {"destinatario_id": "…", "nombre": "Mamá", "total_usd": 2200.0, "n_envios": 11, "comisiones_usd": 5.5},
+  {"destinatario_id": "…", "nombre": "Carlos", "total_usd": 300.0, "n_envios": 2, "comisiones_usd": 1.0}]}
+
+// con destinatario=Mamá
+{"destinatario": "Mamá", "anio": 2026, "total_usd": 2200.0, "n_envios": 11, "comisiones_usd": 5.5}
+
+// si el nombre coincide con varios
+{"ambiguo": true, "opciones": ["Carlos", "Carla"]}
+```
+
+### 5.6 `GET /api/me/rendimiento`
+```json
+{"guardado_usd": 500.0, "desde": "2026-03-01", "pesos_usados": 574000.0, "moneda_local": "ARS",
+ "valor_hoy_local": 700000.0, "tasa_hoy": 1400.0,
+ "diferencia_local": 126000.0, "diferencia_pct": 21.95,
+ "supuesto": "pesos sin intereses",
+ "serie_tasa": [{"mes": "2026-03", "tasa": 1017.05}, {"mes": "2026-11", "tasa": 1400.0}]}
+```
+- `guardado_usd` = suma de conversiones a USD desde `desde`; `pesos_usados` = pesos que salieron en esas conversiones.
+- `valor_hoy_local` = `guardado_usd × tasa_hoy`. `diferencia_pct` = `(valor_hoy_local / pesos_usados − 1) × 100`.
+- `serie_tasa`: tasa de cierre por mes, para el gráfico.
+
+### 5.7 `GET /api/me/alertas`
+Alertas de gestión que no son de envíos.
+```json
+{"alertas": [{"tipo": "cobro_duplicado", "mes": "2026-11", "comercio": "Música streaming",
+              "monto": 11.99, "veces": 2, "operaciones": ["…", "…"]}]}
+```
+
+### 5.8 Preferencias: `GET /api/me/preferencias` y `PATCH /api/me/preferencias`
+```json
+{"ocultar_montos_telegram": false, "umbral_alerta_usd": null, "idioma": "es"}
+```
+`umbral_alerta_usd` es el umbral que configura la persona (sección 7.4).
+
+---
+
+## 6. Destinatarios
+
+**`GET /api/destinatarios`**
+```json
+{"destinatarios": [
+  {"id": "…", "nombre": "Mamá", "pais": "BO", "moneda": "BOB", "relacion": "familia", "metodo": "billetera",
+   "identificador": "•••• 4567", "fecha_alta": "2025-12-20T15:00:00Z", "conocido": true, "estado": "activo"}]}
+```
+`conocido` = tiene al menos un envío completado.
+
+**`POST /api/destinatarios`**
+```json
+// entrada
+{"nombre": "Juan P.", "pais": "PE", "relacion": "otro", "metodo": "cuenta_bancaria",
+ "identificador": "19104455667788", "pego_identificador": true}
+// salida 201: el destinatario creado (mismo formato que la lista, "conocido": false)
+```
+- El backend guarda solo el identificador enmascarado y su hash; nunca el valor completo.
+- `pego_identificador` se guarda para la señal R9 del primer envío.
+
+---
+
+## 7. Módulo 2: envío seguro
+
+### 7.1 Flujo y estados
+
+```
+cotizar ──▶ evaluar ──▶ [operación "pendiente" + evaluación]
+                          │
+          nivel bajo ─────┼──▶ confirmar ──▶ completada
+                          │
+          nivel medio ────┼──▶ proposito ──▶ (se recalcula)
+                          │        └─ sigue medio/bajo ─▶ confirmar ─▶ completada
+                          │        └─ pasa a alto ──────▶ (camino alto)
+                          │
+          nivel alto ─────┴──▶ esperar ──▶ pausada (15 min) ──▶ confirmar ──▶ completada
+                               parcial ──▶ envío parcial completado + resto pausado
+                               cancelar ─▶ cancelada
+
+En cualquier estado pendiente o pausada: cancelar ─▶ cancelada
+```
+
+| Estado | Significado |
+|---|---|
+| `pendiente` | Evaluada, esperando la decisión de la persona. **No ha movido plata** |
+| `pausada` | Riesgo alto y la persona eligió esperar. `disponible_desde` = fin de la pausa |
+| `completada` | Ejecutada: se generaron los asientos |
+| `cancelada` | La persona canceló |
+| `fallida` | Error al ejecutar (ej. saldo cambió entre evaluar y confirmar) |
+
+Una operación `pendiente` que no se confirma en 30 minutos se considera vencida: confirmar devuelve `409 estado_invalido` y hay que volver a evaluar.
+
+### 7.2 `POST /api/envios/cotizar`
+No crea nada. Calcula rutas, costos y si hace falta recargar.
+```json
+// entrada
+{"destinatario_id": "…", "monto": 200, "modo": "envia"}
+// "modo": "envia" = monto en USD que sale; "recibe" = monto en la moneda del destinatario
+
+// salida 200
+{"monto_usd": 200.0, "moneda_destino": "BOB", "tasa": 6.96,
+ "rutas": [
+   {"ruta": "dolar_digital_qr", "comision_usd": 0.5, "monto_destino": 1392.0, "llega_en": "minutos", "recomendada": true},
+   {"ruta": "transferencia_bancaria", "comision_usd": 4.0, "monto_destino": 1392.0, "llega_en": "1 día", "recomendada": false}],
+ "saldo_usd": 120.4,
+ "recarga": {"necesaria": true, "usd": 80.1, "desde_moneda": "ARS", "monto_local": 112140.0, "tasa": 1400.0},
+ "referencia_banco_tradicional": {"costo_usd": 21.0, "llega_en": "2 a 3 días", "supuesto": true}}
+```
+- Rutas y comisiones salen del proveedor simulado (capa adaptadora). `referencia_banco_tradicional` es un supuesto del prototipo.
+- `recarga.usd` = lo que falta para cubrir monto + comisión de la ruta recomendada.
+
+### 7.3 `POST /api/envios/evaluar`
+Crea la operación en estado `pendiente` y su `evaluacion_riesgo`. No mueve plata.
+```json
+// entrada
+{"destinatario_id": "…", "monto_usd": 800, "ruta": "dolar_digital_qr", "recargar": false,
+ "mensaje": "Para la medicina",
+ "senales": {"pego_cuenta": true, "cambios_pestana": 3},
+ "clave_idempotencia": "5b6f…"}
+
+// salida 201
+{"operacion_id": "…", "estado": "pendiente",
+ "riesgo": {
+   "evaluacion_id": "…", "puntaje": 85, "nivel": "alto",
+   "senales": ["Agregaste a esta persona hace 4 minutos.",
+               "Es 4 veces lo que sueles enviar (200 USD).",
+               "Saliste y volviste a la app 3 veces durante el envío.",
+               "Pegaste el número de cuenta en vez de elegir un contacto."],
+   "pedir_proposito": false,
+   "opciones": ["cancelar", "esperar", "parcial"],
+   "monto_parcial_max_usd": 100.0},
+ "resumen": {"monto_usd": 800.0, "comision_usd": 0.5, "monto_destino": 2960.0, "moneda_destino": "PEN",
+             "recarga_usd": 0.0}}
+```
+- `senales` del frontend: `pego_cuenta` (evento de pegar en el campo de cuenta) y `cambios_pestana` (cambios de visibilidad desde que se abrió "Enviar").
+- `dispositivo` sale del encabezado `X-Dispositivo`.
+- `riesgo.opciones` según nivel: bajo → `["confirmar", "cancelar"]`; medio → `["responder_proposito", "cancelar"]`; alto → `["cancelar", "esperar", "parcial"]`.
+- `monto_parcial_max_usd` = `min(100, promedio de envíos)`; solo en nivel alto.
+- Las reglas, puntos y plantillas están en el plan del motor de riesgo (`backend/apps/riesgo/`). Este endpoint solo las expone.
+
+### 7.4 `POST /api/envios/{id}/proposito`
+Solo en nivel medio. Recalcula el riesgo (los propósitos `trabajo`, `inversion` y `pedido_por_mensaje` suman 30 puntos).
+```json
+// entrada
+{"proposito": "familia"}
+// salida 200: mismo formato que "riesgo" en 7.3, con el nuevo nivel
+{"evaluacion_id": "…", "puntaje": 60, "nivel": "medio", "senales": ["…"], "pedir_proposito": false,
+ "opciones": ["confirmar", "cancelar"]}
+```
+
+### 7.5 `POST /api/envios/{id}/confirmar`
+Ejecuta el envío (y la recarga, si se pidió) en **una sola transacción**.
+```json
+// entrada
+{"clave_idempotencia": "5b6f…"}
+// salida 200
+{"operacion_id": "…", "estado": "completada", "completada_en": "2026-11-05T15:00:04Z",
+ "monto_usd": 200.0, "comision_usd": 0.5, "monto_destino": 1392.0, "moneda_destino": "BOB",
+ "recarga": {"operacion_id": "…", "usd": 80.1, "monto_local": 112140.0},
+ "saldos": {"USD": 0.0, "ARS": 1629400.0}}
+```
+Errores: `409 falta_proposito`, `409 en_pausa` (con `detalles.disponible_desde`), `409 saldo_insuficiente`, `409 estado_invalido`.
+Si la persona tiene Telegram vinculado, el backend envía el aviso "Tu envío fue entregado".
+
+### 7.6 `POST /api/envios/{id}/esperar`
+Solo en nivel alto. Pasa a `pausada`.
+```json
+// salida 200
+{"operacion_id": "…", "estado": "pausada", "disponible_desde": "2026-11-27T19:20:00Z"}
+```
+Cuando se cumple el tiempo, la persona entra al envío y llama a `confirmar`. **Nada se ejecuta solo.**
+
+### 7.7 `POST /api/envios/{id}/parcial`
+Solo en nivel alto. Ejecuta ya una parte y deja el resto en pausa.
+```json
+// entrada
+{"monto_usd": 100, "clave_idempotencia": "9a1c…"}
+// salida 200
+{"parcial": {"operacion_id": "…", "estado": "completada", "monto_usd": 100.0},
+ "resto": {"operacion_id": "…", "estado": "pausada", "monto_usd": 700.0, "disponible_desde": "2026-11-27T19:20:00Z"}}
+```
+- El parcial es una operación nueva con `operacion_padre_id` = la original. La original reduce su monto y queda `pausada`.
+- Error `400 datos_invalidos` si `monto_usd` > `monto_parcial_max_usd`.
+
+### 7.8 `POST /api/envios/{id}/cancelar`
+```json
+// salida 200
+{"operacion_id": "…", "estado": "cancelada", "estafa_evitada": true, "monto_protegido_usd": 800.0}
+```
+`estafa_evitada` = la evaluación era de nivel alto o medio. Se registra `decision = cancelo`.
+
+### 7.9 `GET /api/envios/{id}`
+Estado actual, resumen y última evaluación (mismo formato que 7.3 con `estado` actualizado). Sirve para retomar una pausa.
+
+---
+
+## 8. Telegram
+
+### 8.1 `POST /api/telegram/vincular` (PWA)
+```json
+// salida 201
+{"enlace": "https://t.me/MandaleBot?start=Q2xhdmVVbmljYQ", "expira_en": "2026-11-27T19:15:00Z"}
+```
+Token aleatorio, de un solo uso, válido 10 minutos. Se guarda solo su hash.
+
+### 8.2 `GET /api/telegram/estado` (PWA)
+```json
+{"vinculado": true, "desde": "2026-11-27T19:06:00Z"}
+```
+
+### 8.3 `POST /api/telegram/confirmar` (bot, solo clave de servicio)
+```json
+// entrada
+{"token": "Q2xhdmVVbmljYQ", "chat_id": 123456789}
+// salida 200
+{"vinculado": true, "nombre": "Valeria"}
+```
+Errores: `400 token_invalido | token_vencido | token_usado`.
+
+### 8.4 `POST /api/telegram/desvincular` (bot o PWA)
+```json
+{"desvinculado": true}
+```
+
+### 8.5 Avisos (interno, no es endpoint)
+El backend llama a la API de Telegram (`sendMessage`) cuando un envío se completa, si hay vínculo activo. Se registra en `notificacion`. Plantilla: *"Tu envío a {destinatario} fue entregado: recibió {monto_destino} {moneda}."* Respeta `ocultar_montos_telegram`.
+
+---
+
+## 9. IA
+
+### 9.1 `POST /api/ia/interpretar` (bot)
+El LLM **solo** elige herramienta y parámetros. No calcula cifras.
+```json
+// entrada
+{"texto": "¿Cuánto le mandé a mi mamá este año?"}
+// salida 200
+{"herramienta": "por_destinatario", "parametros": {"destinatario": "Mamá", "anio": 2026}}
+// no entendió
+{"herramienta": null}
+```
+| `herramienta` | Endpoint que el bot llama después | Parámetros |
+|---|---|---|
+| `resumen_mes` | `GET /api/me/resumen` | `mes` |
+| `saldo` | `GET /api/me/saldo` | — |
+| `movimientos` | `GET /api/me/movimientos` | `limite`, `categoria` |
+| `rendimiento` | `GET /api/me/rendimiento` | — |
+| `por_destinatario` | `GET /api/me/por-destinatario` | `destinatario`, `anio` |
+
+Error `503 servicio_no_disponible` si el LLM falla; el bot responde con la sugerencia de comandos.
+
+### 9.2 `POST /api/ia/analizar-estafa` (bot o PWA)
+```json
+// entrada
+{"texto": "¡Felicitaciones! Quedaste seleccionada… paga hoy 200 USD…"}
+// salida 200
+{"veredicto": "probable_estafa", "tipo": "falso_reclutador",
+ "senales": ["Piden un pago para seguir en el proceso",
+             "Presión: 'hoy' y 'más candidatos esperando'",
+             "Te seleccionan sin una entrevista formal"],
+ "que_hacer": "Busca la empresa en su web oficial y llámala desde un número que encuentres tú. No pagues ni compartas datos."}
+```
+- `veredicto`: `probable_estafa | dudoso | sin_senales`.
+- `tipo`: valores de `reporte_fraude.tipo_estafa` o `null`.
+- El texto analizado **no se guarda**.
+- Error `503 servicio_no_disponible`; el cliente muestra su mensaje de respaldo.
+
+---
+
+## 10. Demo (solo hackatón)
+
+**`POST /api/demo/reiniciar`** (requiere `X-Service-Key`)
+Borra las operaciones creadas durante la demo y deja a Valeria como en la semilla. Sirve para repetir la demo sin reconstruir la base.
+```json
+{"reiniciado": true}
+```
+Se desactiva con `DJANGO_DEBUG=false` **y** `DEMO_HABILITADA=false` en producción.
+
+---
+
+## 11. Quién implementa y quién consume
+
+| Sección | Implementa | Consume |
+|---|---|---|
+| 2 Autenticación, 3 Errores, 4 Generales | Backend | PWA, bot |
+| 5 Gestión del dinero | Backend (consultas y vistas de `db/`) | PWA, bot |
+| 6 Destinatarios, 7 Envíos | Backend | PWA |
+| 7.3–7.4 Riesgo (lógica) | IA y datos (`backend/apps/riesgo/`) | Backend lo expone |
+| 8 Telegram | Backend (endpoints y avisos) | PWA (8.1, 8.2), bot (8.3, 8.4) |
+| 9 IA (lógica) | IA y datos (`backend/apps/ia/`) | Bot, PWA (9.2) |
+| 10 Demo | Backend | Equipo |
+
+## 12. Datos de prueba esperados (semilla de Valeria)
+
+| Llamada | Resultado esperado |
+|---|---|
+| `GET /api/me/saldo` | USD 1941.5 · ARS 1629400 · total ≈ 3105.36 |
+| `GET /api/me/resumen?mes=2026-11` | 2400 (2) recibido · 400 (2) enviado · 610 (9) gastado · 1.0 comisiones |
+| `GET /api/me/por-destinatario?anio=2026&destinatario=Mamá` | 2200 en 11 envíos · 5.5 comisiones |
+| `GET /api/me/gasto-por-categoria?mes=2026-11` | total 1010 (envíos 400, arriendo 320, servicios 140, compras 96, suscripciones 54) |
+| `GET /api/me/rendimiento` | 500 USD por 574000 ARS · valor hoy 700000 · +21.95% |
+| `GET /api/me/alertas` | 1 cobro duplicado: Música streaming, 11.99 × 2 |
+| Evaluar 200 USD a Mamá | nivel `bajo`, puntaje 0 |
+| Evaluar 800 USD a un destinatario nuevo, pegado, 3 cambios de pestaña | nivel `alto` |
+
+Estas cifras son las mismas que verifica `db/tests/test_semilla_valeria.py`, así que backend, bot y frontend se pueden probar contra ellas.

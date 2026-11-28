@@ -87,6 +87,8 @@ bot/
 
 ## 5. Contratos con el backend
 
+> Resumen para el bot. El contrato completo y vigente es `docs/contratos_api.md`; si hay diferencias, gana ese documento.
+
 Todas las llamadas llevan estos encabezados:
 
 ```

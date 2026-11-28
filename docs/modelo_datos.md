@@ -106,7 +106,9 @@ Convenciones: `id` UUID salvo que se indique; `creado_en` y `actualizado_en` (UT
 **USUARIO** (MVP)
 | Columna | Tipo | Nulo | Descripción |
 |---|---|---|---|
-| id | UUID PK | No | En Django: relación 1 a 1 con el usuario de autenticación |
+| id | UUID PK | No | |
+| auth_user_id | INTEGER UNIQUE FK → `public.auth_user(id)` | Sí | Usuario de Django con el que inicia sesión. NULL = sin acceso a la app (usuarios sintéticos). **No viene en el CSV**: lo asigna `cargar_semilla` |
+| email | VARCHAR(254) UNIQUE | No | Correo de inicio de sesión, en minúsculas. En datos sintéticos, dominios reservados `.test` |
 | nombre | VARCHAR(120) | No | |
 | pais_residencia | FK → PAIS | No | |
 | segmento | VARCHAR(20) | No | `migrante`, `freelancer`, `familia` |
@@ -347,6 +349,7 @@ Un CSV por tabla, con exactamente estas columnas, en `ml/data/semilla/` (set mí
 - `tasa_cambio.csv` y `asiento.csv` **no traen la columna `id`** (es autoincremental). La carga idempotente usa sus claves naturales: `(moneda, vigente_desde)` y `(operacion, cuenta)`.
 - `asiento.csv` no trae `saldo_resultante`: lo calcula el trigger. Las filas vienen **en orden cronológico** para que los saldos nunca queden negativos al cargarlas.
 - En `operacion.csv`, una operación padre siempre aparece **antes** que sus hijas (por la clave foránea).
+- **Contraseñas:** nunca en los CSV ni en `mandale.usuario`. Viven solo en `public.auth_user` (hash Argon2). `cargar_semilla` crea el usuario de Django de Valeria con la contraseña de `DEMO_PASSWORD` y llena `usuario.auth_user_id`.
 - Nombres de columnas en los CSV: los de este documento con sufijo `_id` en las claves foráneas (`usuario_id`, `cuenta_id`, `destinatario_id`…); las que apuntan a catálogos con código (`moneda`, `pais`, `categoria`) se quedan sin sufijo.
 - El set mínimo de Valeria reproduce exactamente los números de los mockups. Saldos finales: **1.941,50 USD** y **1.629.400 ARS** (≈ 3.105,36 USD en total con la tasa vigente de 1.400 ARS/USD).
 - Generación: `python ml/generar_datos.py --modo ambos` crea `ml/data/semilla/` (solo Valeria) y `ml/data/completo/` (Valeria + 300 usuarios con episodios de estafa). El script verifica la integridad y las cifras de Valeria antes de escribir.

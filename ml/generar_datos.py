@@ -25,6 +25,8 @@ Convenciones (ver docs/modelo_datos.md, secciones 3.7 y 6):
   - asiento.csv no trae 'saldo_resultante' (lo calcula el trigger) y viene en orden cronológico.
   - En operacion.csv las operaciones padre aparecen antes que sus hijas.
   - Las cuentas se exportan con saldo 0: el saldo lo acumulan los triggers al cargar los asientos.
+  - usuario.csv trae el correo (dominios .test reservados), pero NUNCA contraseñas: el usuario de
+    Django de Valeria lo crea `cargar_semilla` con DEMO_PASSWORD.
 
 TODOS LOS DATOS SON INVENTADOS. No hay personas ni cuentas reales.
 """
@@ -115,7 +117,7 @@ COLUMNAS = {
     "categoria": ["codigo", "nombre"],
     "comercio": ["id", "nombre", "categoria", "pais", "es_suscripcion"],
     "tasa_cambio": ["moneda", "unidades_por_usd", "vigente_desde", "fuente"],
-    "usuario": ["id", "nombre", "pais_residencia", "segmento", "fecha_registro", "estado"],
+    "usuario": ["id", "email", "nombre", "pais_residencia", "segmento", "fecha_registro", "estado"],
     "cuenta": ["id", "usuario_id", "moneda", "tipo", "saldo", "version"],
     "dispositivo": ["id", "usuario_id", "huella_hash", "etiqueta", "primer_uso",
                     "ultimo_uso", "confiable"],
@@ -176,9 +178,10 @@ class Libro:
         return str(uuid.UUID(int=self.rng.getrandbits(128), version=4))
 
     # -- entidades --------------------------------------------------------
-    def usuario(self, nombre, pais, segmento, fecha_registro, uid=None) -> str:
+    def usuario(self, nombre, pais, segmento, fecha_registro, uid=None, email=None) -> str:
         uid = uid or self.nuevo_id()
-        self.filas["usuario"].append(dict(id=uid, nombre=nombre, pais_residencia=pais,
+        email = (email or f"usuario-{uid[:8]}@ejemplo.test").lower()
+        self.filas["usuario"].append(dict(id=uid, email=email, nombre=nombre, pais_residencia=pais,
                                           segmento=segmento, fecha_registro=iso(fecha_registro),
                                           estado="activo"))
         return uid
@@ -331,7 +334,7 @@ def generar_valeria(lb: Libro, comercios: dict) -> str:
         return datetime(anio, mes, dia, hora, minuto, tzinfo=UTC)
 
     u = lb.usuario("Valeria Rojas", "AR", "freelancer", f(10, 15, anio=2025),
-                   uid="00000000-0000-4000-8000-00000000a1e1")
+                   uid="00000000-0000-4000-8000-00000000a1e1", email="valeria@demo.mandale.test")
     lb.cuenta(u, "USD")
     lb.cuenta(u, "ARS")
     disp = lb.dispositivo(u, "Chrome en Android", f(10, 15, anio=2025), f(11, 27))
@@ -609,6 +612,8 @@ def verificar_integridad(lb: Libro):
         assert a["cuenta_id"] in ids["cuenta"] and a["operacion_id"] in ids["operacion"]
         saldos[a["cuenta_id"]] += D(a["monto"])
         assert saldos[a["cuenta_id"]] >= 0, f"saldo negativo en {a}"
+    correos = [u["email"] for u in lb.filas["usuario"]]
+    assert len(correos) == len(set(correos)), "correo duplicado"
     pares = [(a["operacion_id"], a["cuenta_id"]) for a in lb.filas["asiento"]]
     assert len(pares) == len(set(pares)), "asiento duplicado (operacion, cuenta)"
 

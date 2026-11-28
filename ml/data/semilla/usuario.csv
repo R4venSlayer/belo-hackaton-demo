@@ -1,2 +1,2 @@
-id,nombre,pais_residencia,segmento,fecha_registro,estado
-00000000-0000-4000-8000-00000000a1e1,Valeria Rojas,AR,freelancer,2025-10-15T15:00:00Z,activo
+id,email,nombre,pais_residencia,segmento,fecha_registro,estado
+00000000-0000-4000-8000-00000000a1e1,valeria@demo.mandale.test,Valeria Rojas,AR,freelancer,2025-10-15T15:00:00Z,activo
