@@ -10,7 +10,7 @@
 
 | Servicio | Contenedor | Imagen base | Tecnologías |
 |---|---|---|---|
-| **Backend** (API, riesgo, IA) | `app` | `python:3.12-slim` | Django 5, Django REST Framework, drf-spectacular (OpenAPI y Swagger), Gunicorn, WhiteNoise, ORM de Django + SQLite (modo WAL), pandas, NumPy, scikit-learn, XGBoost, joblib, httpx, `google-genai` (Gemini) |
+| **Backend** (API, riesgo, IA) | `app` | `python:3.12-slim` | Django 5, Django REST Framework, drf-spectacular (OpenAPI y Swagger), Gunicorn, WhiteNoise, ORM de Django + SQLite (modo WAL), pandas, NumPy, scikit-learn, XGBoost, joblib, httpx, `openai` (OpenAI) |
 | **Bot de Telegram** | `bot` | `python:3.12-slim` | python-telegram-bot (v21+), httpx, Pydantic v2, python-dotenv |
 | **Frontend + HTTPS** | `web` | `node:22-alpine` (compilar) → `caddy:2-alpine` (servir) | React, Vite, vite-plugin-pwa; Caddy 2 como servidor web, proxy al backend y certificados HTTPS automáticos |
 | **Entrenamiento** (no es contenedor) | — | Tu computador o Colab | Python 3.12, pandas, scikit-learn, XGBoost, joblib |
@@ -60,7 +60,7 @@ mandale/
 │   │   ├── gestion/         # resumen, movimientos, por destinatario, rendimiento
 │   │   ├── envios/          # cotizar, evaluar, ejecutar, pausar, confirmar
 │   │   ├── riesgo/          # perfil, reglas R1–R11, plantillas, carga del .joblib
-│   │   ├── ia/              # interpretar preguntas y analizar estafas (Gemini)
+│   │   ├── ia/              # interpretar pedidos y analizar estafas (OpenAI)
 │   │   ├── telegram/        # vinculación, clave de servicio, avisos
 │   │   └── proveedor/       # capa adaptadora: base.py, simulado.py
 │   ├── entrypoint.sh
