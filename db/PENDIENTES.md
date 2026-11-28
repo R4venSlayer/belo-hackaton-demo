@@ -46,11 +46,27 @@ Decisiones abiertas y diferencias con docs/modelo_datos.md.
   `conftest.py` crea `mandale_test_<aleatorio>` con `DATABASE_URL` y la borra al terminar.
   Dependencias en `db/requirements-dev.txt`.
 
+## Hito 2 (usuarios y cuentas)
+
+- **`public.auth_user` en las pruebas:** `conftest.py` crea `public.auth_user (id SERIAL PRIMARY KEY)`
+  en la base temporal antes de aplicar los scripts (no hay Django). En el contenedor `app` la crea
+  `migrate`, que corre antes que `crear_bd.py`. Verificado: la FK `fk_usuario_auth_user` se crea
+  aunque `auth_user` sea de `mandale_app`, porque `crear_bd.py` usa `mandale_admin` (superusuario).
+- **`creado_en` / `actualizado_en`:** en `usuario`, `cuenta` y `destinatario` (las tablas que el
+  Hito 4 actualiza con `fn_actualizado_en`). `dispositivo` ya tiene `primer_uso`/`ultimo_uso`;
+  `preferencia` queda sin ellas. → Confirmar si `preferencia` las necesita (la PWA la edita con PATCH).
+- **Valores por defecto** (no vienen en el modelo, pero no agregan columnas): `cuenta.saldo = 0`,
+  `cuenta.version = 0` (los pide el plan), `dispositivo.confiable = false`,
+  `preferencia.ocultar_montos_telegram = false` e `idioma = 'es'`.
+- **`CHECK` agregados para integridad:** `huella_hash` e `identificador_hash` son SHA-256 en
+  hexadecimal minúscula (64 caracteres), `dispositivo.ultimo_uso >= primer_uso`,
+  `cuenta.version >= 0` y `preferencia.umbral_alerta_usd > 0`. Los CSV de la semilla y del set
+  completo (`--modo completo`) cumplen todos los valores cerrados y los formatos de hash.
+- **Claves foráneas sin `ON DELETE`** (salvo `auth_user_id`): no se puede borrar un usuario con
+  cuentas, dispositivos, destinatarios o preferencia. Coherente con un libro mayor inmutable.
+
 ## Indicaciones para hitos siguientes
 
-- **Hito 2:** `usuario.auth_user_id` referencia `public.auth_user` (Django migra antes que estos
-  scripts). En las pruebas, si `public.auth_user` no existe, crear una tabla mínima
-  `public.auth_user (id SERIAL PRIMARY KEY)`.
 - **Hito 7:** `pais`, `moneda` y `categoria` también vienen en CSV: cargarlas con
   `ON CONFLICT DO NOTHING`, porque `080_datos_referencia.sql` ya las inserta.
 

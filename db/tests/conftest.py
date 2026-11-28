@@ -35,6 +35,10 @@ def bd_prueba(url_admin):
         admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(nombre)))
     conninfo = make_conninfo(url_admin, dbname=nombre)
     try:
+        # En el contenedor app, public.auth_user la crea Django con "migrate" antes de crear_bd.py.
+        # En la base de pruebas no hay Django: se crea una tabla mínima (db/PLAN.md, Hito 2).
+        with psycopg.connect(conninfo, autocommit=True) as c:
+            c.execute("CREATE TABLE IF NOT EXISTS public.auth_user (id SERIAL PRIMARY KEY)")
         crear_bd.aplicar(conninfo, nombre)
         yield conninfo, nombre
     finally:
