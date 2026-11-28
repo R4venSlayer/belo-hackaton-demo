@@ -23,6 +23,7 @@
 | D13 | Python del bot | 3.12 | Docs | No |
 | S1 | Variables de entorno | Un archivo por servicio | Infra | Sí |
 | S2 | Errores bajo `/api` | 404 y 500 en JSON | Backend | Sí |
+| DM1–DM4 | Envíos desde cualquier moneda | Ver §5 | Backend | Sí (`docs/PLAN_MULTIMONEDA.md`) |
 
 ---
 
@@ -334,3 +335,12 @@ de contraseñas (`public.auth_user`). Aplica también a `semilla.dump` (D2).
 
 - Subir el commit del Hito 10 (`341bd09`), `OBSERVACIONES_Y_PENDIENTES.md` y este documento a `origin/main`.
 - Marcar D1 a D13 como resueltas en `db/PENDIENTES.md` y `backend/PENDIENTES.md`, con enlace a este documento.
+
+---
+
+## 5. Envíos desde cualquier moneda (`docs/PLAN_MULTIMONEDA.md`, aprobadas el 28-11-2026)
+
+- **DM1.** La recarga se mantiene solo cuando la moneda de origen es USD; con otro origen se ignora `recargar`.
+- **DM2.** La comisión se cobra en la moneda de origen (convertida desde la comisión en USD de la ruta); `comision_usd` se sigue guardando en USD.
+- **DM3.** El destinatario recibe en la moneda de su país (`destinatario.moneda`).
+- **DM4.** Margen de cambio de 1,5 %, aplicado una sola vez y solo si la moneda de origen y la de destino son distintas.
