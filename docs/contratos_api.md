@@ -125,6 +125,7 @@ Set-Cookie: __Host-mandale_refresh=<refresh nuevo>; HttpOnly; Secure; SameSite=S
 | `/api/telegram/vincular`, `/api/telegram/estado` | Sí | No | No |
 | `/api/telegram/confirmar` | No | — | Sí |
 | `/api/telegram/desvincular` | Sí | Sí | No |
+| `/api/ia/interpretar-envio` | Sí | No | No |
 | `/api/ia/interpretar` | No | Sí | No |
 | `/api/ia/analizar-estafa` | Sí | Sí | Sí |
 | `/api/salud`, `/api/catalogos` | Sin autenticación | | |
@@ -501,6 +502,17 @@ Error `503 servicio_no_disponible` si el LLM falla; el bot responde con la suger
 - Error `503 servicio_no_disponible`; el cliente muestra su mensaje de respaldo.
 
 ---
+
+### 9.3 `POST /api/ia/interpretar-envio` (PWA con JWT)
+
+Prepara un borrador editable a partir de un mensaje recibido. Entrada: `{"texto": "Envíame 450 mil pesos a Colombia, mi llave es @maria"}` (1 a 4000 caracteres).
+
+```json
+{"datos":{"monto":450000,"moneda":"COP","pais":"CO","nombre":null,"clave":"@maria","proposito":null},
+ "senal":null,"fuente":"local","respuesta":null}
+```
+
+Los campos desconocidos son nulos. `fuente` es `gemini` o `local` (respaldo de reglas). La señal opcional incluye `nivel`, `tipo`, `explicacion` y `pregunta`. El mensaje solo se procesa en la petición. La interpretación no registra destinatarios ni operaciones. El usuario revisa los datos antes de cotizar y confirmar mediante §6–7.
 
 ## 10. Demo (solo hackatón)
 

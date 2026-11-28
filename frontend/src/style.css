@@ -696,3 +696,43 @@ input[aria-invalid="true"] {
     font-size: 2.35rem;
   }
 }
+
+.send-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.clipboard-button {
+  background: #332e50;
+  color: white;
+  border: 1px solid #aa96d8;
+  min-height: 48px;
+}
+.paste-dialog {
+  width: min(460px, calc(100% - 32px));
+  max-height: 90svh;
+  overflow: auto;
+  padding: clamp(20px, 4vw, 34px);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  color: var(--ink);
+  background: #fffefa;
+  box-shadow: 0 20px 70px #211b3c33;
+}
+.paste-dialog::backdrop {
+  background: #211b3c88;
+}
+.paste-dialog textarea {
+  font: inherit;
+  line-height: 1.5;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  width: 100%;
+  resize: vertical;
+}
+.balance .paste-dialog .primary {
+  background: var(--violet);
+  color: white;
+}

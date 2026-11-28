@@ -17,6 +17,7 @@ import {
   states,
   User,
 } from "./api";
+import type { MessageDraft } from "./ClipboardAction";
 import { Notice, Status } from "./App";
 
 const available: Record<string, string[]> = {
@@ -58,19 +59,43 @@ function Back({ onClick }: { onClick: () => void }) {
     </button>
   );
 }
-export function Send({ user }: { user: User }) {
+export function Send({
+  user,
+  draft,
+}: {
+  user: User;
+  draft: MessageDraft | null;
+}) {
   const oldId = new URLSearchParams(location.search).get("revisar"),
     prev = records(user.id).find((x) => x.id === oldId);
   const [countries, setCountries] = useState<Country[]>([]),
     [book, setBook] = useState<Dest[]>([]),
-    [country, setCountry] = useState("CO"),
+    [country, setCountry] = useState(draft ? draft.datos.pais || "" : "CO"),
     [dest, setDest] = useState<Dest | null>(null);
-  const [amount, setAmount] = useState(prev?.amount || "450.000"),
-    [name, setName] = useState(""),
-    [account, setAccount] = useState(""),
-    [method, setMethod] = useState("billetera"),
+  const [amount, setAmount] = useState(
+      draft
+        ? (draft.datos.monto?.toLocaleString("es-CO", {
+            useGrouping: false,
+            maximumFractionDigits: 6,
+          }) ?? "")
+        : prev?.amount || "450.000",
+    ),
+    [name, setName] = useState(draft?.datos.nombre || ""),
+    [account, setAccount] = useState(draft?.datos.clave || ""),
+    [method, setMethod] = useState(
+      available[country]?.[0] || "cuenta_bancaria",
+    ),
     [selected, setSelected] = useState(""),
-    [pasted, setPasted] = useState(false);
+    [pasted, setPasted] = useState(Boolean(draft?.datos.clave));
+  const [mode, setMode] = useState(
+    draft
+      ? draft.datos.moneda === "USD"
+        ? "envia"
+        : draft.datos.moneda && draft.datos.pais
+          ? "recibe"
+          : ""
+      : prev?.modo || "recibe",
+  );
   const [quote, setQuote] = useState<Quote | null>(null),
     [route, setRoute] = useState(""),
     [top, setTop] = useState(false),
@@ -107,7 +132,7 @@ export function Send({ user }: { user: User }) {
     };
   }, [retry, prev?.dest]);
   const currency =
-    countries.find((p) => p.codigo === country)?.moneda_local || "COP";
+    countries.find((p) => p.codigo === country)?.moneda_local || "—";
   const selectedDest = book.find((d) => d.id === selected),
     options = available[country] || ["cuenta_bancaria"];
   async function review(e: FormEvent) {
@@ -152,7 +177,7 @@ export function Send({ user }: { user: User }) {
       const q = await api<Quote>("/envios/cotizar", {
         destinatario_id: d.id,
         monto: normalized,
-        modo: "recibe",
+        modo: mode,
       });
       setRoute(
         (
@@ -189,6 +214,7 @@ export function Send({ user }: { user: User }) {
         key: key.current,
         date: new Date().toISOString(),
         amount,
+        modo: mode,
         dest: dest.id,
         requested: quote.rutas.find((r) => r.ruta === route)?.monto_destino,
         old: quote.monto_usd,
@@ -213,15 +239,51 @@ export function Send({ user }: { user: User }) {
           Nuevo envío · {quote ? "Cotización" : "Destino"}
         </div>
         <h1>
-          {quote ? "Revisa tu cotización." : "¿Cuánto quieres que reciba?"}
+          {quote
+            ? "Revisa tu cotización."
+            : draft
+              ? "Revisa los datos del mensaje."
+              : "¿Cuánto quieres que reciba?"}
         </h1>
       </div>
       <div className="grid">
         <section className="panel">
           {!quote ? (
             <form onSubmit={review}>
+              {draft && (
+                <>
+                  <p className="info">
+                    {draft.fuente === "local"
+                      ? "El lector local preparó este borrador."
+                      : "El agente preparó este borrador."}{" "}
+                    Revisa el monto y la cuenta, y completa los datos que
+                    falten.
+                  </p>
+                  {draft.senal && draft.senal.nivel !== "bajo" && (
+                    <div className="notice" role="alert">
+                      <strong>Verifica el pedido antes de enviar</strong>
+                      <p>{draft.senal.explicacion}</p>
+                      {draft.senal.pregunta}
+                    </div>
+                  )}
+                  <label>
+                    Moneda del monto indicado
+                    <select
+                      value={mode}
+                      required
+                      onChange={(e) => setMode(e.target.value)}
+                    >
+                      <option value="">Elige la moneda</option>
+                      <option value="recibe">
+                        Moneda del destino{country ? " · " + currency : ""}
+                      </option>
+                      <option value="envia">Dólares · USD</option>
+                    </select>
+                  </label>
+                </>
+              )}
               <label>
-                Monto de destino
+                {mode === "envia" ? "Monto que envías" : "Monto de destino"}
                 <span className="amount">
                   <input
                     required
@@ -229,22 +291,32 @@ export function Send({ user }: { user: User }) {
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
                   />
-                  <b>{currency}</b>
+                  <b>
+                    {mode === "envia"
+                      ? "USD"
+                      : mode === "recibe"
+                        ? currency
+                        : "—"}
+                  </b>
                 </span>
               </label>
               <label>
                 País de destino
                 <select
+                  required
                   value={country}
                   disabled={busy}
                   onChange={(e) => {
                     const c = e.target.value;
+                    if (draft && country && c !== country && mode === "recibe")
+                      setMode("");
                     setCountry(c);
                     setSelected("");
                     setMethod((available[c] || ["cuenta_bancaria"])[0]);
                     setField("");
                   }}
                 >
+                  {!country && <option value="">Elige un país</option>}
                   {countries.map((p) => (
                     <option key={p.codigo} value={p.codigo}>
                       {p.nombre}
@@ -426,11 +498,15 @@ export function Send({ user }: { user: User }) {
           <div className="kicker">Resumen del envío</div>
           <h2>{selectedDest?.nombre || name || "Destinatario"}</h2>
           <Line
-            name="Cuánto recibe"
+            name={
+              !chosen && mode === "envia" ? "Cuánto envías" : "Cuánto recibe"
+            }
             value={
               chosen
                 ? money(chosen.monto_destino, currency)
-                : amount + " " + currency
+                : (amount || "—") +
+                  " " +
+                  (mode === "envia" ? "USD" : mode === "recibe" ? currency : "")
             }
           />
           {quote && (

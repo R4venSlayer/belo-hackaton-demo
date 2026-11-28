@@ -134,6 +134,7 @@ export type RecordInfo = {
   old?: number;
   oldFee?: number;
   requested?: number;
+  modo?: string;
 };
 export function records(user: string): RecordInfo[] {
   try {

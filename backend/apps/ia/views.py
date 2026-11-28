@@ -6,13 +6,37 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.cuentas.perfil import perfil_de
-from apps.telegram.permisos import Cualquiera, SoloBot
+from apps.telegram.permisos import Cualquiera, SoloBot, SoloPersona
 
 from . import servicio
 
 
 class TextoEntrada(serializers.Serializer):
     texto = serializers.CharField(max_length=4000)
+
+
+class BorradorEnvio(serializers.Serializer):
+    datos = inline_serializer("DatosMensajeEnvio", {
+        "monto": serializers.DecimalField(max_digits=20, decimal_places=6, allow_null=True, coerce_to_string=False),
+        **{campo: serializers.CharField(allow_null=True) for campo in ("moneda", "pais", "nombre", "clave", "proposito")},
+    })
+    senal = inline_serializer("SenalMensajeEnvio", {
+        campo: serializers.CharField(allow_null=True) for campo in ("nivel", "tipo", "explicacion", "pregunta")
+    }, allow_null=True)
+    fuente = serializers.ChoiceField(choices=["gemini", "local"])
+    respuesta = serializers.CharField(allow_null=True)
+
+
+class InterpretarEnvioView(APIView):
+    permission_classes = [SoloPersona]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "ia"
+
+    @extend_schema(summary="Preparar un borrador desde un mensaje recibido", request=TextoEntrada, responses=BorradorEnvio)
+    def post(self, request):
+        entrada = TextoEntrada(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        return Response(servicio.interpretar_mensaje_recibido(entrada.validated_data["texto"]))
 
 
 class InterpretarView(APIView):

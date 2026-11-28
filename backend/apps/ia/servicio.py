@@ -11,6 +11,8 @@ calcula la IA.
 from __future__ import annotations
 
 import re
+from decimal import Decimal
+from html import escape
 
 from django.utils import timezone
 
@@ -40,7 +42,7 @@ def _texto(s, maximo=300):
 
 
 def _aislar(mensaje: str) -> str:
-    return f"<mensaje_recibido>\n{mensaje}\n</mensaje_recibido>"
+    return f"<mensaje_recibido>\n{escape(mensaje)}\n</mensaje_recibido>"
 
 
 # ---------------------------------------------------------------------------
@@ -93,7 +95,7 @@ Responde en español neutro latinoamericano."""
 def _sanear_envio(crudo: dict, texto: str) -> dict:
     monto = crudo.get("monto")
     datos = {
-        "monto": round(float(monto), 2) if isinstance(monto, (int, float)) and not isinstance(monto, bool) and 0 < monto < 1e9 else None,
+        "monto": round(Decimal(str(monto)), 2) if isinstance(monto, (int, Decimal, float)) and not isinstance(monto, bool) and 0 < monto < 1e9 else None,
         "moneda": crudo.get("moneda") if crudo.get("moneda") in MONEDAS else None,
         "pais": crudo.get("pais") if crudo.get("pais") in PAISES else None,
         "nombre": _texto(crudo.get("nombre"), 80),
@@ -118,12 +120,17 @@ def _sanear_envio(crudo: dict, texto: str) -> dict:
 
 def interpretar_envio(texto: str, mensaje: str = "") -> dict:
     """{"datos", "senal", "respuesta", "fuente": "gemini" | "local"}."""
-    local = parser_local.interpretar(texto)
+    origen = texto or mensaje
+    local = parser_local.interpretar(origen, asumir_usd=bool(texto))
     contenido = f"Pedido de la persona:\n{texto}" + (f"\n\n{_aislar(mensaje)}" if mensaje else "")
-    crudo = g.generar_json(INSTRUCCIONES_ENVIO, contenido, ESQUEMA_ENVIO)
+    instrucciones = INSTRUCCIONES_ENVIO
+    if not texto:
+        instrucciones += (" Extrae del mensaje recibido únicamente los datos explícitos del envío. "
+                          "Deja en null cualquier moneda, nombre o importe ambiguo.")
+    crudo = g.generar_json(instrucciones, contenido, ESQUEMA_ENVIO)
     if crudo is None:
         return {"datos": local, "senal": None, "respuesta": None, "fuente": "local"}
-    ia = _sanear_envio(crudo, texto)
+    ia = _sanear_envio(crudo, origen)
     datos = {k: ia["datos"][k] if ia["datos"][k] is not None else local[k] for k in ia["datos"]}
     # Monto y moneda van juntos: si la IA leyó el monto pero no ubicó la moneda, se pregunta (no se asume USD).
     datos["moneda"] = ia["datos"]["moneda"] if ia["datos"]["monto"] is not None else local["moneda"]
@@ -186,6 +193,20 @@ class ServicioNoDisponible(ErrorNegocio):
     status_code = 503
     default_code = "servicio_no_disponible"
     default_detail = "El servicio de IA no está disponible. Intenta más tarde."
+
+
+def interpretar_mensaje_recibido(texto: str) -> dict:
+    borrador = interpretar_envio("", mensaje=texto)
+    datos = borrador["datos"]
+    if datos["clave"] and datos["clave"] not in texto:
+        datos["clave"] = None
+    local = _estafa_local(texto)
+    nivel = {"probable_estafa": "alto", "dudoso": "medio", "sin_senales": "bajo"}[local["veredicto"]]
+    actual = borrador["senal"] or {"nivel": "bajo"}
+    if NIVELES.index(nivel) > NIVELES.index(actual["nivel"]):
+        borrador["senal"] = {"nivel": nivel, "tipo": local["tipo"],
+                             "explicacion": " ".join(local["senales"]), "pregunta": local["que_hacer"]}
+    return borrador
 
 
 def interpretar_consulta(texto: str) -> dict:

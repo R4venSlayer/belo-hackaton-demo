@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+from decimal import Decimal
 
 from django.conf import settings
 
@@ -70,7 +71,7 @@ def generar_json(instrucciones: str, contenido: str, esquema: dict, max_tokens: 
                 motivo = getattr(r.candidates[0], "finish_reason", None) if r.candidates else getattr(r, "prompt_feedback", None)
                 log.warning("Gemini (%s) no devolvió texto (%s); uso el respaldo local.", modelo, motivo)
                 return None
-            datos = json.loads(texto)
+            datos = json.loads(texto, parse_float=Decimal)
             return datos if isinstance(datos, dict) else None
         except errors.APIError as e:
             codigo = getattr(e, "code", None)

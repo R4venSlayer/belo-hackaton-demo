@@ -1,3 +1,4 @@
+import { ClipboardAction, type MessageDraft } from "./ClipboardAction";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import {
   api,
@@ -143,7 +144,15 @@ function Entry({ done }: { done: () => Promise<void> }) {
   );
 }
 type Row = { id: string; fecha: string; nombre: string; op: Op };
-function Home({ user, all }: { user: User; all: boolean }) {
+function Home({
+  user,
+  all,
+  onDraft,
+}: {
+  user: User;
+  all: boolean;
+  onDraft: (draft: MessageDraft) => void;
+}) {
   const [rows, setRows] = useState<Row[]>([]),
     [balance, setBalance] = useState<number>(),
     [cursor, setCursor] = useState<string | null>(null),
@@ -257,9 +266,12 @@ function Home({ user, all }: { user: User; all: boolean }) {
           <div>
             <span>Saldo disponible</span>
             <h2>{balance === undefined ? "—" : money(balance, "USD")}</h2>
-            <button className="primary" onClick={() => go("/enviar")}>
-              Enviar dinero
-            </button>
+            <div className="send-actions">
+              <button className="primary" onClick={() => go("/enviar")}>
+                Enviar dinero
+              </button>
+              <ClipboardAction onDraft={onDraft} />
+            </div>
           </div>
           <Art />
         </section>
@@ -321,6 +333,7 @@ function Home({ user, all }: { user: User; all: boolean }) {
   );
 }
 export default function App() {
+  const [draft, setDraft] = useState<MessageDraft | null>(null);
   const [path, setPath] = useState(location.pathname),
     [user, setUser] = useState<User | null>(null),
     [ready, setReady] = useState(false),
@@ -341,8 +354,14 @@ export default function App() {
   }
   useEffect(() => {
     void start();
-    const nav = () => setPath(location.pathname),
-      expired = () => setUser(null);
+    const nav = () => {
+        if (location.pathname !== "/enviar/mensaje") setDraft(null);
+        setPath(location.pathname);
+      },
+      expired = () => {
+        setDraft(null);
+        setUser(null);
+      };
     window.addEventListener("popstate", nav);
     window.addEventListener("sesion-vencida", expired);
     return () => {
@@ -412,12 +431,19 @@ export default function App() {
           <p role="status">Abriendo tu billetera…</p>
         ) : !user ? (
           <Entry done={identify} />
-        ) : path === "/enviar" ? (
-          <Send key={location.search} user={user} />
+        ) : path === "/enviar" || (path === "/enviar/mensaje" && draft) ? (
+          <Send key={path + location.search} user={user} draft={draft} />
         ) : path.startsWith("/envios/") ? (
           <Tracking key={path} id={path.slice(8)} user={user} />
         ) : (
-          <Home user={user} all={path === "/historial"} />
+          <Home
+            user={user}
+            all={path === "/historial"}
+            onDraft={(value) => {
+              setDraft(value);
+              go("/enviar/mensaje");
+            }}
+          />
         )}
       </main>
       <footer>

@@ -41,6 +41,27 @@ class FlujosTest(TestCase):
         self.assertEqual(respuesta.status_code, status, respuesta.content)
         return respuesta.json()
 
+    def test_mensaje_prepara_borrador_sin_operar(self):
+        from apps.cuentas.models import Destinatario
+        from apps.operaciones.models import Operacion
+
+        ruta = "/api/ia/interpretar-envio"
+        pedido = {"texto": "Envíame 450 mil pesos a Colombia, mi llave es @maria"}
+        antes = (Operacion.objects.count(), Destinatario.objects.count(), Asiento.objects.count())
+        self.assertEqual(APIClient().post(ruta, pedido).status_code, 401)
+        self.assertEqual(self.bot.post(ruta, pedido).status_code, 403)
+        self.assertEqual(self.app.post(ruta, {"texto": " "}).status_code, 400)
+        respuesta = self.app.post(ruta, pedido).json()
+        self.assertEqual(respuesta["fuente"], "local")
+        datos = respuesta["datos"]
+        self.assertEqual((datos["monto"], datos["moneda"], datos["pais"], datos["clave"]),
+                         (450000, "COP", "CO", "@maria"))
+        self.assertIsNone(datos["nombre"])
+        incompleto = self.app.post(ruta, {"texto": "Envíame 200 urgente"}).json()
+        self.assertIsNone(incompleto["datos"]["moneda"])
+        self.assertIsNotNone(incompleto["senal"])
+        self.assertEqual(antes, (Operacion.objects.count(), Destinatario.objects.count(), Asiento.objects.count()))
+
     def test_sesion(self):
         cookie = settings.REFRESH_COOKIE["key"]
         primero = self.login.cookies[cookie].value

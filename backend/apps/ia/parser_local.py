@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from decimal import Decimal, InvalidOperation
 
 from apps.envios.dominio.destinatario import sin_tildes
 from apps.envios.dominio.paises import PAISES
@@ -24,7 +25,7 @@ def detectar_pais(texto: str) -> str | None:
     return None
 
 
-def parsear_numero(raw: str) -> float | None:
+def parsear_numero(raw: str) -> Decimal | None:
     """'1.500' → 1500, '1,5' → 1.5, '200.000' → 200000, '1.234,56' → 1234.56, '50.5' → 50.5"""
     s = raw.strip()
     if "." in s and "," in s:
@@ -37,8 +38,8 @@ def parsear_numero(raw: str) -> float | None:
         miles = len(partes) > 1 and all(len(p) == 3 for p in partes[1:])
         s = "".join(partes) if miles else ".".join(partes)
     try:
-        return float(s)
-    except ValueError:
+        return Decimal(s)
+    except InvalidOperation:
         return None
 
 
@@ -95,7 +96,7 @@ def _extraer_nombre(texto: str) -> str | None:
     return original.group(0).lower() if original and sin_tildes(original.group(0)) == rel.group(1) else rel.group(1)
 
 
-def interpretar(texto: str) -> dict:
+def interpretar(texto: str, *, asumir_usd: bool = True) -> dict:
     clave = _extraer_clave(texto)
     sin_clave = texto.replace(clave, " ") if clave else texto
     t = sin_tildes(sin_clave)
@@ -118,7 +119,7 @@ def interpretar(texto: str) -> dict:
         moneda = PAISES[pais]["moneda"] if pais in ("AR", "CO", "CL") else None
     # Sin moneda explícita asumimos dólares (el saldo está en dólares digitales).
     # Si dijo "pesos" y no sabemos el país, la dejamos vacía para preguntar en vez de adivinar.
-    if monto is not None and not moneda and not palabra_moneda:
+    if asumir_usd and monto is not None and not moneda and not palabra_moneda:
         moneda = "USD"
 
     prop = PROPOSITO.search(sin_tildes(texto))
