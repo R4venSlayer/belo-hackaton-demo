@@ -35,6 +35,8 @@ class Envio(models.Model):
     riesgo_puntaje = models.PositiveSmallIntegerField(default=0)
     vigente_hasta = models.DateTimeField(help_text="Hasta cuándo vale la cotización")
     pausa_hasta = models.DateTimeField(null=True, blank=True)
+    token_segundo_canal = models.CharField(max_length=32, blank=True, help_text="Token de los botones de Telegram")
+    confirmado_segundo_canal = models.DateTimeField(null=True, blank=True)
 
     # Ejecución
     ruta = models.CharField(max_length=10, blank=True)

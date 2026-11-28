@@ -41,7 +41,7 @@ class EnvioSerializer(serializers.ModelSerializer):
     class Meta:
         model = Envio
         fields = [
-            "id", "estado", "creado", "vigente_hasta", "pausa_hasta", "ejecutado_en",
+            "id", "estado", "creado", "vigente_hasta", "pausa_hasta", "confirmado_segundo_canal", "ejecutado_en",
             "monto", "moneda", "pais", "clave", "tipo_clave", "nombre_indicado", "titular", "institucion",
             "ruta", "envia_usd", "recibe_monto", "recibe_moneda", "referencia", "motivo",
             "riesgo_nivel", "riesgo_puntaje", "evaluacion",

@@ -118,6 +118,7 @@ OPENAI_TIMEOUT = float(os.environ.get("OPENAI_TIMEOUT", "20"))
 INTEGRACIONES_TIMEOUT = float(os.environ.get("INTEGRACIONES_TIMEOUT", "6"))
 INTEGRACIONES_OFFLINE = os.environ.get("INTEGRACIONES_OFFLINE", "false").lower() == "true"
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN")
+BOT_USERNAME = os.environ.get("BOT_USERNAME", "MandaleBot")
 
 # Logs a stdout (Docker los recoge). No registrar mensajes, montos ni tokens.
 LOGGING = {

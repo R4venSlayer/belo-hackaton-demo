@@ -25,6 +25,7 @@ from apps.proveedor.tasas import obtener_tasa
 from apps.proveedor.titulares import buscar_en_registro, buscar_titular, buscar_usuario, estado_red
 from apps.riesgo import perfil
 from apps.riesgo.reglas import Evaluacion, detectar_patrones, evaluar as evaluar_riesgo
+from apps.telegram import avisos
 
 from .dominio.cotizacion import Ruta, Tasa, cotizar
 from .dominio.destinatario import Verificacion, verificar
@@ -207,6 +208,8 @@ def evaluar(usuario, pedido: Pedido, senal_ia: dict | None = None) -> Envio:
         vigente_hasta=ahora + VIGENCIA,
         pausa_hasta=ahora + PAUSA_RIESGO_ALTO if a.riesgo.nivel == "alto" else None,
     )
+    if a.riesgo.nivel == "alto":
+        avisos.pedir_confirmacion(envio)  # segundo canal: botones en Telegram si está vinculado
     return envio
 
 
@@ -251,8 +254,17 @@ def ejecutar(envio: Envio, ruta_id: str | None, confirmaciones: dict) -> Envio:
     if nivel == "medio" and not confirmaciones.get("respondio_pregunta"):
         raise ConfirmacionRequerida("Antes de enviar, responde la pregunta de seguridad.", extra={"pregunta": a.riesgo.pregunta})
     if nivel == "alto":
-        if not (confirmaciones.get("verifico_otro_canal") and confirmaciones.get("acepta_riesgo")):
-            raise ConfirmacionRequerida("Envío en pausa de seguridad: confirma que verificaste por otro canal.", extra={"pregunta": a.riesgo.pregunta})
+        if usuario.telegram_chat_id:
+            # Con Telegram vinculado, la confirmación tiene que llegar por ese segundo canal.
+            if not envio.confirmado_segundo_canal:
+                raise ConfirmacionRequerida(
+                    "Envío en pausa de seguridad: confírmalo desde el mensaje que te enviamos por Telegram.",
+                    extra={"pregunta": a.riesgo.pregunta, "canal": "telegram"},
+                )
+            if not confirmaciones.get("acepta_riesgo"):
+                raise ConfirmacionRequerida("Confirma que entiendes el riesgo de este envío.", extra={"pregunta": a.riesgo.pregunta, "canal": "telegram"})
+        elif not (confirmaciones.get("verifico_otro_canal") and confirmaciones.get("acepta_riesgo")):
+            raise ConfirmacionRequerida("Envío en pausa de seguridad: confirma que verificaste por otro canal.", extra={"pregunta": a.riesgo.pregunta, "canal": "app"})
         pausa = envio.pausa_hasta or (envio.creado + PAUSA_RIESGO_ALTO)
         if ahora < pausa:
             faltan = int((pausa - ahora).total_seconds()) + 1
@@ -282,6 +294,8 @@ def ejecutar(envio: Envio, ruta_id: str | None, confirmaciones: dict) -> Envio:
                 },
             )
         bloqueado.save()
+        if bloqueado.estado == "completado":
+            avisos.avisar_completado(bloqueado)
     return bloqueado
 
 
