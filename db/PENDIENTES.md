@@ -148,10 +148,35 @@ Decisiones abiertas y diferencias con docs/modelo_datos.md.
 - **`pruebas_db` monta la semilla** en `/semilla` (solo lectura, `SEMILLA_PATH=/semilla`): la usan esta
   prueba y las del Hito 7.
 
-## Indicaciones para hitos siguientes
+## Hito 7 (carga de CSV)
 
-- **Hito 7:** `pais`, `moneda` y `categoria` también vienen en CSV: cargarlas con
-  `ON CONFLICT DO NOTHING`, porque `080_datos_referencia.sql` ya las inserta.
+- **Orden real de carga:** `moneda`, `pais`, `categoria` (también vienen en CSV; se insertan con
+  `ON CONFLICT DO NOTHING` porque 080 ya las crea) y luego el orden del plan: `comercio`, `tasa_cambio`,
+  `usuario`, `cuenta`, `dispositivo`, `destinatario`, `operacion`, `asiento`, `reporte_fraude`.
+- **`ON CONFLICT` apunta a la clave de cada tabla** (`id`, `codigo` o la clave natural), no a cualquier
+  conflicto: un correo repetido con otro `id`, por ejemplo, **sí** da error en vez de omitirse.
+- **Asientos sin `ON CONFLICT` (importante):** el trigger `BEFORE INSERT` mueve el saldo *antes* de que
+  PostgreSQL detecte el conflicto, así que un asiento repetido se descartaría pero dejaría el saldo
+  sumado dos veces. Los asientos existentes se excluyen con `NOT EXISTS` antes de insertar. Una prueba
+  carga la semilla dos veces y confirma que saldos y versiones no cambian.
+- **Orden del archivo:** cada CSV pasa a una tabla temporal con un número de fila y se inserta
+  `ORDER BY` ese número, así los asientos se aplican en orden cronológico.
+- **`cuenta.saldo` y `cuenta.version` se cargan siempre en 0**, aunque el CSV traiga otro valor.
+- **Errores con archivo, línea y motivo:** los de formato los informa `COPY` con su línea; los de
+  restricciones y triggers se ubican repitiendo la inserción fila por fila (solo cuando algo falla).
+  Todo en una transacción: si algo falla, no queda nada cargado. También se rechazan columnas que no
+  existen en la tabla y archivos faltantes (se exigen los 12 CSV).
+- **`verificar.py`** (plan §8) se adelantó a este hito porque es parte de la aceptación del Hito 7.
+- **Prueba de volumen** (set completo, `--usuarios 300 --semilla 42`): 40.932 operaciones y 42.853
+  asientos cargados en 21,9 s; segunda carga en 1,7 s sin filas nuevas; los 6 chequeos de
+  `verificar.py` en OK y ninguna cuenta en negativo.
+- **En `app`:** `cargar_semilla` ejecuta `cargar_csv.py` con `DATABASE_URL` (`mandale_admin`). Primer
+  arranque: 144 operaciones y 153 asientos; reinicio: 0 nuevas. Saldos de Valeria: 1.941,50 USD y
+  1.629.400 ARS.
+- **Archivo de pruebas nuevo `tests/test_carga.py`** (no está en la estructura del plan §2): separa la
+  mecánica de carga de las cifras de Valeria (`test_semilla_valeria.py`, que se completa en el Hito 8).
+- **Pendiente del backend (no es de db/):** `cargar_semilla` todavía no crea el usuario de Django de
+  Valeria con `DEMO_PASSWORD` ni llena `usuario.auth_user_id` (ver `backend/PENDIENTES.md`).
 
 ## Resuelto en docs/modelo_datos.md y db/PLAN.md (versión del 28-11-2026)
 

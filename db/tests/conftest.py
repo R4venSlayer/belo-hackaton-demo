@@ -1,10 +1,15 @@
-"""Base de pruebas temporal en el PostgreSQL del docker compose (servicio db).
+"""Bases de pruebas temporales en el PostgreSQL del docker compose (servicio db).
 
-Usa DATABASE_URL (usuario administrador) para crear mandale_test_<aleatorio>, aplica los
-scripts con crear_bd y la borra al terminar la sesión de pytest.
+Usa DATABASE_URL (usuario administrador) para crear bases mandale_test_<aleatorio>, aplica los
+scripts con crear_bd y las borra al terminar la sesión de pytest.
+
+- bd_prueba:   esquema completo y datos de referencia; las pruebas insertan sus propios datos.
+- bd_semilla:  base aparte con ml/data/semilla cargada con cargar_csv.py (Hito 7). Se salta si no
+               hay semilla (SEMILLA_PATH).
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import secrets
 import sys
@@ -16,6 +21,7 @@ from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "herramientas"))
+import cargar_csv  # noqa: E402
 import crear_bd  # noqa: E402
 
 
@@ -27,9 +33,9 @@ def url_admin() -> str:
     return url
 
 
-@pytest.fixture(scope="session")
-def bd_prueba(url_admin):
-    """Crea la base temporal, aplica los scripts y devuelve (conninfo, nombre)."""
+@contextlib.contextmanager
+def base_temporal(url_admin: str):
+    """Crea una base con el esquema aplicado y la borra al salir. Entrega (conninfo, nombre)."""
     nombre = f"mandale_test_{secrets.token_hex(4)}"
     with psycopg.connect(url_admin, autocommit=True) as admin:
         admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(nombre)))
@@ -46,11 +52,42 @@ def bd_prueba(url_admin):
             admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(nombre)))
 
 
+@pytest.fixture(scope="session")
+def bd_prueba(url_admin):
+    with base_temporal(url_admin) as bd:
+        yield bd
+
+
 @pytest.fixture
 def conn(bd_prueba):
     """Conexión a la base de pruebas, en UTC. Lo que haga la prueba se revierte al final."""
     conninfo, _ = bd_prueba
     with psycopg.connect(conninfo) as c:
+        c.execute("SET TIME ZONE 'UTC'")
+        yield c
+        c.rollback()
+
+
+@pytest.fixture(scope="session")
+def carpeta_semilla() -> Path:
+    carpeta = os.environ.get("SEMILLA_PATH")
+    if not carpeta or not (Path(carpeta) / "usuario.csv").exists():
+        pytest.skip("falta semilla")
+    return Path(carpeta)
+
+
+@pytest.fixture(scope="session")
+def bd_semilla(url_admin, carpeta_semilla):
+    """Base aparte con la semilla de Valeria cargada. Entrega (conninfo, nombre, resumen_de_carga)."""
+    with base_temporal(url_admin) as (conninfo, nombre):
+        resumen = cargar_csv.cargar(conninfo, carpeta_semilla)
+        yield conninfo, nombre, resumen
+
+
+@pytest.fixture
+def conn_semilla(bd_semilla):
+    """Conexión de solo consulta a la base con la semilla (se revierte al final)."""
+    with psycopg.connect(bd_semilla[0]) as c:
         c.execute("SET TIME ZONE 'UTC'")
         yield c
         c.rollback()
