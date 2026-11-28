@@ -84,6 +84,25 @@ def bd_semilla(url_admin, carpeta_semilla):
         yield conninfo, nombre, resumen
 
 
+@pytest.fixture(scope="session")
+def bd_completo(url_admin, tmp_path_factory):
+    """Base aparte con el set completo (Valeria + 300 usuarios), generado al vuelo con
+    ml/generar_datos.py --semilla 42 y cargado con cargar_csv.py. Se usa para los EXPLAIN."""
+    import subprocess
+
+    generador = Path("/ml/generar_datos.py")
+    if not generador.exists():
+        pytest.skip("falta ml/generar_datos.py (montaje del servicio pruebas_db)")
+    salida = tmp_path_factory.mktemp("datos")
+    subprocess.run([sys.executable, str(generador), "--modo", "completo", "--usuarios", "300",
+                    "--semilla", "42", "--salida", str(salida)], check=True, capture_output=True)
+    with base_temporal(url_admin) as (conninfo, nombre):
+        cargar_csv.cargar(conninfo, salida / "completo")
+        with psycopg.connect(conninfo, autocommit=True) as c:
+            c.execute("ANALYZE")
+        yield conninfo, nombre
+
+
 @pytest.fixture
 def conn_semilla(bd_semilla):
     """Conexión de solo consulta a la base con la semilla (se revierte al final)."""

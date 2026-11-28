@@ -178,6 +178,38 @@ Decisiones abiertas y diferencias con docs/modelo_datos.md.
 - **Pendiente del backend (no es de db/):** `cargar_semilla` todavía no crea el usuario de Django de
   Valeria con `DEMO_PASSWORD` ni llena `usuario.auth_user_id` (ver `backend/PENDIENTES.md`).
 
+## Hito 8 (vistas y consultas)
+
+- **Tasa vigente = la más reciente de la serie (confirmar).** La serie simulada de ARS llega a 1.400 el
+  30-11-2026; con `vigente_desde <= now()` (hoy 28-11-2026) la tasa sería 1.387,33 y no darían los
+  1.163,86 USD / 3.105,36 USD ni el +21,95 % del contrato. `v_tasa_vigente` toma la última fila de cada
+  moneda, sin mirar la fecha actual, así las cifras no dependen del día en que se corran.
+  → Con tasas reales (o si la serie se extiende al futuro) hay que agregar `WHERE vigente_desde <= now()`.
+- **Meses y años en UTC** (`fecha AT TIME ZONE 'UTC'`), sin depender de la zona de la sesión: un ingreso
+  del 30-11 a las 23:30 en Colombia cuenta en diciembre. El contrato dice que la zona de la persona la
+  aplica el frontend solo al mostrar.
+- **Movimientos (§5.3):** solo `completada` (la regla general del plan). `monto_usd` y `monto` con signo;
+  envíos con comisión; conversiones como una fila en la moneda de destino y con signo positivo.
+  → Si la PWA debe mostrar también envíos `pausada` o `pendiente`, se cambia el filtro de `v_movimiento`.
+- **Alerta `cobro_duplicado` solo en el segundo cobro y siguientes** (el primero queda sin alerta), igual que
+  el ejemplo del contrato. Suscripción del mismo comercio, mismo monto y moneda, mismo mes.
+- **`v_perfil_envios` incluye a quien no ha enviado** (`n_envios = 0`, umbral 300, sin países) para que el
+  motor de riesgo siempre reciba una fila. `percentile_cont` devuelve float8: se convierte a
+  `NUMERIC(20,6)` con `round` (en la prueba, 650,000000 exacto).
+- **`por_destinatario`** busca por id exacto o por el comienzo del nombre sin distinguir mayúsculas
+  ("car" → Carlos y Carla); el backend decide si la respuesta es ambigua (contrato §5.5).
+- **Columnas extra en las vistas** (no cambian tablas): `v_movimiento.moneda/monto/alerta`,
+  `v_cobro_duplicado.comercio/moneda/operaciones`, `v_saldo.cuenta_id/tipo/tasa`: las pide el contrato.
+- **`resumen_mes` devuelve siempre una fila** (en cero si el mes no tiene movimientos).
+- **Cargador de consultas:** `herramientas/consultas.py` lee `consultas.sql` por nombre (lo pueden usar
+  el backend y las pruebas).
+- **Para el backend:** la serie mensual de tasas del rendimiento (`serie_tasa`, contrato §5.6) y el total
+  `total_usd` no son consultas del plan; se calculan con `tasa_cambio` y con la suma de `saldos`.
+- **EXPLAIN con el set completo** (41 mil operaciones, `ANALYZE` previo): `resumen_mes` usa
+  `ix_operacion_usuario_fecha` (Bitmap Index Scan); `movimientos` usa `ix_operacion_usuario_fecha` (Index
+  Scan + Limit) y la alerta usa `ix_operacion_usuario_tipo_fecha`. Ningún `Seq Scan` sobre `operacion`.
+  La prueba genera el set completo al vuelo (`pruebas_db` monta `ml/generar_datos.py`): suma ~25 s.
+
 ## Resuelto en docs/modelo_datos.md y db/PLAN.md (versión del 28-11-2026)
 
 - `moneda.codigo` y todas sus referencias son `VARCHAR(4)` (admite `USDT`).

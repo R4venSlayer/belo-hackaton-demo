@@ -63,6 +63,7 @@ services:
     volumes:
       - ../db:/db:ro
       - ../ml/data/semilla:/semilla:ro
+      - ../ml/generar_datos.py:/ml/generar_datos.py:ro   # set completo para el EXPLAIN (Hito 8)
 
   web:
     build:
