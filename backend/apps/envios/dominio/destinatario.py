@@ -75,7 +75,11 @@ BuscarTitular = Callable[[str, str], Titular | None]  # (pais, clave_normalizada
 BuscarUsuario = Callable[[str], Titular | None]  # (alias) -> Titular
 
 
-def verificar(pais: str, clave: str, nombre: str, buscar_titular: BuscarTitular, buscar_usuario: BuscarUsuario) -> Verificacion:
+def verificar(
+    pais: str, clave: str, nombre: str, buscar_titular: BuscarTitular, buscar_usuario: BuscarUsuario,
+    buscar_sugerencia: BuscarTitular | None = None,
+) -> Verificacion:
+    """buscar_sugerencia: búsqueda barata (solo registro local) para probar candidatos de typo sin llamar a terceros."""
     if pais not in PAISES:
         v = Validacion(False, "PAIS", motivo="Elige el país de destino.")
         return Verificacion(pais, clave, v, avisos=[Aviso("PAIS", "bloqueo", "Falta el país de destino.")])
@@ -88,7 +92,8 @@ def verificar(pais: str, clave: str, nombre: str, buscar_titular: BuscarTitular,
         ver = verificador_para(v.tipo)
         d = solo_digitos(clave)
         if v.error_verificador and ver and len(d) == ver[0]:
-            existentes = [(c, t) for c in candidatos_typo(d, ver[1]) if (t := buscar_titular(pais, c))]
+            buscar = buscar_sugerencia or buscar_titular
+            existentes = [(c, t) for c in candidatos_typo(d, ver[1]) if (t := buscar(pais, c))]
             if len(existentes) == 1:  # solo sugerimos si hay una única cuenta real candidata
                 c, t = existentes[0]
                 r.sugerencia = {"clave": c, "titular": t.nombre, "institucion": t.institucion}

@@ -18,9 +18,11 @@ from django.utils import timezone
 from apps.cuentas.errores import ErrorNegocio
 from apps.cuentas.models import Destinatario
 from apps.gestion import libro
+from apps.proveedor.integraciones.bancos import banco_por_clave
+from apps.proveedor.integraciones.feriados import sumar_dias_habiles
 from apps.proveedor.sandbox import proveedor
 from apps.proveedor.tasas import obtener_tasa
-from apps.proveedor.titulares import buscar_titular, buscar_usuario, estado_red
+from apps.proveedor.titulares import buscar_en_registro, buscar_titular, buscar_usuario, estado_red
 from apps.riesgo import perfil
 from apps.riesgo.reglas import Evaluacion, detectar_patrones, evaluar as evaluar_riesgo
 
@@ -107,6 +109,7 @@ class Analisis:
                 "titular": v.titular.nombre if v.titular else None,
                 "institucion": v.titular.institucion if v.titular else None,
                 "usuario_interno": v.titular.usuario_interno if v.titular else None,
+                "banco": banco_por_clave(self.pedido.pais, val.tipo, val.normalizada) if val.valida else None,
                 "coincidencia_nombre": v.coincidencia_nombre, "sugerencia": v.sugerencia,
                 "avisos": [{"codigo": a.codigo, "severidad": a.severidad, "texto": a.texto} for a in v.avisos],
             },
@@ -128,13 +131,24 @@ def hora_brasil(ahora: datetime | None = None) -> int:
     return (ahora or timezone.now()).astimezone(ZoneInfo("America/Sao_Paulo")).hour
 
 
+DIAS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
+
+
+def eta_banco(pais: str) -> str:
+    """Fecha estimada de una transferencia bancaria tradicional: 3 días hábiles con los feriados del país destino."""
+    hoy = timezone.now().astimezone(ZoneInfo(PAISES[pais]["zona"])).date()
+    llega = sumar_dias_habiles(pais, hoy, 3)
+    return f"3 días hábiles: llega el {DIAS[llega.weekday()]} {llega:%d/%m}"
+
+
 def analizar(usuario, pedido: Pedido, senal_ia: dict | None = None) -> Analisis:
     p = PAISES[pedido.pais]
-    verif = verificar(pedido.pais, pedido.clave, pedido.nombre, buscar_titular, buscar_usuario)
+    verif = verificar(pedido.pais, pedido.clave, pedido.nombre, buscar_titular, buscar_usuario, buscar_en_registro)
     tasa = obtener_tasa(p["moneda"])
     rutas, rec_id = cotizar(
         monto=pedido.monto, moneda=pedido.moneda, pais=pedido.pais, verificacion=verif, tasa=tasa,
         estado_red=estado_red(pedido.pais), hora_brasil=hora_brasil(), preferencia=pedido.preferencia,
+        eta_banco=eta_banco(pedido.pais),
     )
     rec = next((r for r in rutas if r.id == rec_id), None)
     referencia_envio = rec or next((r for r in rutas if r.seleccionable), rutas[-1])

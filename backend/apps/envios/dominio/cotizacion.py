@@ -94,6 +94,7 @@ def cotizar(
     estado_red: str = "ok",
     hora_brasil: int | None = None,
     preferencia: str = "equilibrado",
+    eta_banco: str | None = None,
 ) -> tuple[list[Ruta], str | None]:
     p = PAISES[pais]
     dec = p["decimales"]
@@ -167,7 +168,7 @@ def cotizar(
     rutas.append(Ruta(
         id="banco", nombre="Transferencia bancaria internacional (referencia)", red="SWIFT", seleccionable=False, disponible=True,
         envia_usd=envia, comision_usd=BANCO_FIJO_USD, tasa_aplicada=q(tasa_banco, 4), recibe_monto=recibe, recibe_moneda=local,
-        equivalente_local=recibe, eta_segundos=BANCO_ETA_SEGUNDOS, eta_texto=eta_texto(BANCO_ETA_SEGUNDOS), exito=Decimal("0.90"),
+        equivalente_local=recibe, eta_segundos=BANCO_ETA_SEGUNDOS, eta_texto=eta_banco or eta_texto(BANCO_ETA_SEGUNDOS), exito=Decimal("0.90"),
         costo_usd=q(envia - recibe / ref), notas=["Lo que cuesta hoy por un banco tradicional, para comparar."],
     ))
 

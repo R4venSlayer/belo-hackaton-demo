@@ -25,6 +25,24 @@ class RegistroTitular(models.Model):
         return f"{self.pais} {self.clave} · {self.titular}"
 
 
+class TasaRegistrada(models.Model):
+    """Historial de tasas obtenidas en vivo. Sirve de respaldo si los servicios caen y el proceso se reinicia."""
+
+    moneda = models.CharField(max_length=3)
+    referencia = models.DecimalField(max_digits=18, decimal_places=6)
+    conversion = models.DecimalField(max_digits=18, decimal_places=6)
+    fuente = models.CharField(max_length=120)
+    obtenida = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-obtenida"]
+        indexes = [models.Index(fields=["moneda", "-obtenida"], name="tasa_moneda_fecha")]
+        verbose_name_plural = "tasas registradas"
+
+    def __str__(self):
+        return f"{self.moneda} {self.referencia} ({self.fuente})"
+
+
 class EstadoRed(models.Model):
     """Estado operativo de cada red local. Lo actualiza operaciones (o un monitor) desde el admin."""
 

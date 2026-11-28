@@ -23,7 +23,7 @@ ESTAFA = {
 }
 
 
-@override_settings(SEMILLA_PATH=SEMILLA)
+@override_settings(SEMILLA_PATH=SEMILLA, INTEGRACIONES_OFFLINE=True)  # sin red: tasas de respaldo
 @patch("apps.envios.servicios.hora_brasil", return_value=14)
 class ApiTest(TestCase):
     @classmethod
