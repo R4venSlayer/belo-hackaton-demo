@@ -1,0 +1,3 @@
+# Herramientas y pruebas de db/ (servicio pruebas_db del docker compose)
+psycopg[binary]==3.3.9
+pytest==9.2.0

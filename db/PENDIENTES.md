@@ -26,6 +26,34 @@ Decisiones abiertas y diferencias con docs/modelo_datos.md.
 - **El contenedor `app` corre como usuario sin privilegios** y copia `db/` en `/app/db`.
   Las rutas de los scripts deben ser relativas a la ubicación de cada script, no al directorio actual.
 
+## Hito 1 (base y referencia)
+
+- **Corrección al plan §3 (`000_base.sql`):** PostgreSQL no acepta `ALTER DATABASE CURRENT ...`.
+  La zona horaria la fija `crear_bd.py` con `ALTER DATABASE <POSTGRES_DB> SET timezone TO 'UTC'`
+  (nombre leído de la variable de entorno), fuera de los scripts numerados. Además, cada conexión
+  de las herramientas hace `SET TIME ZONE 'UTC'`. `000_base.sql` solo crea el esquema.
+- **Tipos de texto:** `VARCHAR(n)` con los largos de `docs/modelo_datos.md` (el modelo gana sobre
+  el `TEXT` + `CHECK (length)` del plan §3; son equivalentes).
+- **Orden en `010_referencia.sql`:** moneda → pais → categoria → comercio → tasa_cambio (FK).
+- **`CHECK` agregados para integridad** (sin columnas nuevas): `moneda.codigo` de 3 o 4 letras
+  mayúsculas, `moneda.decimales` entre 0 y 6, `pais.codigo` de 2 letras mayúsculas,
+  `categoria.codigo` en minúsculas y `_`, `tasa_cambio.unidades_por_usd > 0`.
+- **Índice `tasa_cambio (moneda, vigente_desde DESC)`:** se creó como pide el plan, aunque el
+  `UNIQUE (moneda, vigente_desde)` ya genera un índice que PostgreSQL puede recorrer al revés.
+  Se puede quitar si se quiere ahorrar espacio.
+- **Pruebas:** servicio `pruebas_db` del docker compose (perfil `pruebas`, sin puertos, `db/` en solo
+  lectura): `docker compose --profile pruebas run --rm pruebas_db` desde `infra/`.
+  `conftest.py` crea `mandale_test_<aleatorio>` con `DATABASE_URL` y la borra al terminar.
+  Dependencias en `db/requirements-dev.txt`.
+
+## Indicaciones para hitos siguientes
+
+- **Hito 2:** `usuario.auth_user_id` referencia `public.auth_user` (Django migra antes que estos
+  scripts). En las pruebas, si `public.auth_user` no existe, crear una tabla mínima
+  `public.auth_user (id SERIAL PRIMARY KEY)`.
+- **Hito 7:** `pais`, `moneda` y `categoria` también vienen en CSV: cargarlas con
+  `ON CONFLICT DO NOTHING`, porque `080_datos_referencia.sql` ya las inserta.
+
 ## Resuelto en docs/modelo_datos.md y db/PLAN.md (versión del 28-11-2026)
 
 - `moneda.codigo` y todas sus referencias son `VARCHAR(4)` (admite `USDT`).

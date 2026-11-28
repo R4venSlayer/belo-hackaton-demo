@@ -48,6 +48,19 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Pruebas de db/ (no arranca con "up"): docker compose --profile pruebas run --rm pruebas_db
+  pruebas_db:
+    profiles: ["pruebas"]
+    build:
+      context: ../db
+      dockerfile: Dockerfile.pruebas
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ../db:/db:ro
+
   web:
     build:
       context: ../frontend
