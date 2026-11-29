@@ -125,6 +125,7 @@ Set-Cookie: __Host-mandale_refresh=<refresh nuevo>; HttpOnly; Secure; SameSite=S
 | `/api/destinatarios`, `/api/envios/*`, `/api/me/preferencias` | Sí | **No** | No |
 | `/api/me/dispositivos`, `/api/me/dispositivos/{id}/revocar` | Sí | **No** | No |
 | `GET /api/envios?estado=pausada` (solo lectura, 7.10) | Sí | Sí | No |
+| `/api/conversiones/cotizar`, `/api/conversiones` (7.11) | Sí | **No** | No |
 | `/api/telegram/vincular`, `/api/telegram/estado` | Sí | No | No |
 | `/api/telegram/confirmar` | No | — | Sí |
 | `/api/telegram/desvincular` | Sí | Sí | No |
@@ -427,6 +428,8 @@ No crea nada. Calcula rutas, costos y si hace falta recargar.
   ruta, `comision_origen` y `debito_origen` en la moneda de origen.
 - `recarga.usd` = lo que falta para cubrir monto + comisión de la ruta recomendada. Solo con origen USD (DM1); con otro
   origen, `recarga.necesaria` es `false`.
+- `recarga.monto_local` lleva el margen de cambio de 1,5 % (DM5), igual que una conversión (7.11):
+  `monto_local = recarga.usd × tasa / (1 − 0,015)`, redondeado hacia arriba a los decimales de la moneda local.
 
 ### 7.3 `POST /api/envios/evaluar`
 Crea la operación en estado `pendiente` y su `evaluacion_riesgo`. No mueve plata.
@@ -488,6 +491,7 @@ Errores: `409 falta_proposito`, `409 en_pausa` (con `detalles.disponible_desde`)
 - **Campos nuevos opcionales** (7.0): los mismos de `resumen` en 7.3 (`moneda_origen`, `monto_origen`, `debito_origen`,
   `costo_total_usd`). El débito sale **solo** de la cuenta de `moneda_origen`; `saldos`: todas las cuentas de la persona después del envío.
   Si no alcanza: `409 saldo_insuficiente` con `detalles.faltan` y `detalles.moneda` (además de `faltan_usd`).
+- La recarga (`recarga.monto_local`) se debita con el margen de 1,5 % (DM5), igual que en la cotización.
 Si la persona tiene Telegram vinculado, el backend envía el aviso "Tu envío fue entregado".
 
 ### 7.6 `POST /api/envios/{id}/esperar`
@@ -540,6 +544,52 @@ Autenticación: JWT de la persona (PWA) o clave de servicio + `X-Chat-Id` vincul
 - Orden: `creado_en` descendente. Sin paginación (una persona tiene pocos envíos en pausa).
 - `nivel` es el de la evaluación más reciente de la operación.
 
+
+### 7.11 Convertir entre mis cuentas (PWA) — `docs/PLAN_MULTIMONEDA.md` M7, DM5 y DM6
+
+Solo la PWA (JWT); el bot recibe `403 prohibido`. Sin evaluación de riesgo: el dinero no sale de la persona. Todos los
+campos son nuevos.
+
+**`POST /api/conversiones/cotizar`** (no guarda nada)
+```json
+// entrada
+{"desde": "COP", "hacia": "ARS", "monto": 5000}
+// salida 200
+{"desde": "COP", "hacia": "ARS", "monto_origen": 5000, "monto_destino": 1723.75,
+ "tasa_mercado": 0.35, "tasa_aplicada": 0.34475, "monto_usd": 1.25, "cambio_usd": 0.02,
+ "saldo_origen": 20000, "minimo_origen": 4000}
+```
+
+**`POST /api/conversiones`** (lo mismo + `clave_idempotencia`)
+```json
+// entrada
+{"desde": "ARS", "hacia": "USD", "monto": 140000, "clave_idempotencia": "…"}
+// salida 201
+{"operacion_id": "…", "desde": "ARS", "hacia": "USD", "monto_origen": 140000, "monto_destino": 98.5,
+ "tasa_mercado": 0.000714, "tasa_aplicada": 0.000704, "monto_usd": 100.0, "cambio_usd": 1.5,
+ "saldos": {"ARS": 1489400.0, "USD": 2040.0}}
+```
+- **Cálculo:** el de 7.0, sin comisión fija: el costo es solo el margen (`cambio_usd`). `monto` está en la moneda `desde`.
+  `tasa_aplicada` son unidades de `hacia` por 1 unidad de `desde` (6 decimales, referencia); `monto_destino` se calcula
+  con la tasa sin redondear.
+- **Mínimo (DM6):** el equivalente a 1 USD en la moneda de origen (`minimo_origen`, hacia arriba). Menos →
+  `400 datos_invalidos` con `detalles.minimo_origen` y `detalles.moneda`.
+- **Monedas:** `desde` y `hacia` distintas y del catálogo; la persona debe tener la cuenta `desde` (si no, `400`, sin
+  crear cuentas). La cuenta `hacia` se crea si no existe.
+- **Contabilidad:** una operación `conversion` (categoría `conversiones`) con dos asientos: −`monto_origen` en la cuenta
+  de origen y +`monto_destino` en la de destino. Aparece en `GET /api/me/movimientos`; de la moneda local a USD, entra en
+  `GET /api/me/rendimiento`.
+- **Idempotencia:** misma `clave_idempotencia` con los mismos datos (`desde`, `hacia`, `monto`) → la misma operación
+  (`201` con el mismo `operacion_id`); con otros datos → `409 clave_repetida_otros_datos`.
+- Errores: `400 datos_invalidos`, `409 saldo_insuficiente` (con `detalles.faltan`, `detalles.moneda` y
+  `detalles.faltan_usd`), `409 clave_repetida_otros_datos`.
+
+| Caso (ARS 1400, COP 4000) | Paga | Recibe | `tasa_aplicada` | `monto_usd` | `cambio_usd` |
+|---|---|---|---|---|---|
+| 5000 COP → ARS | 5000 COP | 1723.75 ARS | 0.34475 | 1.25 | 0.02 |
+| 140000 ARS → USD | 140000 ARS | 98.50 USD | 0.000704 | 100 | 1.50 |
+| 100 USD → ARS | 100 USD | 137900 ARS | 1379 | 100 | 1.50 |
+| 3000 COP → ARS | — | — | — | 0.75 | `400`: el mínimo es 4000 COP |
 ---
 
 ## 8. Telegram

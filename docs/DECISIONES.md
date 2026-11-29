@@ -23,7 +23,7 @@
 | D13 | Python del bot | 3.12 | Docs | No |
 | S1 | Variables de entorno | Un archivo por servicio | Infra | Sí |
 | S2 | Errores bajo `/api` | 404 y 500 en JSON | Backend | Sí |
-| DM1–DM4 | Envíos desde cualquier moneda | Ver §5 | Backend | Sí (`docs/PLAN_MULTIMONEDA.md`) |
+| DM1–DM6 | Envíos desde cualquier moneda y conversiones | Ver §5 | Backend | Sí (`docs/PLAN_MULTIMONEDA.md`) |
 
 ---
 
@@ -347,3 +347,5 @@ de contraseñas (`public.auth_user`). Aplica también a `semilla.dump` (D2).
 - **DM2.** La comisión se cobra en la moneda de origen (convertida desde la comisión en USD de la ruta); `comision_usd` se sigue guardando en USD.
 - **DM3.** El destinatario recibe en la moneda de su país (`destinatario.moneda`).
 - **DM4.** Margen de cambio de 1,5 %, aplicado una sola vez y solo si la moneda de origen y la de destino son distintas.
+- **DM5.** La recarga dentro de un envío lleva el mismo margen de 1,5 % que una conversión (si no, recargar dentro de un envío saldría más barato que convertir). La §12 no cambia: la recarga de la semilla ya está guardada.
+- **DM6.** El monto mínimo de una conversión es el equivalente a 1 USD en la moneda de origen (por ejemplo, 4000 COP o 1400 ARS).
