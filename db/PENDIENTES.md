@@ -294,3 +294,17 @@ operación, fechas de `preferencia`, índice de pausadas, firma de `fn_registrar
 - **JSON.** Se usa `JSONB`; el modelo ya dice `JSONB` (DECISIONES D7).
 - El generador solo usa la librería estándar de Python. Se corrigió la salida por consola en
   Windows (cp1252 no imprime `→`), sin cambiar los datos generados.
+
+## M1 de docs/PLAN_MULTIMONEDA.md: movimientos en la moneda de origen (29-11-2026)
+
+- `v_movimiento` (`070_vistas.sql`): en envíos, `monto` = suma de los asientos del envío sobre la cuenta de su
+  `moneda_origen` (comisión incluida) y `moneda` = `moneda_origen`. `monto_usd` no cambia. Sin cambios en tablas ni
+  columnas; la subconsulta usa `ix_asiento_operacion` (los `EXPLAIN` siguen sin `Seq Scan`).
+- **Decisión:** si un envío completado no tiene asientos, se usa la regla anterior, `−(monto_origen + comision_usd)`.
+  Con datos reales no pasa (`verificar.py`, chequeo 2), pero las pruebas arman envíos sin asientos y así no cambian.
+- `tests/test_multimoneda.py` (5 pruebas):
+  - un envío de 200000 ARS aparece con −200700 ARS (`monto_usd` −143.357143) y suma 142.857143 a `enviado` en
+    `v_resumen_mensual`;
+  - un envío desde USD sigue igual;
+  - los envíos y el resumen de noviembre de la semilla no cambian.
+- Suite: `db/` 194 en verde; backend 62 en verde; `verificar.py` 6 de 6.

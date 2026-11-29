@@ -16,6 +16,9 @@ DROP VIEW IF EXISTS v_saldo, v_tasa_vigente, v_movimiento, v_resumen_mensual, v_
 -- ---------------------------------------------------------------------------
 -- v_movimiento: lista de movimientos (contrato §5.3). monto_usd y monto con signo:
 -- positivo entra, negativo sale. En envíos incluye la comisión (lo que salió del saldo).
+-- En envíos (docs/PLAN_MULTIMONEDA.md, M1): monto = suma de los asientos del envío sobre la cuenta de su
+-- moneda_origen (lo que salió de verdad, en esa moneda) y moneda = moneda_origen. Si el envío no tiene asientos
+-- (datos armados a mano), se usa la regla anterior: −(monto_origen + comision_usd). monto_usd no cambia.
 -- Las conversiones son una sola fila con el monto en la moneda de destino.
 -- alerta = 'cobro_duplicado' en el segundo cobro (y siguientes) de una suscripción repetida en el mes.
 -- ---------------------------------------------------------------------------
@@ -41,7 +44,12 @@ SELECT
     END AS monto_usd,
     CASE o.tipo WHEN 'conversion' THEN o.moneda_destino ELSE o.moneda_origen END AS moneda,
     CASE o.tipo
-        WHEN 'envio'      THEN -(o.monto_origen + o.comision_usd)   -- los envíos salen de la cuenta USD
+        WHEN 'envio'      THEN COALESCE(
+                                   (SELECT sum(a.monto)
+                                    FROM asiento a
+                                    JOIN cuenta c ON c.id = a.cuenta_id
+                                    WHERE a.operacion_id = o.id AND c.moneda = o.moneda_origen),
+                                   -(o.monto_origen + o.comision_usd))
         WHEN 'gasto'      THEN -o.monto_origen
         WHEN 'conversion' THEN o.monto_destino
         ELSE o.monto_origen
