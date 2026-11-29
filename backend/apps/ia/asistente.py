@@ -428,10 +428,7 @@ def _local(textos: list[str], b: dict, contactos: list[dict]) -> dict:
             if re.search(patron, t):
                 crudo = {"anio": timezone.now().year}
                 if herramienta == "simular_credito":
-                    m = re.search(r"(\d[\d.]*)(\s*mil)?\D+?(\d{1,2})\s*mes", t)
-                    if m:
-                        monto = float(m.group(1).replace(".", ""))
-                        crudo.update(monto=monto * 1000 if m.group(2) else monto, plazo_meses=int(m.group(3)))
+                    crudo.update(monto_y_plazo(t))
                 if herramienta == "por_destinatario":
                     m = re.search(r"cuanto le (?:mande|envie|transferi) a (?:mi )?([a-z ]+?)(?: este| en|\?|$)", t)
                     crudo["destinatario"] = m.group(1).strip().capitalize() if m else None
@@ -465,6 +462,15 @@ AYUDA = ("Puedo mostrarte tu saldo, tu resumen del mes, tus movimientos, cuánto
 
 def _numeros(s: str) -> set[str]:
     return {re.sub(r"[.,]", "", n) for n in re.findall(r"\d[\d.,]*", s)}
+
+
+def monto_y_plazo(t: str) -> dict:
+    """ "si pido 500 a 6 meses", "250 mil a 9 meses" → {monto, plazo_meses}; vacío si no están los dos."""
+    m = re.search(r"(\d[\d.]*)(\s*mil)?\D+?(\d{1,2})\s*mes", t)
+    if not m:
+        return {}
+    monto = float(m.group(1).replace(".", ""))
+    return {"monto": monto * 1000 if m.group(2) else monto, "plazo_meses": int(m.group(3))}
 
 
 def _dicho(valor: float, texto: str) -> bool:
@@ -513,8 +519,10 @@ def responder(usuario: Usuario, mensajes: list[dict], borrador: dict | None) -> 
             salida["respuesta"] = respuesta or AYUDA
         else:
             if tool["herramienta"] == "simular_credito":
-                # Monto y plazo solo si los dijo la persona: la IA no los inventa
-                tool["parametros"] = {k: v for k, v in tool["parametros"].items() if _dicho(v, todo_persona)}
+                # Monto y plazo solo si los dijo la persona: la IA no los inventa. Si la IA eligió la herramienta
+                # pero dejó vacío alguno, se toma del último mensaje con la misma regla del respaldo local.
+                dichos = {k: v for k, v in tool["parametros"].items() if _dicho(v, todo_persona)}
+                tool["parametros"] = {**monto_y_plazo(sin_tildes(textos[-1]).lower()), **dichos}
             salida["accion"].update(tool)
             # En consultas la respuesta es solo una introducción: las cifras las pone la app.
             salida["respuesta"] = respuesta if respuesta and not re.search(r"\d", respuesta) else None
