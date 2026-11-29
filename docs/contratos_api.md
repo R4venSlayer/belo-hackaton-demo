@@ -607,3 +607,68 @@ El reinicio de la demo es una tarea de administración (`db/herramientas/reinici
 | Evaluar 800 USD a un destinatario nuevo, pegado, 3 cambios de pestaña | nivel `alto` |
 
 Estas cifras son las mismas que verifica `db/tests/test_semilla_valeria.py`, así que backend, bot y frontend se pueden probar contra ellas.
+
+---
+
+## 13. Crédito (fase C1; modelo en `docs/modelo_datos.md` §3.8)
+
+> Diseño acordado en `docs/PLAN_CREDITO_E_INVERSIONES.md`. En la fase C0 están el modelo, la referencia y la semilla. Los endpoints se implementan en C1.
+> Todo con JWT y **solo desde la PWA**. El bot solo puede consultar. **La IA nunca solicita, acepta ni paga.**
+
+| Método y ruta | Entrada | Salida |
+|---|---|---|
+| `GET /api/credito/perfil` | — | `{categoria, puntaje, moneda, limite, producto, factores: [{factor, puntos, explicacion}], como_mejorar: [..]}`. `limite` 0 = sin oferta (con el motivo) |
+| `POST /api/credito/simular` | `{monto, plazo_meses}` | `{tna, tea, cft, cuota, total_a_pagar, otorgamiento, impuestos, monto_neto, cronograma}`. No guarda nada |
+| `POST /api/credito/ofertas` | `{monto, plazo_meses, clave_idempotencia}` | `201` oferta firme, la misma de `simular` más `{id, vence_en}` (48 h) |
+| `POST /api/credito/ofertas/{id}/aceptar` | `{acepta_terminos: true, clave_idempotencia}` | `201 {credito_id, operacion_id, monto_neto, saldos}`. Desembolso a la cuenta de la moneda del crédito |
+| `GET /api/creditos` y `GET /api/creditos/{id}` | — | Créditos, cronograma con estado por cuota y punitorio devengado a hoy |
+| `POST /api/creditos/{id}/pagar` | `{tipo: "cuota" \| "adelanto" \| "total", monto?, clave_idempotencia}` | `{operacion_id, imputacion, saldo_capital, estado}` |
+| `POST /api/creditos/{id}/arrepentimiento` | `{clave_idempotencia}` | Dentro de `dias_arrepentimiento` del país: devuelve el capital y lo cierra sin intereses |
+| `PATCH /api/creditos/{id}` | `{debito_automatico}` | El crédito actualizado |
+
+**Reglas:**
+- **Moneda del crédito**: la de `perfil_financiero.moneda_ingreso`. Es USD solo con ingresos verificados en USD.
+- **Límite** = mín(tope de la tarifa, capacidad de pago, escalón).
+  - **Capacidad de pago**: la cuota no puede superar el 30 % del ingreso, descontadas las obligaciones.
+  - **Escalón**: en la categoría C, el primer crédito es el 25 % del tope.
+- **Imputación de cada pago**, en este orden: punitorio → interés → IVA → seguro → capital.
+- **Tope de tasa** (`parametro_pais_credito.tope_tea`): se compara con la TEA más las comisiones. El seguro y los impuestos no cuentan.
+
+**Errores** (formato de §3):
+- `409 sin_capacidad_pago`, `409 supera_limite`, `409 tope_tasa_pais`
+- `409 mora_vigente`, `409 oferta_vencida`, `409 fuera_de_plazo`
+- `400 debe_aceptar_terminos`
+
+## 14. Inversiones (fase C2; modelo en `docs/modelo_datos.md` §3.9)
+
+| Método y ruta | Entrada | Salida |
+|---|---|---|
+| `GET /api/fondos` | — | Fondos, cada uno con `{codigo, nombre, tipo, riesgo, perfil_minimo, honorarios_anual, comision_rescate, dias_rescate_penalizado, dias_liquidacion, hora_corte, minimo, valor_cuota, fecha, rendimiento_30d, rendimiento_1a, compatible_con_perfil}` |
+| `GET /api/fondos/{codigo}/serie?desde=` | — | `{serie: [{fecha, valor}]}` |
+| `POST /api/inversiones/simular` | `{fondo, tipo, monto?, cuotapartes?}` | `{comision, fecha_concertacion, fecha_liquidacion, cuotapartes_estimadas, valor_cuota_referencia}` |
+| `POST /api/inversiones/ordenes` | `{fondo, tipo: "suscripcion" \| "rescate", monto? \| cuotapartes? \| total?, acepta_riesgo?, clave_idempotencia}` | `201 {orden_id, estado: "pendiente", fecha_concertacion, fecha_liquidacion}` |
+| `GET /api/me/inversiones` | — | `{posiciones: [{fondo, cuotapartes, valor_cuota, valorizacion, costo, ganancia, ganancia_pct}], ordenes_pendientes: [..], total_usd}` |
+
+**Reglas:**
+- **Horario de corte**: una orden pedida antes del corte en un día hábil se concierta ese día. Si no, se concierta el siguiente día hábil, con los feriados de Nager.Date.
+- **Precio**: la persona no conoce el valor cuota al pedir. Se asigna cuando se publica el del día de concertación.
+- **Suscripción**: el efectivo sale de la cuenta USD al pedir. **Rescate**: el efectivo entra en T+`dias_liquidacion` hábiles.
+- **Comisión de rescate**: se cobra si las cuotapartes se rescatan antes de `dias_rescate_penalizado`.
+- **Fondo fuera del perfil inversor**: exige `acepta_riesgo: true`. El asistente no recomienda fondos fuera del perfil.
+
+**Errores:** `409 perfil_no_compatible`, `400 bajo_minimo`, `409 posicion_insuficiente`, `409 saldo_insuficiente`.
+
+## 15. Datos de prueba esperados: personas de crédito e inversiones
+
+Semilla de `ml/personas_credito.py` (contraseña común: `DEMO_PASSWORD`). Valeria conserva las cifras de §12.
+
+| Persona | Perfil del asesor | Esperado |
+|---|---|---|
+| `valeria@demo.mandale.test` | B · USD 2.400 · moderado | Límite **US$ 2.000** (tope B; la capacidad da ≈ US$ 7.300) |
+| `jorge@demo.mandale.test` | C · ARS 550.000 · conservador · 4 meses en la app | Límite **250.000 ARS** (escalón: 25 % de 1.000.000) |
+| `rosa@demo.mandale.test` | D · BOB 1.250 (remesas) · conservador | Sin crédito personal. Ofrece el crédito constructor en USD hasta el 90 % de su ahorro garantizado |
+| `martin@demo.mandale.test` | C · COP 3.000.000 · moderado | Crédito de 700.000 COP a 6 meses. TEA 24,3597 % y CFT 27,6049 %. Cuota 1: 124.966,09. Cuotas 1–2 pagadas, cuota 3 vencida desde el 18 de noviembre de 2026. Saldo de capital 475.091,55. Estado `en_mora`: no puede pedir otro crédito |
+
+**Valores cuota**: 262 o 263 días hábiles por fondo, entre el 26–27 de noviembre de 2025 y el 27 de noviembre de 2026, con base 1,000000.
+- **Fuente**: más del 60 % de los días sigue la variación real de su categoría (`fuente = 'argentinadatos'`).
+- **Variación en el año**: Liquidez ≈ +1,0 %, Renta Fija ≈ +2,5 %, Acciones ≈ −29 %.

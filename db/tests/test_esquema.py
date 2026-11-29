@@ -101,7 +101,8 @@ def test_scripts_en_orden_numerico(tmp_path):
 
 PAISES = {"AR", "BO", "BR", "CL", "CO", "PE"}
 MONEDAS = {"USD", "USDT", "ARS", "BOB", "BRL", "CLP", "COP", "PEN"}
-CATEGORIAS = {"envios", "arriendo", "servicios", "compras", "suscripciones", "ingresos", "conversiones"}
+CATEGORIAS = {"envios", "arriendo", "servicios", "compras", "suscripciones", "ingresos", "conversiones",
+              "credito", "inversiones"}
 
 
 def conteos(conn):
@@ -109,8 +110,8 @@ def conteos(conn):
                  for t in ("pais", "moneda", "categoria"))
 
 
-def test_6_paises_8_monedas_7_categorias(conn):
-    assert conteos(conn) == (6, 8, 7)
+def test_6_paises_8_monedas_9_categorias(conn):
+    assert conteos(conn) == (6, 8, 9)
     assert {f[0] for f in conn.execute("SELECT codigo FROM mandale.pais")} == PAISES
     assert {f[0] for f in conn.execute("SELECT codigo FROM mandale.moneda")} == MONEDAS
     assert {f[0] for f in conn.execute("SELECT codigo FROM mandale.categoria")} == CATEGORIAS
@@ -121,7 +122,7 @@ def test_ejecutar_dos_veces_no_duplica(bd_prueba):
     crear_bd.aplicar(conninfo, nombre)
     crear_bd.aplicar(conninfo, nombre)
     with psycopg.connect(conninfo) as c:
-        assert conteos(c) == (6, 8, 7)
+        assert conteos(c) == (6, 8, 9)
 
 
 def test_monedas_del_plan(conn):

@@ -63,6 +63,8 @@ services:
       - ../db:/db:ro
       - ../ml/data/semilla:/semilla:ro
       - ../ml/generar_datos.py:/ml/generar_datos.py:ro   # set completo para el EXPLAIN (Hito 8)
+      - ../ml/personas_credito.py:/ml/personas_credito.py:ro   # lo importa generar_datos.py (fase C0)
+      - ../ml/data/referencia:/ml/data/referencia:ro            # calibración de los fondos
 
   web:
     build:

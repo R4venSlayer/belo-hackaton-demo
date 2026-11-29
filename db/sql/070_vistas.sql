@@ -30,15 +30,23 @@ SELECT
     o.descripcion,
     COALESCE(d.nombre, co.nombre)       AS contraparte,
     CASE o.tipo
-        WHEN 'envio' THEN -(o.monto_usd + o.comision_usd)
-        WHEN 'gasto' THEN -o.monto_usd
+        WHEN 'envio'        THEN -(o.monto_usd + o.comision_usd)
+        WHEN 'gasto'        THEN -o.monto_usd
+        WHEN 'pago_credito' THEN -o.monto_usd
+        WHEN 'suscripcion'  THEN -(o.monto_usd + o.comision_usd)
+        WHEN 'rescate'      THEN o.monto_usd - o.comision_usd
+        WHEN 'desembolso'   THEN o.monto_usd - o.comision_usd     -- lo acreditado, sin otorgamiento ni impuestos
         ELSE o.monto_usd
     END AS monto_usd,
     CASE o.tipo WHEN 'conversion' THEN o.moneda_destino ELSE o.moneda_origen END AS moneda,
     CASE o.tipo
-        WHEN 'envio'      THEN -(o.monto_origen + o.comision_usd)   -- los envíos salen de la cuenta USD
-        WHEN 'gasto'      THEN -o.monto_origen
-        WHEN 'conversion' THEN o.monto_destino
+        WHEN 'envio'        THEN -(o.monto_origen + o.comision_usd)   -- los envíos salen de la cuenta USD
+        WHEN 'gasto'        THEN -o.monto_origen
+        WHEN 'conversion'   THEN o.monto_destino
+        WHEN 'pago_credito' THEN -o.monto_origen
+        WHEN 'suscripcion'  THEN -(o.monto_origen + o.comision_usd)   -- las suscripciones son en USD
+        WHEN 'rescate'      THEN o.monto_origen - o.comision_usd
+        WHEN 'desembolso'   THEN o.monto_destino                      -- neto, en la moneda del crédito
         ELSE o.monto_origen
     END AS monto,
     CASE WHEN o.tipo = 'gasto' AND co.es_suscripcion AND EXISTS (

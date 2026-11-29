@@ -45,6 +45,8 @@ from datetime import datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
+import personas_credito
+
 D = Decimal
 Q6 = D("0.000001")
 UTC = timezone.utc
@@ -81,6 +83,8 @@ CATEGORIAS = [
     ("suscripciones", "Suscripciones"),
     ("ingresos", "Ingresos"),
     ("conversiones", "Conversiones"),
+    ("credito", "Crédito"),
+    ("inversiones", "Inversiones"),
 ]
 
 # Tasas SIMULADAS (unidades por 1 USD). ARS se mueve en el tiempo; el resto es fijo.
@@ -130,6 +134,22 @@ COLUMNAS = {
                   "disponible_desde", "clave_idempotencia", "fecha", "completada_en"],
     "asiento": ["operacion_id", "cuenta_id", "monto", "creado_en"],
     "reporte_fraude": ["id", "operacion_id", "origen", "tipo_estafa", "confirmado", "creado_en"],
+    # Crédito e inversiones (docs/modelo_datos.md §3.8 y §3.9)
+    "perfil_financiero": ["usuario_id", "categoria_asesor", "ingreso_mensual_verificado", "moneda_ingreso",
+                          "fuente_ingreso", "obligaciones_mensuales", "perfil_inversor", "verificado_por",
+                          "verificado_en", "vigente_hasta"],
+    "valor_cuota": ["fondo", "fecha", "valor", "fuente"],
+    "evaluacion_credito": ["id", "usuario_id", "puntaje", "categoria", "factores", "moneda", "ingreso_considerado",
+                           "cuota_maxima", "limite", "producto", "version_reglas", "creada_en"],
+    "oferta_credito": ["id", "evaluacion_id", "usuario_id", "producto", "moneda", "monto", "plazo_meses", "tna",
+                       "tea", "cft", "cuota", "total_a_pagar", "otorgamiento", "impuestos", "monto_neto",
+                       "cronograma", "estado", "vence_en", "clave_idempotencia", "creada_en"],
+    "credito": ["id", "usuario_id", "oferta_id", "producto", "moneda", "monto", "plazo_meses", "tna", "tea", "cft",
+                "cuota", "saldo_capital", "estado", "operacion_desembolso_id", "cuenta_garantia_id",
+                "monto_garantia", "debito_automatico", "otorgado_en", "cancelado_en"],
+    "cuota": ["id", "credito_id", "numero", "vencimiento", "capital", "interes", "iva", "seguro", "punitorio",
+              "pagado", "estado", "pagada_en"],
+    "pago_credito": ["operacion_id", "credito_id", "monto", "imputacion", "creado_en"],
 }
 
 # ---------------------------------------------------------------------------
@@ -654,6 +674,10 @@ def construir(modo: str, n: int, semilla: int, tasa_victimas: float):
     u = generar_valeria(lb, comercios)
     if modo == "completo":
         generar_sinteticos(lb, comercios, n, rng, tasa_victimas)
+    # Crédito e inversiones: al final, para no cambiar a Valeria ni a los sintéticos (ml/personas_credito.py)
+    personas_credito.generar_personas(lb, tasa)
+    personas_credito.generar_valores_cuota(lb)
+    personas_credito.verificar(lb)
     verificar_integridad(lb)
     cifras = cifras_valeria(lb, u)
     errores = {k: (cifras[k], v) for k, v in ESPERADO_VALERIA.items() if D(cifras[k]) != D(v)}
