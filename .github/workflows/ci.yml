@@ -33,7 +33,7 @@ jobs:
       - run: npm run build
 
   backend:
-    name: Backend · 48 pruebas
+    name: Backend · 49 pruebas
     runs-on: ubuntu-latest
     services:
       postgres:

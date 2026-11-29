@@ -51,7 +51,7 @@ async function request<T>(
   const headers: Record<string, string> = { Accept: "application/json" };
   if (path.startsWith("/auth/")) headers["X-Requested-With"] = "mandale-pwa";
   else if (access) headers.Authorization = "Bearer " + access;
-  if (path.startsWith("/envios/")) {
+  if (path.startsWith("/envios/") || path.startsWith("/me/dispositivos")) {
     const id = device();
     if (id) headers["X-Dispositivo"] = id;
   }

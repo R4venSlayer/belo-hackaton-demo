@@ -123,6 +123,7 @@ Set-Cookie: __Host-mandale_refresh=<refresh nuevo>; HttpOnly; Secure; SameSite=S
 | `/api/auth/token`, `/api/auth/token/renovar`, `/api/auth/salir` | Sin token (credenciales o cookie) | No | No |
 | `/api/me`, `/api/me/*` (consultas) | Sí | Sí | No |
 | `/api/destinatarios`, `/api/envios/*`, `/api/me/preferencias` | Sí | **No** | No |
+| `/api/me/dispositivos`, `/api/me/dispositivos/{id}/revocar` | Sí | **No** | No |
 | `GET /api/envios?estado=pausada` (solo lectura, 7.10) | Sí | Sí | No |
 | `/api/telegram/vincular`, `/api/telegram/estado` | Sí | No | No |
 | `/api/telegram/confirmar` | No | — | Sí |
@@ -284,6 +285,25 @@ Alertas de gestión que no son de envíos.
 {"ocultar_montos_telegram": false, "umbral_alerta_usd": null, "idioma": "es"}
 ```
 `umbral_alerta_usd` es el umbral que configura la persona (sección 7.4).
+
+### 5.9 Dispositivos: `GET /api/me/dispositivos` y `POST /api/me/dispositivos/{id}/revocar`
+
+La PWA envía `X-Dispositivo` (UUID del navegador); el backend guarda su SHA-256 y si es confiable.
+La lista solo se expone a la persona, nunca el hash.
+
+```json
+{"dispositivos": [
+  {"id": "…", "etiqueta": "Chrome en Android", "confiable": true, "actual": true,
+   "primer_uso": "2025-10-15T15:00:00Z", "ultimo_uso": "2026-11-28T19:30:00Z"},
+  {"id": "…", "etiqueta": "Dispositivo sin nombre", "confiable": false, "actual": false,
+   "primer_uso": "2026-11-20T10:00:00Z", "ultimo_uso": "2026-11-20T10:00:00Z"}]}
+```
+
+`actual` es `true` cuando el hash de `X-Dispositivo` coincide con esa fila. Revocar no borra el
+dispositivo ni sus operaciones: pone `confiable=false`, así que el próximo envío desde ese equipo
+suma R4 y pide la confirmación extra. Respuesta: `{"id": "…", "confiable": false}`.
+- Solo PWA (`SoloPersona`); el bot no lista ni revoca dispositivos.
+- Un `id` de otra persona o inexistente: `404 no_encontrado`.
 
 ---
 

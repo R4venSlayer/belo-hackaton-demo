@@ -116,7 +116,7 @@ El mismo ciclo incluyó los cambios de backend que impedían la demo (commit `c0
 | Todo envío marcaba "dispositivo nuevo" | Dispositivo de demo fijo sembrado como confiable (R4 ya no suma) |
 | El ahorro solo se veía en la cotización | El comprobante muestra **"Ahorraste vs banco"** (20,50 USD en el envío de 200) |
 
-Pruebas: **48 de backend** y **17 de frontend** en verde. El despliegue público es
+Pruebas: **49 de backend** y **17 de frontend** en verde. El despliegue público es
 **https://mandale.trebollabs.com** (túnel de Cloudflare a Caddy en 8095, persistido con
 LaunchAgent y contenedor `--restart unless-stopped`). El acceso del jurado muestra la
 contraseña en el login porque el build se hizo con `VITE_DEMO_PASSWORD`.

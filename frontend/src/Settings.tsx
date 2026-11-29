@@ -8,6 +8,14 @@ import { useInstall } from "./useInstall";
 // §5.8 preferencias y §8.1, 8.2, 8.4 vinculación de Telegram.
 type Prefs = { ocultar_montos_telegram: boolean; umbral_alerta_usd: number | null; idioma: string };
 type Link = { vinculado: boolean; desde: string | null };
+type Dispositivo = {
+  id: string;
+  etiqueta: string;
+  confiable: boolean;
+  actual: boolean;
+  primer_uso: string;
+  ultimo_uso: string;
+};
 
 export function Settings({
   user,
@@ -27,7 +35,10 @@ export function Settings({
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [saved, setSaved] = useState(""),
-    [now, setNow] = useState(Date.now());
+    [now, setNow] = useState(Date.now()),
+    [dispositivos, setDispositivos] = useState<Dispositivo[]>([]),
+    [revocar, setRevocar] = useState<string | null>(null),
+    [deviceMsg, setDeviceMsg] = useState("");
   const instalar = useInstall();
   async function load() {
     const [p, t] = await Promise.all([api<Prefs>("/me/preferencias"), api<Link>("/telegram/estado")]);
@@ -38,7 +49,24 @@ export function Settings({
   }
   useEffect(() => {
     load().catch((e) => setError(message(e)));
+    api<{ dispositivos: Dispositivo[] }>("/me/dispositivos")
+      .then((r) => setDispositivos(r.dispositivos))
+      .catch(() => setDispositivos([]));
   }, []);
+
+  async function quitarConfianza(id: string) {
+    setRevocar(null);
+    setDeviceMsg("");
+    try {
+      await api("/me/dispositivos/" + id + "/revocar", {});
+      setDispositivos((old) =>
+        old.map((d) => (d.id === id ? { ...d, confiable: false } : d)),
+      );
+      setDeviceMsg("Listo. Ese dispositivo ya no es confiable.");
+    } catch (err) {
+      setDeviceMsg(message(err));
+    }
+  }
   // Mientras hay un enlace abierto: cuenta atrás y polling del vínculo (§8.2).
   useEffect(() => {
     if (!invite) return;
@@ -231,6 +259,66 @@ export function Settings({
           <small>
             La app abre sin conexión y te muestra tu último saldo conocido.
           </small>
+        </section>
+        <section className="panel">
+          <h2>Dispositivos</h2>
+          <p>
+            Los envíos desde un dispositivo nuevo piden una confirmación
+            extra. Si revocas la confianza, el próximo envío desde ese equipo
+            vuelve a pedirla.
+          </p>
+          {dispositivos.length ? (
+            dispositivos.map((d) => (
+              <div className="deviceRow" key={d.id}>
+                <div>
+                  <strong>
+                    {d.etiqueta}
+                    {d.actual && <span className="deviceActual">Este</span>}
+                  </strong>
+                  <small>
+                    {d.confiable ? "Confiable" : "Sin confianza"} · Último uso{" "}
+                    {date(d.ultimo_uso)}
+                  </small>
+                </div>
+                {revocar === d.id ? (
+                  <span className="deviceConfirm">
+                    <span>¿Revocar?</span>
+                    <button
+                      type="button"
+                      className="link"
+                      onClick={() => void quitarConfianza(d.id)}
+                    >
+                      Sí
+                    </button>
+                    <button
+                      type="button"
+                      className="link"
+                      onClick={() => setRevocar(null)}
+                    >
+                      No
+                    </button>
+                  </span>
+                ) : d.confiable ? (
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => setRevocar(d.id)}
+                  >
+                    Revocar
+                  </button>
+                ) : (
+                  <span className="deviceOff">Sin confianza</span>
+                )}
+              </div>
+            ))
+          ) : (
+            <p className="info">Todavía no hay dispositivos registrados.</p>
+          )}
+          {deviceMsg && (
+            <p className="notice" role="status">
+              {deviceMsg}
+            </p>
+          )}
         </section>
         <section className="panel">
           <h2>Preferencias</h2>

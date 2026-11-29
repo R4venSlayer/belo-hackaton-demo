@@ -10,4 +10,6 @@ urlpatterns = [
     path("me/por-destinatario", views.PorDestinatarioView.as_view(), name="por-destinatario"),
     path("me/rendimiento", views.RendimientoView.as_view(), name="rendimiento"),
     path("me/alertas", views.AlertasView.as_view(), name="alertas"),
+    path("me/dispositivos", views.DispositivosView.as_view(), name="dispositivos"),
+    path("me/dispositivos/<uuid:pk>/revocar", views.RevocarDispositivoView.as_view(), name="revocar-dispositivo"),
 ]

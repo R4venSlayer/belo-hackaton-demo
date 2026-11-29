@@ -1,4 +1,6 @@
 """Contrato HTTP sobre PostgreSQL con la semilla del runner y servicios externos simulados."""
+import hashlib
+import uuid
 from datetime import timedelta
 from pathlib import Path
 from unittest.mock import patch
@@ -153,6 +155,28 @@ class FlujosTest(TestCase):
         self.assertEqual(r["recarga"]["usd"], 59)
         self.assertEqual(r["saldos"]["USD"], 0)
         self.assertEqual(self.post("envios/evaluar", {**datos, "recargar": False}, 409)["error"], "clave_repetida_otros_datos")
+
+    def test_dispositivos_lista_y_revoca(self):
+        from apps.cuentas.models import Dispositivo, Usuario
+
+        usuario = Usuario.objects.get(email=EMAIL)
+        disp = Dispositivo.objects.create(
+            usuario=usuario, huella_hash=hashlib.sha256(b"device-test").hexdigest(),
+            etiqueta="Teléfono de prueba", confiable=True)
+        lista = self.app.get("/api/me/dispositivos", HTTP_X_DISPOSITIVO="device-test")
+        self.assertEqual(lista.status_code, 200, lista.content)
+        actual = [d for d in lista.json()["dispositivos"] if d["actual"]]
+        self.assertEqual([d["id"] for d in actual], [str(disp.id)])
+        self.assertTrue(actual[0]["confiable"])
+
+        revoca = self.app.post(f"/api/me/dispositivos/{disp.id}/revocar")
+        self.assertEqual(revoca.status_code, 200, revoca.content)
+        self.assertFalse(revoca.json()["confiable"])
+        despues = self.app.get("/api/me/dispositivos", HTTP_X_DISPOSITIVO="device-test").json()["dispositivos"]
+        self.assertFalse(next(d for d in despues if d["id"] == str(disp.id))["confiable"])
+
+        self.assertEqual(self.app.post(f"/api/me/dispositivos/{uuid.uuid4()}/revocar").status_code, 404)
+        self.assertEqual(APIClient().get("/api/me/dispositivos").status_code, 401)
 
     def test_telegram_e_ia(self):
         self.assertFalse(self.app.get("/api/telegram/estado").json()["vinculado"])
