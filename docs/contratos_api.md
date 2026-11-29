@@ -235,7 +235,7 @@ Parámetros: `desde`, `hasta` (fechas ISO), `tipo`, `categoria`, `limite`, `curs
   una recarga o conversión con su operación principal. Esta ampliación es aditiva (§0).
 - `monto_usd` y `monto` **con signo**: positivo entra, negativo sale. En envíos incluye la comisión (lo que salió del saldo).
 - `alerta`: `cobro_duplicado` o `null`.
-- Un envío pagado desde otra cuenta (7.0) aparece con `monto` y `moneda` de esa cuenta (por ejemplo, −200700 ARS); `monto_usd` sigue siendo el equivalente en USD.
+- **En envíos, `monto` y `moneda` son los de la cuenta de origen (7.0), comisión incluida:** lo que salió de esa cuenta. 200000 ARS a Mamá con comisión de 0,50 USD → `monto` −200700, `moneda` `ARS`. `monto_usd` sigue siendo el equivalente en USD (−143.357143). Los envíos desde USD no cambian (−200.5 USD).
 - Las conversiones aparecen como una sola fila con `monto` en la moneda de destino y `descripcion` "Conversión ARS → USD".
 
 ### 5.4 `GET /api/me/gasto-por-categoria?mes=2026-11`
@@ -345,7 +345,8 @@ monto_destino   = monto_origen × tasa_aplicada        a los decimales de la mon
 monto_usd       = monto_origen / tasa_origen          6 decimales
 comision_origen = comision_usd × tasa_origen          a los decimales de la moneda origen (DM2)
 debito_origen   = monto_origen + comision_origen
-costo_total_usd = comision_usd + cambio_usd,   cambio_usd = monto_usd × (1 − tasa_aplicada / tasa_mercado)
+cambio_usd      = monto_usd × (1 − tasa_aplicada / tasa_mercado)   2 decimales, mitad hacia arriba (ROUND_HALF_UP)
+costo_total_usd = comision_usd + cambio_usd                         2 decimales; suma exacta de lo que se muestra
 ```
 - El margen se aplica **una sola vez**. `monto_destino` se calcula con la tasa sin redondear; `tasa_aplicada` se informa
   con 6 decimales solo como referencia.
@@ -616,9 +617,12 @@ La PWA lo usa en el chat del asistente con el mismo formato: después llama al e
 Prepara un borrador editable a partir de un mensaje recibido. Entrada: `{"texto": "Envíame 450 mil pesos a Colombia, mi llave es @maria"}` (1 a 4000 caracteres).
 
 ```json
-{"datos":{"monto":450000,"moneda":"COP","pais":"CO","nombre":null,"clave":"@maria","proposito":null},
+{"datos":{"monto":450000,"moneda":"COP","pais":"CO","nombre":null,"clave":"@maria","proposito":null,"moneda_pago":null},
  "senal":null,"fuente":"local","respuesta":null}
 ```
+
+`moneda_pago` (opcional, campo nuevo): la cuenta desde la que se paga, que la PWA usa como `moneda_origen` en §7.2. Solo
+puede ser una moneda en la que la persona tiene cuenta y que nombró en el mensaje; si no, `null` (origen USD, como antes).
 
 Los campos desconocidos son nulos. `fuente` es `gemini` o `local` (respaldo de reglas). La señal opcional incluye `nivel`, `tipo`, `explicacion` y `pregunta`. El mensaje solo se procesa en la petición. La interpretación no registra destinatarios ni operaciones. El usuario revisa los datos antes de cotizar y confirmar mediante §6–7.
 
@@ -631,13 +635,13 @@ Chat del asistente de la app. Recibe la conversación y el borrador en curso; re
               {"rol": "asistente", "texto": "¿El monto es en dólares (USD) o en BOB?"},
               {"rol": "persona", "texto": "son 300 soles para Carlos"}],
  "borrador": {"monto": 200000, "moneda": null, "pais": "BO", "destinatario_id": "…", "nombre": "Mamá",
-              "clave": null, "proposito": null}}
+              "clave": null, "proposito": null, "moneda_pago": null}}
 
 // salida 200
 {"respuesta": "Perfecto, actualizo el envío para Carlos.",
  "accion": {"tipo": "envio"},
  "borrador": {"monto": 300.0, "moneda": "PEN", "pais": "PE", "destinatario_id": "…", "nombre": "Carlos",
-              "clave": null, "proposito": null},
+              "clave": null, "proposito": null, "moneda_pago": null},
  "faltan": [], "opciones": [], "senal": null, "fuente": "gemini"}
 ```
 - `accion.tipo`:
@@ -651,6 +655,10 @@ Chat del asistente de la app. Recibe la conversación y el borrador en curso; re
   - `moneda` tiene que ser USD o la moneda del país destino, y la persona tiene que haberla nombrado; nunca se supone.
   - Una moneda local fija el país: "es en COP" cambia a Colombia y busca de nuevo el contacto.
   - Una `clave` nueva tiene que aparecer literalmente en lo que escribió la persona.
+  - `moneda_pago` (opcional, campo nuevo): la cuenta desde la que se paga (§9.3). Solo una moneda en la que la persona
+    tiene cuenta y que nombró; una moneda sin cuenta se pregunta, nunca se supone. Con `moneda_pago`, el monto puede
+    estar en esa moneda: "Mándale 200 mil pesos argentinos a mi mamá" → `monto` 200000, `moneda` `ARS`,
+    `moneda_pago` `ARS`, `pais` `BO`.
 - `faltan`: los datos que faltan, en orden (`monto`, `destinatario`, `pais`, `moneda`). Si hay alguno, `respuesta` pregunta solo el primero.
 - `opciones`: los contactos posibles cuando el nombre es ambiguo.
 - `senal`: las señales de estafa que las reglas encuentran en el pedido.
