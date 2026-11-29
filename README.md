@@ -1,5 +1,9 @@
 # Mándale
 
+[![CI](https://github.com/R4venSlayer/belo-hackaton-demo/actions/workflows/ci.yml/badge.svg)](https://github.com/R4venSlayer/belo-hackaton-demo/actions/workflows/ci.yml)
+
+**Demo:** https://mandale.trebollabs.com · guion de 5 minutos: [docs/DEMO-5MIN.md](docs/DEMO-5MIN.md).
+
 Backend Django + DRF sobre PostgreSQL 16, bot de Telegram y PWA (React + Vite), todo en Docker.
 Guía completa: [infra/CONTENEDORES.md](infra/CONTENEDORES.md).
 Contrato de la API (fuente de verdad para PWA, bot y backend): [docs/contratos_api.md](docs/contratos_api.md).

@@ -146,20 +146,23 @@ function Entry({ done }: { done: () => Promise<void> }) {
     [visible, setVisible] = useState(false);
   // Solo se define cuando la demo se compila para el jurado (infra/desplegar.sh).
   const demo = import.meta.env.VITE_DEMO_PASSWORD as string | undefined;
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  async function entrar(email: string, clave: string) {
     if (busy) return;
-    const data = new FormData(e.currentTarget);
     setBusy(true);
     setError("");
     try {
-      await login(String(data.get("email")), String(data.get("password")));
+      await login(email, clave);
       await done();
     } catch (err) {
       setError(message(err));
     } finally {
       setBusy(false);
     }
+  }
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    await entrar(String(data.get("email")), String(data.get("password")));
   }
   return (
     <section className="entry">
@@ -221,6 +224,16 @@ function Entry({ done }: { done: () => Promise<void> }) {
         <button className="primary" disabled={busy}>
           {busy ? "Ingresando…" : "Iniciar sesión"}
         </button>
+        {demo ? (
+          <button
+            type="button"
+            className="ghost demoEnter"
+            disabled={busy}
+            onClick={() => void entrar("valeria@demo.mandale.test", demo)}
+          >
+            Entrar a la demo
+          </button>
+        ) : null}
       </form>
     </section>
   );
