@@ -3008,3 +3008,21 @@ input[type="range"] {
 .panel .banner {
   margin: var(--e-3) 0 0;
 }
+
+/* M5: pagar desde cualquier cuenta */
+.payFrom {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.payFrom .label {
+  font-weight: 600;
+}
+.quoteLine {
+  margin: 12px 0;
+  line-height: 1.5;
+}
+.notice .link {
+  display: block;
+  margin-top: 6px;
+}

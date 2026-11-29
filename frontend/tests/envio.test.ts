@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { decisiones, vencida } from "../src/envio.ts";
+import { alcanza, decisiones, origenInicial, vencida } from "../src/envio.ts";
 import type { Op } from "../src/api.ts";
 
 const base = (estado: string, nivel: string, opciones: string[], extra = {}) =>
@@ -64,4 +64,31 @@ test("una cotización vence a los 30 minutos", () => {
   assert.equal(vencida(op, new Date(ahora - 29 * 60_000).toISOString(), ahora), false);
   assert.equal(vencida(op, new Date(ahora - 31 * 60_000).toISOString(), ahora), true);
   assert.equal(vencida({ estado: "pausada" } as Op, new Date(0).toISOString(), ahora), false);
+});
+
+// --- M5 de docs/PLAN_MULTIMONEDA.md: cuenta de origen ---
+
+const cuentas = [
+  { moneda: "USD", saldo: 1941.5 },
+  { moneda: "ARS", saldo: 1629400 },
+];
+
+test("sin moneda_pago en el borrador, se paga desde USD", () => {
+  assert.equal(origenInicial(cuentas, undefined), "USD");
+  assert.equal(origenInicial(cuentas, null), "USD");
+});
+
+test("con moneda_pago de una cuenta propia, se preselecciona esa cuenta", () => {
+  assert.equal(origenInicial(cuentas, "ARS"), "ARS");
+  assert.equal(origenInicial(cuentas, "ars"), "ARS");
+});
+
+test("moneda_pago sin cuenta propia no se supone: queda USD", () => {
+  assert.equal(origenInicial(cuentas, "BOB"), "USD");
+});
+
+test("alcanza compara el saldo con el débito que dio la API", () => {
+  assert.equal(alcanza(1629400, 200700), true);
+  assert.equal(alcanza(1629400, 1629700), false);
+  assert.equal(alcanza(undefined, 200700), false);
 });

@@ -149,6 +149,10 @@ export type Route = {
   recomendada: boolean;
   total_debitado_usd?: number;
   avisos?: { texto: string }[];
+  // M5 (contrato §7.2): en la moneda de origen y costo real en USD
+  comision_origen?: number;
+  debito_origen?: number;
+  costo_total_usd?: number;
 };
 export type Quote = {
   monto_usd: number;
@@ -161,6 +165,13 @@ export type Quote = {
     llega_en: string;
     supuesto: boolean;
   };
+  // M5 (contrato §7.2), opcionales
+  moneda_origen?: string;
+  monto_origen?: number;
+  tasa_mercado?: number;
+  tasa_aplicada?: number;
+  costo_total_usd?: { total: number; comision_usd: number; cambio_usd: number };
+  saldo_origen?: number;
 };
 export type Op = {
   operacion_id: string;
@@ -186,6 +197,11 @@ export type Op = {
     moneda_destino: string;
     ruta: string;
     recarga_usd: number;
+    // M5 (contrato §7.3, §7.9), opcionales
+    moneda_origen?: string;
+    monto_origen?: number;
+    debito_origen?: number;
+    costo_total_usd?: number;
   };
 };
 export type RecordInfo = {

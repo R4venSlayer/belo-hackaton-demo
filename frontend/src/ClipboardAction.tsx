@@ -12,6 +12,8 @@ export type MessageDraft = {
     nombre: string | null;
     clave: string | null;
     proposito: string | null;
+    // §9.3/§9.4: cuenta desde la que se paga (opcional; la llenará el asistente en M4)
+    moneda_pago?: string | null;
   };
   fuente: "gemini" | "local";
   respuesta?: string | null;

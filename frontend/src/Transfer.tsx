@@ -20,9 +20,9 @@ import {
 import type { MessageDraft } from "./ClipboardAction";
 import { Icon } from "./iconos";
 import { Countdown, RiskPanel } from "./Risk";
-import { decisiones } from "./envio";
+import { alcanza, decisiones, origenInicial, type CuentaSaldo } from "./envio";
 import { useOnline } from "./useOnline";
-import { amountInput, countryName, dateTime, rate, time } from "./formato";
+import { amountInput, countryName, dateTime, rate, setDecimales, time } from "./formato";
 import { Notice, Status } from "./App";
 
 const available: Record<string, string[]> = {
@@ -91,7 +91,11 @@ export function Send({
   );
   const [q, setQ] = useState("");
   const [counts, setCounts] = useState<Record<string, number>>({});
-  const [balance, setBalance] = useState<number | null>(null);
+  // M5: cuentas de la persona (GET /api/me/saldo) y la cuenta desde la que paga.
+  const [accounts, setAccounts] = useState<CuentaSaldo[]>([]),
+    [origin, setOrigin] = useState("USD"),
+    // Otras cuentas que cubren el envío cuando la elegida no alcanza (cotizadas por la API)
+    [others, setOthers] = useState<{ moneda: string; quote: Quote }[]>([]);
   const [amount, setAmount] = useState(
       draft ? amountInput(draft.datos.monto) : prev?.amount || "",
     ),
@@ -149,7 +153,10 @@ export function Send({
       cuentas: [],
     };
     Promise.all([
-      api<{ paises: Country[] }>("/catalogos"),
+      api<{
+        paises: Country[];
+        monedas?: { codigo: string; decimales: number }[];
+      }>("/catalogos"),
       api<{ destinatarios: Dest[] }>("/destinatarios"),
       api<{
         destinatarios: { destinatario_id: string; n_envios: number }[];
@@ -163,15 +170,16 @@ export function Send({
       .then(([c, d, h, s]) => {
         if (!live) return;
         setCountries(c.paises);
+        setDecimales(c.monedas);
         setBook(d.destinatarios);
         setCounts(
           Object.fromEntries(
             h.destinatarios.map((x) => [x.destinatario_id, x.n_envios]),
           ),
         );
-        setBalance(
-          s.cuentas.find((x) => x.moneda === "USD")?.saldo ?? null,
-        );
+        setAccounts(s.cuentas);
+        // Borrador del asistente: si trae moneda_pago de una cuenta propia, se preselecciona; si no, USD.
+        setOrigin(origenInicial(s.cuentas, draft?.datos.moneda_pago));
         const wanted =
           draft?.destinatario_id ||
           prev?.dest ||
@@ -236,21 +244,81 @@ export function Send({
         setSelected(d.id);
       }
       setDest(d);
-      const q = await api<Quote>("/envios/cotizar", {
-        destinatario_id: d.id,
-        monto: normalized,
-        modo: mode,
-      });
-      setRoute(
-        (
-          q.rutas.find((r) => r.recomendada && r.disponible !== false) ||
-          q.rutas.find((r) => r.disponible !== false)
-        )?.ruta || "",
-      );
-      setQuote(q);
-      setTop(false);
-      key.current = crypto.randomUUID();
+      await quoteFor(d, normalized, mode, origin);
       window.scrollTo(0, 0);
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+      lock.current = false;
+    }
+  }
+  // Cotiza desde la cuenta elegida (moneda_origen, §7.2). Si no alcanza, pide a la API la cotización
+  // desde cada otra cuenta (modo "recibe": que llegue lo mismo) y ofrece las que sí cubren el envío.
+  async function quoteFor(d: Dest, monto: string | number, modo: string, moneda: string) {
+    const q = await api<Quote>("/envios/cotizar", {
+      destinatario_id: d.id,
+      monto,
+      modo,
+      moneda_origen: moneda,
+    });
+    const r =
+      q.rutas.find((x) => x.recomendada && x.disponible !== false) ||
+      q.rutas.find((x) => x.disponible !== false);
+    setRoute(r?.ruta || "");
+    setQuote(q);
+    setTop(false);
+    setOthers([]);
+    key.current = crypto.randomUUID();
+    if (r && !alcanza(q.saldo_origen, r.debito_origen)) {
+      const alternativas = await Promise.all(
+        accounts
+          .filter((c) => c.moneda !== moneda && c.saldo > 0)
+          .map((c) =>
+            api<Quote>("/envios/cotizar", {
+              destinatario_id: d.id,
+              monto: r.monto_destino,
+              modo: "recibe",
+              moneda_origen: c.moneda,
+            })
+              .then((x) => ({ moneda: c.moneda, quote: x }))
+              .catch(() => null),
+          ),
+      );
+      setOthers(
+        alternativas.filter(
+          (a): a is { moneda: string; quote: Quote } =>
+            !!a &&
+            alcanza(
+              a.quote.saldo_origen,
+              a.quote.rutas.find((x) => x.ruta === r.ruta)?.debito_origen,
+            ),
+        ),
+      );
+    }
+  }
+  // Cambiar de cuenta vuelve a cotizar (con el mismo monto de destino si ya había cotización).
+  async function changeOrigin(moneda: string, alternativa?: Quote) {
+    if (moneda === origin || lock.current) return;
+    setOrigin(moneda);
+    key.current = crypto.randomUUID();
+    if (!quote || !dest) return;
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      if (alternativa) {
+        setQuote(alternativa);
+        setOthers([]);
+        setTop(false);
+        setMode("recibe");
+        setAmount(amountInput(alternativa.rutas.find((x) => x.ruta === route)?.monto_destino));
+      } else {
+        const destino = quote.rutas.find((x) => x.ruta === route)?.monto_destino;
+        setMode("recibe");
+        setAmount(amountInput(destino));
+        await quoteFor(dest, destino ?? 0, "recibe", moneda);
+      }
     } catch (e) {
       setError(message(e));
     } finally {
@@ -264,9 +332,13 @@ export function Send({
     setBusy(true);
     setError("");
     try {
+      const desde = quote.moneda_origen || "USD";
       const op = await api<Op>("/envios/evaluar", {
         destinatario_id: dest.id,
-        monto_usd: quote.monto_usd,
+        // §7.3: con USD, monto_usd como siempre; con otra cuenta, moneda_origen y monto_origen
+        ...(desde === "USD"
+          ? { monto_usd: quote.monto_usd }
+          : { moneda_origen: desde, monto_origen: quote.monto_origen }),
         ruta: route,
         recargar: top,
         mensaje: note.trim(),
@@ -549,6 +621,25 @@ export function Send({
                   )}
                 </>
               )}
+              {accounts.length > 1 && (
+                <div className="payFrom" role="radiogroup" aria-label="Pagar desde">
+                  <span className="label">Pagar desde</span>
+                  {accounts.map((c) => (
+                    <label className="choice" key={c.moneda}>
+                      <input
+                        type="radio"
+                        name="origen"
+                        checked={origin === c.moneda}
+                        onChange={() => void changeOrigin(c.moneda)}
+                      />
+                      <span>
+                        <strong>Cuenta {c.moneda}</strong>
+                        <small>Saldo {money(c.saldo, c.moneda)}</small>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
               {country ? (
                 <div
                   className="segmented"
@@ -564,7 +655,7 @@ export function Send({
                       key.current = crypto.randomUUID();
                     }}
                   >
-                    Envía USD
+                    Envía {origin}
                   </button>
                   <button
                     type="button"
@@ -593,12 +684,13 @@ export function Send({
                     placeholder="0"
                     onChange={(e) => setAmount(e.target.value)}
                   />
-                  <b>{mode === "envia" ? "USD" : currency}</b>
+                  <b>{mode === "envia" ? origin : currency}</b>
                 </span>
               </label>
-              {mode === "envia" && balance !== null && (
+              {accounts.some((c) => c.moneda === origin) && (
                 <small className="fieldHelp">
-                  Saldo disponible: {money(balance, "USD")}
+                  Saldo disponible:{" "}
+                  {money(accounts.find((c) => c.moneda === origin)?.saldo, origin)}
                 </small>
               )}
               <label>
@@ -665,24 +757,52 @@ export function Send({
                       <small key={a.texto}>{a.texto}</small>
                     ))}
                   </span>
-                  <b>{money(r.comision_usd, "USD")}</b>
+                  <b title="Costo total: comisión + cambio">
+                    {money(r.costo_total_usd ?? r.comision_usd, "USD")}
+                  </b>
                 </label>
               ))}
+              {chosen && chosen.debito_origen != null && (
+                <p className="quoteLine">
+                  Pagas{" "}
+                  <strong>{money(chosen.debito_origen, quote.moneda_origen)}</strong>{" "}
+                  · llegan <strong>{money(chosen.monto_destino, currency)}</strong>
+                  {chosen.costo_total_usd != null && (
+                    <>
+                      {" "}
+                      · costo total{" "}
+                      <strong>{money(chosen.costo_total_usd, "USD")}</strong> (comisión{" "}
+                      {money(chosen.comision_usd, "USD")}
+                      {quote.costo_total_usd
+                        ? " + cambio " + money(quote.costo_total_usd.cambio_usd, "USD")
+                        : ""}
+                      )
+                    </>
+                  )}
+                </p>
+              )}
               <Line
                 name="Tipo de cambio"
-                value={"1 USD = " + rate(quote.tasa) + " " + currency}
+                value={
+                  "1 " +
+                  (quote.moneda_origen || "USD") +
+                  " = " +
+                  rate(quote.tasa) +
+                  " " +
+                  currency
+                }
               />
               {chosen && quote.referencia_banco_tradicional && (
                 <p className="savings">
                   {quote.referencia_banco_tradicional.costo_usd >
-                  chosen.comision_usd ? (
+                  (chosen.costo_total_usd ?? chosen.comision_usd) ? (
                     <>
                       <strong>
                         Ahorras{" "}
                         {money(
                           Math.round(
                             (quote.referencia_banco_tradicional.costo_usd -
-                              chosen.comision_usd) *
+                              (chosen.costo_total_usd ?? chosen.comision_usd)) *
                               100,
                           ) / 100,
                           "USD",
@@ -700,6 +820,26 @@ export function Send({
                     : ""}
                   ).
                 </p>
+              )}
+              {chosen && !alcanza(quote.saldo_origen, chosen.debito_origen) && (
+                <div className="notice" role="status">
+                  No te alcanza en tu cuenta {quote.moneda_origen || "USD"}.
+                  {others.length > 0 && <> Puedes pagar desde otra cuenta:</>}
+                  {others.map((o) => {
+                    const r = o.quote.rutas.find((x) => x.ruta === route);
+                    return (
+                      <button
+                        key={o.moneda}
+                        type="button"
+                        className="link"
+                        disabled={busy}
+                        onClick={() => void changeOrigin(o.moneda, o.quote)}
+                      >
+                        Pagar desde {o.moneda} ({money(r?.debito_origen, o.moneda)})
+                      </button>
+                    );
+                  })}
+                </div>
               )}
               {quote.recarga.necesaria && (
                 <label className="choice">
@@ -750,7 +890,28 @@ export function Send({
           />
           {quote && (
             <>
-              {chosen?.total_debitado_usd != null ? (
+              {chosen?.debito_origen != null ? (
+                <>
+                  <Line
+                    name="Te descontamos"
+                    value={money(chosen.debito_origen, quote.moneda_origen)}
+                  />
+                  <Line
+                    name="Monto"
+                    value={money(quote.monto_origen, quote.moneda_origen)}
+                  />
+                  <Line
+                    name="Comisión"
+                    value={money(chosen.comision_origen, quote.moneda_origen)}
+                  />
+                  {chosen.costo_total_usd != null && (
+                    <Line
+                      name="Costo total"
+                      value={money(chosen.costo_total_usd, "USD")}
+                    />
+                  )}
+                </>
+              ) : chosen?.total_debitado_usd != null ? (
                 <>
                   <Line
                     name="Te descontamos"
@@ -923,8 +1084,8 @@ export function Tracking({ id, user }: { id: string; user: User }) {
     setError("");
     try {
       const r = await api<{
-        parcial: { operacion_id: string; monto_usd: number };
-        resto: { monto_usd: number; disponible_desde: string };
+        parcial: { operacion_id: string; monto_usd: number; monto_origen?: number; moneda_origen?: string };
+        resto: { monto_usd: number; disponible_desde: string; monto_origen?: number; moneda_origen?: string };
       }>("/envios/" + id + "/parcial", {
         monto_usd: value,
         clave_idempotencia: partKey.current,
@@ -933,9 +1094,13 @@ export function Tracking({ id, user }: { id: string; user: User }) {
       setPart("");
       setOutcome(
         "Enviamos " +
-          money(r.parcial.monto_usd, "USD") +
+          (r.parcial.monto_origen != null
+            ? money(r.parcial.monto_origen, r.parcial.moneda_origen)
+            : money(r.parcial.monto_usd, "USD")) +
           " ahora. El resto (" +
-          money(r.resto.monto_usd, "USD") +
+          (r.resto.monto_origen != null
+            ? money(r.resto.monto_origen, r.resto.moneda_origen)
+            : money(r.resto.monto_usd, "USD")) +
           ") queda en pausa hasta " +
           dateTime(r.resto.disponible_desde),
       );
@@ -1153,7 +1318,26 @@ export function Tracking({ id, user }: { id: string; user: User }) {
             )}
 
             <div className="receiptDetails">
-              {op.resumen.total_debitado_usd != null ? (
+              {op.resumen.debito_origen != null ? (
+                <>
+                  <Line
+                    name="Te descontamos"
+                    value={money(op.resumen.debito_origen, op.resumen.moneda_origen)}
+                  />
+                  {op.resumen.moneda_origen && op.resumen.moneda_origen !== "USD" && (
+                    <Line
+                      name="Equivale a"
+                      value={money(op.resumen.monto_usd, "USD") + " enviados"}
+                    />
+                  )}
+                  {op.resumen.costo_total_usd != null && (
+                    <Line
+                      name="Costo total"
+                      value={money(op.resumen.costo_total_usd, "USD")}
+                    />
+                  )}
+                </>
+              ) : op.resumen.total_debitado_usd != null ? (
                 <>
                   <Line
                     name="Te descontamos"

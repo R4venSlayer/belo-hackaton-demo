@@ -2,7 +2,8 @@
  * Formato único de dinero, tasas, porcentajes y fechas.
  *
  * El locale sale del país de /api/me (Valeria es AR, no CO) y, si no hay, del navegador.
- * Reglas: montos con 2 decimales, tasas con 2-4, porcentajes con 2, horas en 24 h y fechas
+ * Reglas: montos con los decimales de su moneda (catálogo §4: COP y CLP sin decimales, el resto 2),
+ * tasas con 2-6, porcentajes con 2, horas en 24 h y fechas
  * relativas (Hoy / Ayer) en las listas. Nada de `es-CO` fijo ni de sumar dinero en el cliente.
  */
 
@@ -33,7 +34,17 @@ const decimal = (n: number, min: number, max: number) =>
     maximumFractionDigits: max,
   }).format(n);
 
-/** Monto con 2 decimales y código de moneda: "1.941,50 USD". */
+// Decimales por moneda (los de mandale.moneda). setDecimales los reemplaza con los de GET /api/catalogos.
+const DECIMALES: Record<string, number> = {
+  USD: 2, USDT: 6, ARS: 2, BOB: 2, BRL: 2, CLP: 0, COP: 0, PEN: 2,
+};
+export function setDecimales(monedas: { codigo: string; decimales: number }[] = []) {
+  for (const m of monedas)
+    if (m && typeof m.decimales === "number") DECIMALES[m.codigo] = m.decimales;
+}
+export const decimalesDe = (currency = "") => DECIMALES[currency] ?? 2;
+
+/** Monto con los decimales de su moneda y el código: "1.941,50 USD", "800.000 COP". */
 export function money(
   value: number | string | null | undefined,
   currency = "",
@@ -41,15 +52,17 @@ export function money(
   if (value === null || value === undefined || value === "") return "—";
   const n = Number(value);
   if (!Number.isFinite(n)) return "—";
-  return decimal(n, 2, 2) + (currency ? " " + currency : "");
+  const d = decimalesDe(currency);
+  return decimal(n, d, d) + (currency ? " " + currency : "");
 }
 
-/** Tasa de cambio con 2-4 decimales: "6,8559" (sin moneda). */
+/** Tasa de cambio: 2 decimales si es ≥ 100, 4 si es ≥ 1 y 6 si es menor ("0,004897"). Sin moneda. */
 export function rate(value: number | string | null | undefined): string {
   if (value === null || value === undefined || value === "") return "—";
   const n = Number(value);
   if (!Number.isFinite(n)) return "—";
-  return decimal(n, 2, Math.abs(n) >= 100 ? 2 : 4);
+  const a = Math.abs(n);
+  return decimal(n, 2, a >= 100 ? 2 : a >= 1 ? 4 : 6);
 }
 
 /** Porcentaje con 2 decimales y coma: "21,95 %". Sin el signo: lo pone quien lo muestra. */

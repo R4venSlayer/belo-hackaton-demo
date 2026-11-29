@@ -8,6 +8,7 @@ import {
   month,
   percent,
   rate,
+  setDecimales,
   setPais,
 } from "../src/formato.ts";
 
@@ -72,4 +73,26 @@ test("nombre de país legible", () => {
   assert.equal(countryName("AR"), "Argentina");
   assert.equal(countryName("PE"), "Perú");
   assert.equal(countryName(undefined), "");
+});
+
+// --- M5 de docs/PLAN_MULTIMONEDA.md: montos con los decimales de cada moneda (catálogo) ---
+test("money usa los decimales de cada moneda", () => {
+  setPais("AR");
+  assert.equal(money(800000, "COP"), "800.000 COP");
+  assert.equal(money(93611, "CLP"), "93.611 CLP");
+  assert.equal(money(200700, "ARS"), "200.700,00 ARS");
+  assert.equal(money(1941.5, "USD"), "1.941,50 USD");
+});
+
+test("los decimales del catálogo reemplazan los de por defecto", () => {
+  setPais("AR");
+  setDecimales([{ codigo: "ARS", decimales: 0 }]);
+  assert.equal(money(200700, "ARS"), "200.700 ARS");
+  setDecimales([{ codigo: "ARS", decimales: 2 }]);
+  assert.equal(money(200700, "ARS"), "200.700,00 ARS");
+});
+
+test("las tasas cruzadas chicas muestran 6 decimales", () => {
+  setPais("AR");
+  assert.equal(rate(0.004897), "0,004897");
 });

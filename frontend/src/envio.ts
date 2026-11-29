@@ -57,3 +57,23 @@ export function vencida(
   if (!op || op.estado !== "pendiente" || !desde) return false;
   return ahora - Date.parse(desde) >= 30 * 60 * 1000;
 }
+
+/* M5 de docs/PLAN_MULTIMONEDA.md: cuenta desde la que se paga. */
+export type CuentaSaldo = { moneda: string; saldo: number };
+
+/** Cuenta preseleccionada: la moneda_pago del borrador si la persona tiene esa cuenta; si no, USD. */
+export function origenInicial(
+  cuentas: CuentaSaldo[],
+  monedaPago?: string | null,
+): string {
+  const m = (monedaPago || "").toUpperCase();
+  return m && cuentas.some((c) => c.moneda === m) ? m : "USD";
+}
+
+/** ¿El saldo de la cuenta cubre el débito que calculó la API? Solo compara; no hace cuentas de dinero. */
+export function alcanza(
+  saldo: number | null | undefined,
+  debito: number | null | undefined,
+): boolean {
+  return saldo != null && debito != null && saldo >= debito;
+}
