@@ -1,5 +1,5 @@
 usuario_id,categoria_asesor,ingreso_mensual_verificado,moneda_ingreso,fuente_ingreso,obligaciones_mensuales,perfil_inversor,verificado_por,verificado_en,vigente_hasta
-00000000-0000-4000-8000-00000000a1e1,B,2400.000000,USD,freelance_exterior,0.000000,moderado,ASESOR-014,2025-10-14T15:00:00Z,2026-10-14T15:00:00Z
+00000000-0000-4000-8000-00000000a1e1,B,2400.000000,USD,freelance_exterior,0.000000,moderado,ASESOR-014,2026-10-14T15:00:00Z,2027-10-14T15:00:00Z
 698c206f-e1a4-4e10-ad53-4dd0cf8ebc5a,C,550000.000000,ARS,cuenta_propia,0.000000,conservador,ASESOR-014,2026-07-24T15:00:00Z,2027-07-24T15:00:00Z
 09cb3942-43f5-4a85-bbc9-f87af668a617,D,1250.000000,BOB,remesas,0.000000,conservador,ASESOR-014,2026-03-09T15:00:00Z,2027-03-09T15:00:00Z
 9b4e2c24-9479-41e6-8927-7d9b6e0d2648,C,3000000.000000,COP,cuenta_propia,0.000000,moderado,ASESOR-014,2026-01-14T15:00:00Z,2027-01-14T15:00:00Z

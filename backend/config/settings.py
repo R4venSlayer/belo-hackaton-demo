@@ -25,6 +25,7 @@ INSTALLED_APPS = [
     "drf_spectacular_sidecar",  # Swagger UI servido localmente (la CSP de Caddy no permite CDN)
     # Modelos del esquema mandale (managed = False), según docs/modelo_datos.md §5
     "apps.referencia", "apps.cuentas", "apps.operaciones", "apps.riesgo", "apps.telegram",
+    "apps.credito",
     # Casos de uso y API
     "apps.gestion", "apps.envios", "apps.ia", "apps.proveedor",
 ]

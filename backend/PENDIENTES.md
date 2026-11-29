@@ -56,3 +56,13 @@ Contrato vigente: `docs/contratos_api.md`. Decisiones: `docs/DECISIONES.md`. Con
   (misma clave y datos → la misma operación; otros datos → `409 clave_repetida_otros_datos`), pero falta pasar
   a la función y el reintento único ante `UniqueViolation`.
 - Pruebas del backend: corren como `mandale_admin` porque Django crea la base de prueba (ver README).
+
+## Crédito (fase C1)
+
+Implementado en `apps/credito` (contrato §13). Queda pendiente:
+
+- **Arrepentimiento en días corridos** para todos los países. En CO la referencia dice "5 días hábiles"; falta una columna (o regla) que diga si el plazo es hábil o corrido.
+- **Fricción de riesgo al aceptar** (dispositivo nuevo, cuenta tomada) y **R12**: van en la fase C4, con el motor de riesgo.
+- **Mora y punitorio sin cierre diario**: las cuotas se marcan `vencida` al consultar o pagar, y el punitorio se calcula a la fecha del pago. El débito automático se guarda, pero lo ejecutará `cerrar_dia` (fase C5).
+- **Cuotas de un crédito arrepentido**: quedan en `pendiente`, porque la app no puede borrar cuotas. Cualquier consulta de cuotas tiene que filtrar por `credito.estado` en `vigente` o `en_mora`.
+- **Adelanto**: el interés de la cuota siguiente se recalcula sobre el saldo nuevo por el período completo, sin prorratear los días previos al adelanto.

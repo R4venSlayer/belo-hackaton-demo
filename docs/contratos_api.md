@@ -131,6 +131,8 @@ Set-Cookie: __Host-mandale_refresh=<refresh nuevo>; HttpOnly; Secure; SameSite=S
 | `/api/ia/asistente` | Sí | No | No |
 | `/api/ia/interpretar` | Sí | Sí | No |
 | `/api/ia/analizar-estafa` | Sí | Sí | Sí |
+| `GET /api/credito/perfil`, `GET /api/creditos`, `GET /api/creditos/{id}` | Sí | Sí | No |
+| `/api/credito/*` y `/api/creditos/*` (simular, ofertas, aceptar, pagar, arrepentimiento, PATCH) | Sí | **No** | No |
 | `/api/salud`, `/api/catalogos` | Sin autenticación | | |
 
 **El bot nunca puede crear, confirmar ni cancelar envíos.**
@@ -612,32 +614,40 @@ Estas cifras son las mismas que verifica `db/tests/test_semilla_valeria.py`, as�
 
 ## 13. Crédito (fase C1; modelo en `docs/modelo_datos.md` §3.8)
 
-> Diseño acordado en `docs/PLAN_CREDITO_E_INVERSIONES.md`. En la fase C0 están el modelo, la referencia y la semilla. Los endpoints se implementan en C1.
-> Todo con JWT y **solo desde la PWA**. El bot solo puede consultar. **La IA nunca solicita, acepta ni paga.**
+> Diseño acordado en `docs/PLAN_CREDITO_E_INVERSIONES.md`. Implementado en la fase C1 (`backend/apps/credito`).
+> Con JWT. Las operaciones son **solo de la PWA**. El bot (con chat vinculado) solo consulta: `GET /api/credito/perfil`, `GET /api/creditos` y `GET /api/creditos/{id}`. **La IA nunca solicita, acepta ni paga.**
 
 | Método y ruta | Entrada | Salida |
 |---|---|---|
-| `GET /api/credito/perfil` | — | `{categoria, puntaje, moneda, limite, producto, factores: [{factor, puntos, explicacion}], como_mejorar: [..]}`. `limite` 0 = sin oferta (con el motivo) |
-| `POST /api/credito/simular` | `{monto, plazo_meses}` | `{tna, tea, cft, cuota, total_a_pagar, otorgamiento, impuestos, monto_neto, cronograma}`. No guarda nada |
-| `POST /api/credito/ofertas` | `{monto, plazo_meses, clave_idempotencia}` | `201` oferta firme, la misma de `simular` más `{id, vence_en}` (48 h) |
-| `POST /api/credito/ofertas/{id}/aceptar` | `{acepta_terminos: true, clave_idempotencia}` | `201 {credito_id, operacion_id, monto_neto, saldos}`. Desembolso a la cuenta de la moneda del crédito |
-| `GET /api/creditos` y `GET /api/creditos/{id}` | — | Créditos, cronograma con estado por cuota y punitorio devengado a hoy |
-| `POST /api/creditos/{id}/pagar` | `{tipo: "cuota" \| "adelanto" \| "total", monto?, clave_idempotencia}` | `{operacion_id, imputacion, saldo_capital, estado}` |
-| `POST /api/creditos/{id}/arrepentimiento` | `{clave_idempotencia}` | Dentro de `dias_arrepentimiento` del país: devuelve el capital y lo cierra sin intereses |
-| `PATCH /api/creditos/{id}` | `{debito_automatico}` | El crédito actualizado |
+| `GET /api/credito/perfil` | — | `{categoria, puntaje, moneda, limite, producto, factores: [{factor, puntos, explicacion}], como_mejorar: [..], motivo, cuota_maxima, tarifa, garantia_disponible}`. `limite` 0 = sin oferta; entonces `motivo` = `{codigo, mensaje}` (`mora_vigente`, `sin_capacidad_pago`, `perfil_vencido`, `cuenta_bloqueada`, `sin_ahorro`, `sin_oferta`), si no, `null`. `tarifa` = `{tna, comision_otorgamiento, seguro_mensual, monto_min, plazo_min_meses, plazo_max_meses, garantia}` o `null`. `garantia_disponible` solo en el crédito constructor (saldo USD) |
+| `POST /api/credito/simular` | `{monto, plazo_meses}` | `{producto, moneda, monto, plazo_meses, tna, tea, cft, cuota, total_a_pagar, otorgamiento, impuestos, monto_neto, cronograma: [{numero, vencimiento, capital, interes, iva, seguro, total}]}`. No guarda nada |
+| `POST /api/credito/ofertas` | `{monto, plazo_meses, clave_idempotencia}` | `201` oferta firme, la misma de `simular` más `{id, estado, vence_en}` (48 h). Misma clave y datos → la misma oferta; otros datos → `409 clave_repetida_otros_datos` |
+| `POST /api/credito/ofertas/{id}/aceptar` | `{acepta_terminos: true, clave_idempotencia}` | `201 {credito_id, operacion_id, monto_neto, monto_garantia, saldos}`. Desembolso a la cuenta de la moneda del crédito. Repetir la clave devuelve lo mismo; otra clave sobre una oferta aceptada → `409 estado_invalido` |
+| `GET /api/creditos` y `GET /api/creditos/{id}` | — | `{creditos: [..]}` o un crédito: `{id, producto, moneda, monto, plazo_meses, tna, tea, cft, cuota, saldo_capital, estado, debito_automatico, otorgado_en, cancelado_en, monto_garantia, arrepentimiento_hasta, deuda_vencida, punitorio_a_hoy, dias_atraso, tramo_mora, total_para_cancelar, proxima_cuota, cuotas: [{numero, vencimiento, capital, interes, iva, seguro, punitorio, total, pagado, estado, dias_atraso, pagada_en}]}`. `tramo_mora`: `1-30`, `31-60`, `61-90`, `90+` o `null` |
+| `POST /api/creditos/{id}/pagar` | `{tipo: "cuota" \| "adelanto" \| "total", monto?, clave_idempotencia}` | `{operacion_id, monto, imputacion: {punitorio, interes, iva, seguro, capital, cuotas, tipo, ..}, saldo_capital, estado, saldos}`. `monto` solo para `adelanto` |
+| `POST /api/creditos/{id}/arrepentimiento` | `{clave_idempotencia}` | Igual que `pagar`. Dentro de `dias_arrepentimiento` corridos desde el desembolso y sin pagos: devuelve lo recibido (monto − otorgamiento) y lo cierra sin intereses (`estado: "arrepentido"`) |
+| `PATCH /api/creditos/{id}` | `{debito_automatico}` | El crédito actualizado (mismo formato que el detalle) |
 
 **Reglas:**
 - **Moneda del crédito**: la de `perfil_financiero.moneda_ingreso`. Es USD solo con ingresos verificados en USD.
+- **Categoría**: sale del puntaje (A ≥ 800, B ≥ 650, C ≥ 500, D ≥ 350, E). El comportamiento en la app puede bajarla. Para quedar por encima de la del asesor hacen falta 3 cuotas pagadas a tiempo en Mándale, y sube como mucho un escalón.
 - **Límite** = mín(tope de la tarifa, capacidad de pago, escalón).
-  - **Capacidad de pago**: la cuota no puede superar el 30 % del ingreso, descontadas las obligaciones.
-  - **Escalón**: en la categoría C, el primer crédito es el 25 % del tope.
+  - **Ingreso considerado**: mín(ingreso verificado, ingreso observado en la app × 1,1).
+  - **Capacidad de pago**: la cuota no puede superar el 30 % del ingreso considerado, descontadas las obligaciones declaradas y las cuotas de otros créditos de Mándale. El límite se calcula al plazo máximo; con un plazo menor, `simular` puede responder `sin_capacidad_pago`.
+  - **Escalón**: en la categoría C, o con menos de 6 meses en la app, el primer crédito es el 25 % del tope. Sube un 25 % cada 3 cuotas a tiempo; un atraso de más de 5 días lo reinicia.
+- **Sin crédito personal** (categoría D, o sin tarifa en la moneda del ingreso): **crédito constructor** en USD hasta el 90 % del saldo USD. Al aceptar, la garantía (monto ÷ 0,9) pasa a la cuenta USD de `ahorro` y vuelve a la principal cuando se cancela.
 - **Imputación de cada pago**, en este orden: punitorio → interés → IVA → seguro → capital.
+  - `cuota`: la cuota impaga más antigua, completa.
+  - `adelanto`: primero lo vencido y el resto a capital. Las cuotas que quedan se recalculan, con el mismo plazo y una cuota menor.
+  - `total`: lo vencido completo, la cuota en curso con el interés de los días transcurridos y del resto solo el capital, sin penalidad.
+- **Punitorio**: capital vencido × TNA × `factor_punitorio` ÷ 365 por día de atraso. Una cuota está vencida desde el día siguiente a su vencimiento.
 - **Tope de tasa** (`parametro_pais_credito.tope_tea`): se compara con la TEA más las comisiones. El seguro y los impuestos no cuentan.
 
 **Errores** (formato de §3):
-- `409 sin_capacidad_pago`, `409 supera_limite`, `409 tope_tasa_pais`
-- `409 mora_vigente`, `409 oferta_vencida`, `409 fuera_de_plazo`
-- `400 debe_aceptar_terminos`
+- `409 sin_capacidad_pago`, `409 supera_limite` (`detalles.limite`), `409 tope_tasa_pais`
+- `409 mora_vigente`, `409 oferta_vencida`, `409 fuera_de_plazo`, `409 estado_invalido`, `409 clave_repetida_otros_datos`, `409 saldo_insuficiente`
+- `400 debe_aceptar_terminos`, `400 datos_invalidos` (plazo o monto fuera de la tarifa; adelanto que no cubre lo vencido o que cancela todo)
+- `404 no_encontrado`: sin perfil verificado, o el crédito o la oferta son de otra persona
 
 ## 14. Inversiones (fase C2; modelo en `docs/modelo_datos.md` §3.9)
 
@@ -666,7 +676,7 @@ Semilla de `ml/personas_credito.py` (contraseña común: `DEMO_PASSWORD`). Valer
 |---|---|---|
 | `valeria@demo.mandale.test` | B · USD 2.400 · moderado | Límite **US$ 2.000** (tope B; la capacidad da ≈ US$ 7.300) |
 | `jorge@demo.mandale.test` | C · ARS 550.000 · conservador · 4 meses en la app | Límite **250.000 ARS** (escalón: 25 % de 1.000.000) |
-| `rosa@demo.mandale.test` | D · BOB 1.250 (remesas) · conservador | Sin crédito personal. Ofrece el crédito constructor en USD hasta el 90 % de su ahorro garantizado |
+| `rosa@demo.mandale.test` | D · BOB 1.250 (remesas) · conservador | Sin crédito personal. Crédito constructor en USD: límite **US$ 216** (90 % de su saldo de 240 USD). Al desembolso se descuenta el ITF de Bolivia (0,30 %) |
 | `martin@demo.mandale.test` | C · COP 3.000.000 · moderado | Crédito de 700.000 COP a 6 meses. TEA 24,3597 % y CFT 27,6049 %. Cuota 1: 124.966,09. Cuotas 1–2 pagadas, cuota 3 vencida desde el 18 de noviembre de 2026. Saldo de capital 475.091,55. Estado `en_mora`: no puede pedir otro crédito |
 
 **Valores cuota**: 262 o 263 días hábiles por fondo, entre el 26–27 de noviembre de 2025 y el 27 de noviembre de 2026, con base 1,000000.

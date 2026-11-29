@@ -1,7 +1,7 @@
 # Mándale: crédito e inversiones para personas sin historial
 
 > Plan de implementación sobre lo que ya existe (modelo de datos v2, libro mayor, motor de riesgo, asistente, PWA y bot).
-> Estado: **propuesta para revisar**. No se ha implementado nada.
+> Estado: C0 (modelo y semilla) y C1 (motor de crédito, `backend/apps/credito`) implementadas. C2–C5 pendientes.
 > Todo es simulado: no hay dinero real, ni datos reales de personas, ni valores negociables reales.
 
 ---
@@ -70,7 +70,7 @@ Cada una con un perfil verificado por un asesor, cargado en la semilla. Valeria 
 
 **Nunca** entran el segmento, la nacionalidad, el país de origen, el género ni la edad. Haber sido víctima de una estafa no penaliza.
 
-Categoría final: A ≥ 800 · B 650–799 · C 500–649 · D 350–499 · E < 350.
+Categoría final: A ≥ 800 · B 650–799 · C 500–649 · D 350–499 · E < 350. El comportamiento puede bajar la categoría del asesor; para superarla hacen falta 3 cuotas pagadas a tiempo en Mándale, y como mucho un escalón (así el asesor sigue siendo el punto de partida).
 
 ### 5.2 Límite y capacidad de pago
 
@@ -91,7 +91,8 @@ Ejemplo, Valeria:
 
 Ejemplo, Jorge:
 - Datos: categoría C, 4 meses en la app (con escalón).
-- Límite: mín(800, capacidad, 25 % × 800) = **US$ 200**.
+- Ingresos en pesos: crédito en ARS con la tarifa C (tope 1.000.000 ARS).
+- Límite: mín(1.000.000, capacidad, 25 % × 1.000.000) = **250.000 ARS**.
 
 ### 5.3 Tarifa por categoría (valores de referencia, configurables)
 

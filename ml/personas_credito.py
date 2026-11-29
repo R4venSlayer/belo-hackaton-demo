@@ -103,7 +103,7 @@ def generar_personas(lb, tasa) -> dict:
 
     # Valeria (ya existe): solo el perfil. Sus cifras de la semilla no cambian.
     valeria = "00000000-0000-4000-8000-00000000a1e1"
-    _perfil(lb, valeria, "B", D("2400"), "USD", "freelance_exterior", "moderado", f(2025, 10, 14))
+    _perfil(lb, valeria, "B", D("2400"), "USD", "freelance_exterior", "moderado", f(2026, 10, 14))
     ids["valeria"] = valeria
 
     # Jorge: migrante en Argentina, cuenta propia en pesos, manda plata a su mamá en Bolivia.
