@@ -66,3 +66,14 @@ Implementado en `apps/credito` (contrato §13). Queda pendiente:
 - **Mora y punitorio sin cierre diario**: las cuotas se marcan `vencida` al consultar o pagar, y el punitorio se calcula a la fecha del pago. El débito automático se guarda, pero lo ejecutará `cerrar_dia` (fase C5).
 - **Cuotas de un crédito arrepentido**: quedan en `pendiente`, porque la app no puede borrar cuotas. Cualquier consulta de cuotas tiene que filtrar por `credito.estado` en `vigente` o `en_mora`.
 - **Adelanto**: el interés de la cuota siguiente se recalcula sobre el saldo nuevo por el período completo, sin prorratear los días previos al adelanto.
+
+## Inversiones (fase C2)
+
+Implementado en `apps/inversiones` (contrato §14) y en el comando `publicar_valores_cuota`. Queda pendiente:
+
+- **Ajuste por honorarios**: el valor cuota sigue la mediana de la categoría, que ya trae los honorarios típicos. Falta ajustarlo por la diferencia con los honorarios de los fondos de Mándale (plan §6.3).
+- **ArgentinaDatos publica con atraso**: si el día no tiene datos de al menos 20 fondos, se usa el último día que sí los tiene. Si no hay datos nuevos desde el valor anterior, se usa el modelo. Así, a veces la variación de varios días cae en uno solo.
+- **Rescate por monto**: se pasa a cuotapartes con el último valor publicado, así que el monto final puede diferir un poco. La idempotencia de un rescate por monto no compara el monto.
+- **Sin cancelación de órdenes**: el estado `cancelada` existe en el modelo, pero el contrato no tiene endpoint para cancelar.
+- **Impuesto sobre la ganancia**: 0 % en el MVP. Falta el parámetro por país (plan §6.2).
+- **Procesamiento perezoso**: hasta el cierre diario de C5, las órdenes se conciertan y liquidan al consultar o con `publicar_valores_cuota`.

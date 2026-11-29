@@ -1,7 +1,7 @@
 # Mándale: crédito e inversiones para personas sin historial
 
 > Plan de implementación sobre lo que ya existe (modelo de datos v2, libro mayor, motor de riesgo, asistente, PWA y bot).
-> Estado: C0 (modelo y semilla) y C1 (motor de crédito, `backend/apps/credito`) implementadas. C2–C5 pendientes.
+> Estado: implementadas C0 (modelo y semilla), C1 (motor de crédito, `backend/apps/credito`) y C2 (motor de inversiones, `backend/apps/inversiones`). Pendientes C3–C5.
 > Todo es simulado: no hay dinero real, ni datos reales de personas, ni valores negociables reales.
 
 ---
@@ -157,7 +157,7 @@ La persona puede invertir por encima de su perfil solo si acepta una advertencia
   - Antes del corte, la orden se concierta ese día.
   - Después del corte o en un feriado, se concierta el siguiente día hábil (se reutiliza Nager.Date).
   - La persona **no conoce el precio** al pedir: la orden queda `pendiente` hasta que se publica el valor cuota.
-- **Suscripción**: el efectivo sale de la cuenta USD al concertarse, y las cuotapartes se asignan con el valor cuota de ese día.
+- **Suscripción**: el efectivo sale de la cuenta USD al pedir (contrato §14). Las cuotapartes se asignan con el valor cuota del día de concertación y pasan a la posición al liquidar.
 - **Rescate**: se calculan las cuotapartes al valor del día y se descuenta la comisión de rescate si corresponde. El efectivo entra en T+n hábiles: queda "por liquidar" y no está disponible hasta ese día.
 - **Valorización y ganancia**: `cuotapartes × valor cuota` frente al costo promedio ponderado, con rendimiento neto de honorarios.
 - **Impuestos sobre la ganancia**: un parámetro por país, en 0 % para el MVP y marcado "a validar con un asesor tributario".

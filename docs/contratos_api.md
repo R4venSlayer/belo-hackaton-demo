@@ -133,6 +133,8 @@ Set-Cookie: __Host-mandale_refresh=<refresh nuevo>; HttpOnly; Secure; SameSite=S
 | `/api/ia/analizar-estafa` | Sí | Sí | Sí |
 | `GET /api/credito/perfil`, `GET /api/creditos`, `GET /api/creditos/{id}` | Sí | Sí | No |
 | `/api/credito/*` y `/api/creditos/*` (simular, ofertas, aceptar, pagar, arrepentimiento, PATCH) | Sí | **No** | No |
+| `GET /api/fondos`, `GET /api/fondos/{codigo}/serie`, `GET /api/me/inversiones` | Sí | Sí | No |
+| `POST /api/inversiones/simular`, `POST /api/inversiones/ordenes` | Sí | **No** | No |
 | `/api/salud`, `/api/catalogos` | Sin autenticación | | |
 
 **El bot nunca puede crear, confirmar ni cancelar envíos.**
@@ -651,22 +653,43 @@ Estas cifras son las mismas que verifica `db/tests/test_semilla_valeria.py`, as�
 
 ## 14. Inversiones (fase C2; modelo en `docs/modelo_datos.md` §3.9)
 
+> Implementado en la fase C2 (`backend/apps/inversiones`). Con JWT. Las órdenes son **solo de la PWA**. El bot (con chat vinculado) solo consulta: `GET /api/fondos`, `GET /api/fondos/{codigo}/serie` y `GET /api/me/inversiones`. **La IA nunca suscribe ni rescata.**
+
 | Método y ruta | Entrada | Salida |
 |---|---|---|
-| `GET /api/fondos` | — | Fondos, cada uno con `{codigo, nombre, tipo, riesgo, perfil_minimo, honorarios_anual, comision_rescate, dias_rescate_penalizado, dias_liquidacion, hora_corte, minimo, valor_cuota, fecha, rendimiento_30d, rendimiento_1a, compatible_con_perfil}` |
-| `GET /api/fondos/{codigo}/serie?desde=` | — | `{serie: [{fecha, valor}]}` |
-| `POST /api/inversiones/simular` | `{fondo, tipo, monto?, cuotapartes?}` | `{comision, fecha_concertacion, fecha_liquidacion, cuotapartes_estimadas, valor_cuota_referencia}` |
-| `POST /api/inversiones/ordenes` | `{fondo, tipo: "suscripcion" \| "rescate", monto? \| cuotapartes? \| total?, acepta_riesgo?, clave_idempotencia}` | `201 {orden_id, estado: "pendiente", fecha_concertacion, fecha_liquidacion}` |
-| `GET /api/me/inversiones` | — | `{posiciones: [{fondo, cuotapartes, valor_cuota, valorizacion, costo, ganancia, ganancia_pct}], ordenes_pendientes: [..], total_usd}` |
+| `GET /api/fondos` | — | `{perfil_inversor, fondos: [{codigo, nombre, tipo, moneda, riesgo, perfil_minimo, descripcion, honorarios_anual, comision_suscripcion, comision_rescate, dias_rescate_penalizado, dias_liquidacion, hora_corte, zona_horaria, minimo, valor_cuota, fecha, fuente, rendimiento_30d, rendimiento_1a, compatible_con_perfil}]}`. `valor_cuota` y `fecha` son los del último valor publicado. Rendimientos como fracción (`0.0098` = 0,98 %). `compatible_con_perfil` es `null` sin perfil verificado |
+| `GET /api/fondos/{codigo}/serie?desde=AAAA-MM-DD` | — | `{fondo, serie: [{fecha, valor}]}`. Por defecto, el último año |
+| `POST /api/inversiones/simular` | `{fondo, tipo, monto? \| cuotapartes? \| total?}` | `{fondo, tipo, monto_estimado, comision, fecha_concertacion, fecha_liquidacion, cuotapartes_estimadas, valor_cuota_referencia, fecha_valor_referencia, aviso}`. No guarda nada |
+| `POST /api/inversiones/ordenes` | `{fondo, tipo: "suscripcion" \| "rescate", monto? \| cuotapartes? \| total?, acepta_riesgo?, clave_idempotencia}` | `201 {orden_id, fondo, tipo, estado, monto, cuotapartes, valor_cuota, comision, solicitada_en, fecha_concertacion, fecha_liquidacion, operacion_id}`. Al crearla, `estado` es `pendiente` y `valor_cuota` es `null` |
+| `GET /api/me/inversiones` | — | `{posiciones: [{fondo, nombre, cuotapartes, valor_cuota, fecha_valor, valorizacion, costo, ganancia, ganancia_pct, disponible}], ordenes_pendientes: [orden], total_usd, por_liquidar_usd, aviso}`. `ordenes_pendientes` incluye las `pendiente` y las `concertada` |
+
+**Entrada:** la suscripción va con `monto` en USD. El rescate va con **uno solo** de `monto` (se pasa a cuotapartes con el último valor publicado), `cuotapartes` o `total: true`.
 
 **Reglas:**
-- **Horario de corte**: una orden pedida antes del corte en un día hábil se concierta ese día. Si no, se concierta el siguiente día hábil, con los feriados de Nager.Date.
-- **Precio**: la persona no conoce el valor cuota al pedir. Se asigna cuando se publica el del día de concertación.
-- **Suscripción**: el efectivo sale de la cuenta USD al pedir. **Rescate**: el efectivo entra en T+`dias_liquidacion` hábiles.
-- **Comisión de rescate**: se cobra si las cuotapartes se rescatan antes de `dias_rescate_penalizado`.
-- **Fondo fuera del perfil inversor**: exige `acepta_riesgo: true`. El asistente no recomienda fondos fuera del perfil.
+- **Calendario**: los fondos operan con los días hábiles de Argentina (feriados de Nager.Date) y en la hora de Buenos Aires.
+- **Horario de corte**: una orden pedida antes del corte en un día hábil se concierta ese día. Si no, se concierta el siguiente día hábil. La liquidación es T+`dias_liquidacion` días hábiles después de la concertación.
+- **Precio**: la persona no conoce el valor cuota al pedir. El del día se publica al cierre (18:00 de Buenos Aires) y recién entonces se asigna a la orden.
+  - Sigue la mediana de la variación de los fondos reales de su categoría en ArgentinaDatos, con `fuente: "argentinadatos"`.
+  - Sin red o sin datos nuevos, usa un modelo determinista, con `fuente: "modelo"`.
+- **Suscripción**:
+  - El efectivo (monto + comisión de suscripción) sale de la cuenta USD al pedir.
+  - Las cuotapartes = monto ÷ valor cuota, fijadas al concertar.
+  - Las cuotapartes pasan a la posición al liquidar.
+- **Rescate**:
+  - Las cuotapartes se reservan al pedir y se restan de la posición al concertar.
+  - El valor bruto = cuotapartes × valor cuota.
+  - El efectivo (bruto − comisión) entra a la cuenta USD al liquidar. Mientras tanto se informa en `por_liquidar_usd`.
+- **Comisión de rescate**: `comision_rescate` × el valor de las cuotapartes con menos de `dias_rescate_penalizado` días. Se rescatan primero las más antiguas (FIFO).
+- **Costo y ganancia**: costo promedio ponderado. `ganancia` = valorización − costo. Los honorarios ya están descontados del valor cuota.
+- **Fondo fuera del perfil inversor**: la suscripción exige `acepta_riesgo: true`. El asistente no recomienda fondos fuera del perfil.
+- **Procesamiento**:
+  - Concertar y liquidar no son decisiones: es el calendario del fondo.
+  - Se procesa al consultar `GET /api/me/inversiones`, al crear una orden y con `python manage.py publicar_valores_cuota` (que usará el cierre diario de la fase C5).
 
-**Errores:** `409 perfil_no_compatible`, `400 bajo_minimo`, `409 posicion_insuficiente`, `409 saldo_insuficiente`.
+**Errores** (formato de §3):
+- `409 perfil_no_compatible`, `409 posicion_insuficiente` (`detalles.disponible`), `409 saldo_insuficiente`, `409 clave_repetida_otros_datos`
+- `400 bajo_minimo` (`detalles.minimo`), `400 datos_invalidos`
+- `404 no_encontrado` (fondo inexistente)
 
 ## 15. Datos de prueba esperados: personas de crédito e inversiones
 
