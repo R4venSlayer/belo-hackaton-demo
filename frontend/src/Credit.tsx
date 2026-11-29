@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { api, ApiError, date, message, money } from "./api";
+import { api, ApiError, date, go, message, money } from "./api";
 import { Notice } from "./App";
+import { Empty } from "./Empty";
+import { getLocale } from "./formato";
+import { Icon } from "./iconos";
+import { MoneySkeleton } from "./Skeleton";
 import { Line } from "./Transfer";
 
 // §13: crédito. Todas las cifras (cuota, tasas, CFT, límite) vienen del backend; aquí solo se muestran.
@@ -72,8 +76,9 @@ export type Loan = {
 };
 type Payment = { operacion_id: string; monto: number; imputacion: Record<string, number | number[] | string>; estado: string };
 
+// Tasas como fracción (0.3714 → "37,14 %"), con el formato del país de la persona.
 export const pct = (x: number) =>
-  new Intl.NumberFormat("es-CO", { style: "percent", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(x);
+  new Intl.NumberFormat(getLocale(), { style: "percent", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(x);
 const products: Record<string, string> = { personal: "Crédito personal", constructor: "Crédito constructor" };
 const loanStates: Record<string, string> = {
   vigente: "Al día",
@@ -358,7 +363,8 @@ function LoanCard({ loan, reload }: { loan: Loan; reload: () => void }) {
         <span className={"pill " + loan.estado}>{loanStates[loan.estado] || loan.estado}</span>
       </div>
       {loan.estado === "en_mora" && (
-        <p className="notice">
+        <p className="banner alert">
+          <Icon name="reloj" size={18} />
           Tienes {money(loan.deuda_vencida, loan.moneda)} vencidos hace {loan.dias_atraso} días (incluye{" "}
           {money(loan.punitorio_a_hoy, loan.moneda)} de interés punitorio). Mientras tanto no puedes pedir otro crédito.
         </p>
@@ -477,19 +483,35 @@ export function Credit() {
   const reload = () => setRetry((r) => r + 1);
   const active = loans.filter((l) => l.estado === "vigente" || l.estado === "en_mora");
   const closed = loans.filter((l) => !active.includes(l));
-  return (
+  const titulo = (
     <>
+      <button className="back" onClick={() => go("/")}>
+        ‹ Volver
+      </button>
       <div className="heading">
         <div className="kicker">Crédito</div>
         <h1>¿Cuánto te prestamos?</h1>
       </div>
+    </>
+  );
+  if (!profile && !error && !missing)
+    return (
+      <>
+        {titulo}
+        <MoneySkeleton />
+      </>
+    );
+  return (
+    <>
+      {titulo}
       <Notice text={error} />
       {error && <button onClick={reload}>Reintentar</button>}
       {missing && (
-        <section className="panel">
-          <h2>Primero, tu perfil</h2>
-          <p>Para ofrecerte un crédito, un asesor tiene que verificar tus ingresos. Todavía no tienes un perfil verificado.</p>
-        </section>
+        <Empty
+          icon="billete"
+          title="Primero, tu perfil"
+          text="Para ofrecerte un crédito, un asesor tiene que verificar tus ingresos. Todavía no tienes un perfil verificado."
+        />
       )}
       {profile && (
         <div className="cards">
@@ -502,7 +524,12 @@ export function Credit() {
               Categoría {profile.categoria} · puntaje {profile.puntaje} de 1000
               {profile.producto ? " · " + products[profile.producto] : ""}
             </small>
-            {profile.motivo && <p className="notice">{profile.motivo.mensaje}</p>}
+            {profile.motivo && (
+              <p className="banner alert">
+                <Icon name="alerta" size={18} />
+                <span>{profile.motivo.mensaje}</span>
+              </p>
+            )}
             {profile.producto === "constructor" && profile.tarifa?.garantia && (
               <p className="info">
                 Usa tu ahorro como garantía: puedes pedir hasta el {pct(profile.tarifa.garantia)} de tus{" "}
@@ -543,7 +570,9 @@ export function Credit() {
           </div>
           {closed.map((l) => (
             <div className="row static" key={l.id}>
-              <span className="avatar">✓</span>
+              <span className="avatar">
+                <Icon name="check" size={18} />
+              </span>
               <span className="recipient">
                 <strong>
                   {products[l.producto]} · {money(l.monto, l.moneda)}

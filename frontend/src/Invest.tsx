@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { api, ApiError, date, message, money } from "./api";
+import { api, ApiError, date, go, message, money } from "./api";
 import { Notice } from "./App";
+import { Empty } from "./Empty";
+import { getLocale } from "./formato";
+import { Icon } from "./iconos";
+import { MoneySkeleton } from "./Skeleton";
 import { pct } from "./Credit";
 import { Line } from "./Transfer";
 
@@ -69,6 +73,8 @@ type Simulation = {
 };
 
 const day = (d: string) => date(d + "T12:00:00Z");
+// Cuotapartes con sus 6 decimales (no son dinero: no se redondean a centavos).
+const units = (n: number) => new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 6 }).format(n);
 const profiles: Record<string, string> = { conservador: "conservador", moderado: "moderado", agresivo: "agresivo" };
 const orderStates: Record<string, string> = {
   pendiente: "Esperando el precio del día",
@@ -105,7 +111,7 @@ function Chart({ code }: { code: string }) {
   const first = values[0],
     last = values[values.length - 1];
   return (
-    <figure className={"rate " + (last >= first ? "up" : "down")}>
+    <figure className={"rate " + (last >= first ? "up" : "")}>
       <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Valor cuota del último año">
         <polyline points={serie.map((p, i) => `${x(i)},${y(p.valor)}`).join(" ")} fill="none" stroke="currentColor" strokeWidth="2" />
       </svg>
@@ -223,7 +229,7 @@ function OrderForm({ fund, holding, profile, done }: {
           <Line name="Se concierta el" value={day(sim.fecha_concertacion)} />
           <Line name="Se liquida el" value={day(sim.fecha_liquidacion)} />
           {sim.cuotapartes_estimadas !== null && (
-            <Line name="Cuotapartes estimadas" value={money(sim.cuotapartes_estimadas, "")} />
+            <Line name="Cuotapartes estimadas" value={units(sim.cuotapartes_estimadas)} />
           )}
           {type === "rescate" && sim.monto_estimado !== null && (
             <Line name="Valor estimado" value={money(sim.monto_estimado, "USD")} />
@@ -276,12 +282,27 @@ export function Invest() {
   }, [retry]);
   const reload = () => setRetry((r) => r + 1);
   const name = (code: string) => funds.find((f) => f.codigo === code)?.nombre || code;
-  return (
+  const titulo = (
     <>
+      <button className="back" onClick={() => go("/")}>
+        ‹ Volver
+      </button>
       <div className="heading">
         <div className="kicker">Inversiones</div>
         <h1>Haz crecer tus dólares.</h1>
       </div>
+    </>
+  );
+  if (!funds.length && !error)
+    return (
+      <>
+        {titulo}
+        <MoneySkeleton />
+      </>
+    );
+  return (
+    <>
+      {titulo}
       <Notice text={error} />
       {error && <button onClick={reload}>Reintentar</button>}
       {mine && (
@@ -297,7 +318,13 @@ export function Invest() {
                 value={`${money(p.valorizacion, "USD")} (${p.ganancia >= 0 ? "+" : ""}${money(p.ganancia, "USD")})`}
               />
             ))}
-            {!mine.posiciones.length && <p>Todavía no tienes inversiones.</p>}
+            {!mine.posiciones.length && !mine.ordenes_pendientes.length && (
+              <Empty
+                icon="tendencia"
+                title="Tu primera inversión"
+                text="Elige un fondo abajo: puedes empezar desde 1 USD y ver cada costo antes de confirmar."
+              />
+            )}
             <small>{mine.aviso}</small>
           </section>
           {mine.ordenes_pendientes.length > 0 && (
@@ -310,7 +337,7 @@ export function Invest() {
                   value={
                     o.monto !== null
                       ? money(o.monto - (o.tipo === "rescate" ? o.comision : 0), "USD") + " · " + day(o.fecha_liquidacion)
-                      : money(o.cuotapartes || 0, "cuotapartes")
+                      : units(o.cuotapartes || 0) + " cuotapartes"
                   }
                 />
               ))}
@@ -334,19 +361,22 @@ export function Invest() {
               </div>
               <p>{f.descripcion}</p>
               {f.compatible_con_perfil === false && (
-                <p className="notice">Más riesgoso que tu perfil: es para un perfil {f.perfil_minimo}.</p>
+                <p className="banner alert">
+                  <Icon name="alerta" size={18} />
+                  <span>Más riesgoso que tu perfil: es para un perfil {f.perfil_minimo}.</span>
+                </p>
               )}
               {f.compatible_con_perfil && <span className="pill vigente">Encaja con tu perfil</span>}
               <div className="stats">
                 <div>
                   <span>Último mes</span>
-                  <strong className={(f.rendimiento_30d ?? 0) >= 0 ? "up" : "down"}>
+                  <strong className={(f.rendimiento_30d ?? 0) >= 0 ? "up" : ""}>
                     {f.rendimiento_30d === null ? "—" : pct(f.rendimiento_30d)}
                   </strong>
                 </div>
                 <div>
                   <span>Último año</span>
-                  <strong className={(f.rendimiento_1a ?? 0) >= 0 ? "up" : "down"}>
+                  <strong className={(f.rendimiento_1a ?? 0) >= 0 ? "up" : ""}>
                     {f.rendimiento_1a === null ? "—" : pct(f.rendimiento_1a)}
                   </strong>
                 </div>
@@ -368,7 +398,7 @@ export function Invest() {
                   <Line name="Horario de corte" value={`${f.hora_corte} (Buenos Aires), días hábiles`} />
                   {holding && (
                     <Line
-                      name={`Tienes ${money(holding.cuotapartes, "cuotapartes")}`}
+                      name={`Tienes ${units(holding.cuotapartes)} cuotapartes`}
                       value={`${money(holding.valorizacion, "USD")} · ${holding.ganancia_pct === null ? "" : pct(holding.ganancia_pct)}`}
                     />
                   )}

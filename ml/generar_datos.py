@@ -165,6 +165,9 @@ def iso(dt: datetime | None) -> str | None:
     return None if dt is None else dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+DISPOSITIVO_DEMO = "f47ac10b-58cc-4372-a567-0e02b2c3d479"
+
+
 def sha(texto: str) -> str:
     return hashlib.sha256(texto.encode()).hexdigest()
 
@@ -213,10 +216,10 @@ class Libro:
                                          tipo="principal", saldo="0.000000", version=0))
         return cid
 
-    def dispositivo(self, usuario_id, etiqueta, desde, hasta, confiable=True) -> str:
+    def dispositivo(self, usuario_id, etiqueta, desde, hasta, confiable=True, huella=None) -> str:
         did = self.nuevo_id()
         self.filas["dispositivo"].append(dict(
-            id=did, usuario_id=usuario_id, huella_hash=sha(f"disp-{did}"), etiqueta=etiqueta,
+            id=did, usuario_id=usuario_id, huella_hash=sha(huella or f"disp-{did}"), etiqueta=etiqueta,
             primer_uso=iso(desde), ultimo_uso=iso(hasta), confiable=str(confiable).lower()))
         return did
 
@@ -357,7 +360,8 @@ def generar_valeria(lb: Libro, comercios: dict) -> str:
                    uid="00000000-0000-4000-8000-00000000a1e1", email="valeria@demo.mandale.test")
     lb.cuenta(u, "USD")
     lb.cuenta(u, "ARS")
-    disp = lb.dispositivo(u, "Chrome en Android", f(10, 15, anio=2025), f(11, 27))
+    # Dispositivo fijo de la demo (VITE_DISPOSITIVO_DEMO, infra/desplegar.sh): confiable, R4 no suma
+    disp = lb.dispositivo(u, "Chrome en Android", f(10, 15, anio=2025), f(11, 27), huella=DISPOSITIVO_DEMO)
     mama = lb.destinatario(u, "Mamá", "BO", "familia", "billetera", f(12, 20, anio=2025), ident="59171234567")
     carlos = lb.destinatario(u, "Carlos", "PE", "familia", "cuenta_bancaria", f(5, 28), ident="19104455667788")
     lb.destinatario(u, "Diego", "CL", "amigo", "billetera", f(2, 10), ident="56998765432")

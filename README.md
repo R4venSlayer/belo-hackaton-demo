@@ -1,5 +1,10 @@
 # Mándale
 
+[![CI](https://github.com/R4venSlayer/belo-hackaton-demo/actions/workflows/ci.yml/badge.svg)](https://github.com/R4venSlayer/belo-hackaton-demo/actions/workflows/ci.yml)
+
+**Demo:** https://mandale.trebollabs.com · guion de 5 minutos: [docs/DEMO-5MIN.md](docs/DEMO-5MIN.md).
+**Presentación:** [deck PDF](docs/presentacion/Mandale-deck.pdf) · [guion del deck](docs/presentacion/GUION-DECK.md) · [video de respaldo](docs/presentacion/demo-respaldo.mp4).
+
 Backend Django + DRF sobre PostgreSQL 16, bot de Telegram y PWA (React + Vite), todo en Docker.
 Guía completa: [infra/CONTENEDORES.md](infra/CONTENEDORES.md).
 Contrato de la API (fuente de verdad para PWA, bot y backend): [docs/contratos_api.md](docs/contratos_api.md).
@@ -42,6 +47,12 @@ Cada servicio recibe solo lo suyo ([docs/DECISIONES.md](docs/DECISIONES.md) S1).
   la del administrador, dentro de `DATABASE_ADMIN_URL`. `SERVICE_KEY` y `TELEGRAM_TOKEN`, iguales en `app.env` y `bot.env`.
 - En local: `DJANGO_ALLOWED_HOSTS=localhost,app` y `DJANGO_CSRF_TRUSTED_ORIGINS=http://localhost`.
 - Comprobación: `docker compose exec bot env` no muestra variables de la base ni claves del backend.
+
+## Demo pública temporal
+
+Para mostrar la demo sin abrir puertos ni pagar hosting, se expone por un túnel de Cloudflare
+(HTTPS en `mandale.trebollabs.com` o en una URL `trycloudflare.com`). Pasos, límites y cómo
+apagarlo: [infra/DESPLIEGUE_TUNEL.md](infra/DESPLIEGUE_TUNEL.md).
 
 ## Estructura
 

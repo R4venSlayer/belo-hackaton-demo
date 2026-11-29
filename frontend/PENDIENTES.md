@@ -28,3 +28,10 @@
   - Catálogo, gráfico y simulación de inversiones, con la advertencia de perfil.
 - **Sin verificar en el navegador**: aceptar el crédito y las órdenes reales. Habrían movido el saldo de la demo; los flujos están cubiertos por las pruebas del backend. Tampoco se vieron las vistas de Martín (en mora) y Rosa (constructor): hace falta iniciar sesión con esas cuentas.
 - **Pendiente para C4**: el asistente todavía no conoce las pantallas `credito` e `inversiones`.
+
+## Crédito e inversiones sobre el rediseño (docs/diseno)
+
+- Crédito (`/credito`) e Inversiones (`/inversiones`) son pantallas **push desde Inicio**, no tabs nuevas: la tab bar sigue con 4 (Inicio, Enviar, Actividad, Radar) y la tab activa es Inicio, como en Destinatarios. Se entra desde la sección "Crédito e inversiones" de Inicio, desde Análisis o desde el asistente.
+- Usan los tokens (`tokens.css`), el modo oscuro, `Empty`, los skeletons y los iconos del sistema (se agregaron `billete` y `tendencia`, trazo Lucide).
+- La mora y el riesgo de perfil usan `--aviso`, no rojo. Un rendimiento negativo va en tinta, con su signo. El acento solo marca la acción principal.
+- Las cuotapartes se muestran con sus 6 decimales: no son dinero.

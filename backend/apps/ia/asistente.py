@@ -408,11 +408,21 @@ def _local(textos: list[str], b: dict, contactos: list[dict]) -> dict:
     t = sin_tildes(ultimo).lower()
     hay_envio = any(v is not None for v in b.values())
     quiere_enviar = re.search(r"mand|envi|transfer|gira|pasale|pagale", t) and not re.search(r"cuanto le|\?", t)
+    local = _estafa_local(ultimo)
+    if "estafa" in t or "sospechos" in t:
+        texto = ultimo if len(ultimo.strip()) > 40 else None
+        return {"accion": "estafa", "texto_estafa": texto,
+                "respuesta": ("Reviso el mensaje y te digo qué veo." if texto
+                              else "Pega el mensaje que recibiste y lo reviso.")}
+    # Un mensaje sospechoso pegado no es un borrador de envío. Si la persona pide
+    # explícitamente enviar, se mantiene el flujo normal con la señal de riesgo.
+    if local["veredicto"] == "probable_estafa" and not quiere_enviar and not hay_envio:
+        return {"accion": "estafa", "texto_estafa": ultimo,
+                "respuesta": "Esto tiene señales de estafa. No lo envíes; te explico por qué."}
+    # Después del chequeo de estafa: "invierte en acciones y gana 30 % diario" no es un borrador de inversión.
     orden = _inversion_local(t)
     if orden and not hay_envio:
         return {"accion": "inversion", "inversion": orden, "respuesta": None}
-    if "estafa" in t or "sospechos" in t:
-        return {"accion": "estafa", "texto_estafa": None, "respuesta": "Pega el mensaje que recibiste y lo reviso."}
     if not hay_envio and not quiere_enviar:
         for herramienta, patron in CONSULTAS_LOCALES:
             if re.search(patron, t):

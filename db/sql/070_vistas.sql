@@ -29,6 +29,11 @@ SELECT
     COALESCE(o.categoria, co.categoria) AS categoria,
     o.descripcion,
     COALESCE(d.nombre, co.nombre)       AS contraparte,
+    COALESCE(d.id, co.id)               AS contraparte_id,
+    CASE WHEN o.tipo = 'envio' THEN o.monto_destino  END AS monto_destino,
+    CASE WHEN o.tipo = 'envio' THEN o.moneda_destino END AS moneda_destino,
+    CASE WHEN o.tipo = 'envio' THEN o.ruta           END AS ruta,
+    o.operacion_padre_id,
     CASE o.tipo
         WHEN 'envio'        THEN -(o.monto_usd + o.comision_usd)
         WHEN 'gasto'        THEN -o.monto_usd

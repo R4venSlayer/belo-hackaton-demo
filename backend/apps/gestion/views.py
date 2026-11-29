@@ -3,6 +3,7 @@
 Solo cuentan operaciones completadas. Montos como número JSON; fechas ISO 8601 en UTC.
 """
 import base64
+import hashlib
 import json
 import re
 import uuid
@@ -16,8 +17,12 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.cuentas.errores import ErrorNegocio
+from apps.cuentas.models import Dispositivo
 from apps.cuentas.perfil import perfil_de
+from apps.cuentas.permisos import SoloPersona
+from apps.envios.dominio.cotizacion import BANCO_FIJO_USD, BANCO_SPREAD
 from apps.envios.dominio.destinatario import sin_tildes
+from apps.operaciones.models import Operacion
 from apps.referencia import consultas
 from apps.cuentas.permisos import PersonaOBotVinculado
 
@@ -62,11 +67,17 @@ class ResumenView(GestionView):
     @extend_schema(summary="Resumen del mes", parameters=[OpenApiParameter("mes", str, description="AAAA-MM")])
     def get(self, request):
         mes = mes_param(request)
-        r = consultas.una("resumen_mes", usuario_id=perfil_de(request.user).id, mes=mes) or {}
+        usuario_id = perfil_de(request.user).id
+        r = consultas.una("resumen_mes", usuario_id=usuario_id, mes=mes) or {}
+        envios = Operacion.objects.filter(usuario_id=usuario_id, tipo="envio", estado="completada",
+                                          fecha__year=mes.year, fecha__month=mes.month).only("monto_usd", "comision_usd")
+        ahorro = sum((max(Decimal("0"), BANCO_FIJO_USD + o.monto_usd * BANCO_SPREAD - o.comision_usd)
+                      for o in envios), Decimal("0"))
         return Response({
             "mes": f"{mes:%Y-%m}", "recibido": n(r.get("recibido")), "n_recibidos": r.get("n_recibidos", 0),
             "enviado": n(r.get("enviado")), "n_envios": r.get("n_envios", 0),
             "gastado": n(r.get("gastado")), "n_gastos": r.get("n_gastos", 0), "comisiones": n(r.get("comisiones")),
+            "ahorro_banco_usd": n(ahorro),
         })
 
 
@@ -115,8 +126,13 @@ class MovimientosView(GestionView):
         return Response({
             "movimientos": [{
                 "id": str(f["id"]), "fecha": f["fecha"], "tipo": f["tipo"], "estado": f["estado"], "categoria": f["categoria"],
-                "descripcion": f["descripcion"], "contraparte": f["contraparte"], "monto_usd": n(f["monto_usd"]),
-                "moneda": f["moneda"], "monto": n(f["monto"]), "alerta": f["alerta"],
+                "descripcion": f["descripcion"], "contraparte": f["contraparte"],
+                "contraparte_id": str(f["contraparte_id"]) if f["contraparte_id"] else None,
+                "monto_usd": n(f["monto_usd"]), "moneda": f["moneda"], "monto": n(f["monto"]),
+                "monto_destino": n(f["monto_destino"]) if f["monto_destino"] is not None else None,
+                "moneda_destino": f["moneda_destino"], "ruta": f["ruta"],
+                "operacion_padre_id": str(f["operacion_padre_id"]) if f["operacion_padre_id"] else None,
+                "alerta": f["alerta"],
             } for f in filas],
             "siguiente_cursor": _cursor(filas[-1]) if hay_mas and filas else None,
         })
@@ -187,3 +203,40 @@ class AlertasView(GestionView):
         return Response({"alertas": [{
             "tipo": "cobro_duplicado", "mes": f"{f['mes']:%Y-%m}", "comercio": f["comercio"], "monto": n(f["monto"]),
             "veces": f["veces"], "operaciones": [str(i) for i in f["operaciones"]]} for f in filas]})
+
+
+class DispositivosView(APIView):
+    """Dispositivos que alguna vez iniciaron un envío con esta cuenta (contrato §5.9)."""
+
+    permission_classes = [SoloPersona]
+
+    @extend_schema(summary="Dispositivos conocidos y cuál es el actual")
+    def get(self, request):
+        huella = request.headers.get("X-Dispositivo")
+        actual = hashlib.sha256(huella.encode()).hexdigest() if huella else None
+        filas = (Dispositivo.objects.filter(usuario=perfil_de(request.user))
+                 .order_by("-confiable", "-ultimo_uso"))
+        return Response({"dispositivos": [{
+            "id": str(d.id),
+            "etiqueta": d.etiqueta or "Dispositivo sin nombre",
+            "confiable": d.confiable,
+            "actual": bool(actual and d.huella_hash == actual),
+            "primer_uso": d.primer_uso,
+            "ultimo_uso": d.ultimo_uso,
+        } for d in filas]})
+
+
+class RevocarDispositivoView(APIView):
+    """Quita la confianza: el próximo envío desde ese equipo vuelve a pedir confirmación (R4)."""
+
+    permission_classes = [SoloPersona]
+
+    @extend_schema(summary="Revocar la confianza de un dispositivo")
+    def post(self, request, pk):
+        disp = Dispositivo.objects.filter(usuario=perfil_de(request.user), id=pk).first()
+        if disp is None:
+            raise NoEncontrado()
+        if disp.confiable:
+            disp.confiable = False
+            disp.save(update_fields=["confiable"])
+        return Response({"id": str(disp.id), "confiable": disp.confiable})

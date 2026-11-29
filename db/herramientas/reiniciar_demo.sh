@@ -45,18 +45,23 @@ if [ ! -s "$ARCHIVO" ]; then
 fi
 
 echo "reiniciar_demo: deteniendo app y bot"
-$COMPOSE stop app bot
+$COMPOSE stop app 2>/dev/null || true
+$COMPOSE stop bot 2>/dev/null || true
 
 echo "reiniciar_demo: restaurando $ARCHIVO"
 if ! $COMPOSE exec -T db sh -c \
         'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --single-transaction --exit-on-error' \
         < "$ARCHIVO"; then
     echo "reiniciar_demo: ERROR, la restauración falló; la base quedó como estaba" >&2
-    $COMPOSE start app bot
+    $COMPOSE start app 2>/dev/null || true
+    $COMPOSE start bot 2>/dev/null || true
     exit 1
 fi
 
-echo "reiniciar_demo: arrancando app y bot"
-$COMPOSE up -d --wait app bot
+echo "reiniciar_demo: arrancando app"
+$COMPOSE up -d --wait app
+if docker image inspect infra-bot:latest >/dev/null 2>&1; then
+    $COMPOSE up -d --wait bot
+fi
 
 $COMPOSE exec -T app python db/herramientas/verificar.py
