@@ -485,7 +485,7 @@ Ejecuta el envío (y la recarga, si se pidió) en **una sola transacción**.
 ```
 Errores: `409 falta_proposito`, `409 en_pausa` (con `detalles.disponible_desde`), `409 saldo_insuficiente`, `409 estado_invalido`.
 - **Campos nuevos opcionales** (7.0): los mismos de `resumen` en 7.3 (`moneda_origen`, `monto_origen`, `debito_origen`,
-  `costo_total_usd`). El débito sale **solo** de la cuenta de `moneda_origen`; `saldos` trae las cuentas que cambiaron.
+  `costo_total_usd`). El débito sale **solo** de la cuenta de `moneda_origen`; `saldos`: todas las cuentas de la persona después del envío.
   Si no alcanza: `409 saldo_insuficiente` con `detalles.faltan` y `detalles.moneda` (además de `faltan_usd`).
 Si la persona tiene Telegram vinculado, el backend envía el aviso "Tu envío fue entregado".
 

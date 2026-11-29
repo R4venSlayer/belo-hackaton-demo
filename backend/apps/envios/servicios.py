@@ -132,7 +132,7 @@ def _sin_recarga(usuario: Usuario) -> dict:
 
 
 def cotizar(usuario: Usuario, destinatario: Destinatario, monto: Decimal, modo: str, moneda_origen: str = "USD") -> dict:
-    cuenta_origen = usuario.cuenta(moneda_origen)  # 400 si no tiene esa cuenta; nunca la crea
+    cuenta_origen = usuario.cuenta_existente(moneda_origen)  # 400 si no tiene esa cuenta; nunca la crea
     cot, fecha_bancaria, tasa = cotizacion(destinatario, monto, modo, moneda_origen)
     rec = cot.ruta(None) or cot.rutas[0]
     rutas = []
@@ -282,7 +282,7 @@ def evaluar(usuario: Usuario, *, destinatario_id, monto_usd: Decimal | None = No
     if dest.estado != "activo":
         raise ValidationError({"destinatario_id": ["Este destinatario está bloqueado o reportado."]})
 
-    usuario.cuenta(moneda_origen)  # 400 si no tiene cuenta en esa moneda
+    usuario.cuenta_existente(moneda_origen)  # 400 si no tiene cuenta en esa moneda
     cot, _, _ = cotizacion(dest, monto, "envia", moneda_origen)
     elegida = cot.ruta(ruta)
     if elegida is None or not elegida.disponible:
@@ -364,7 +364,7 @@ def _ejecutar(op: Operacion, recargar: bool) -> Operacion | None:
     """Débito (y recarga si hace falta) + proveedor, dentro de la transacción del llamador. Devuelve la recarga."""
     usuario = op.usuario
     moneda = op.moneda_origen_id
-    cuenta = usuario.cuenta(moneda)
+    cuenta = usuario.cuenta_existente(moneda)
     total = op.monto_origen + comision_origen_de(op)
     conversion = None
     if cuenta.saldo < total and moneda != "USD":  # DM1: sin recarga fuera de USD

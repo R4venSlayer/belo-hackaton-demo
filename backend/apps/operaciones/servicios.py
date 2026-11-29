@@ -47,5 +47,5 @@ def recargar(usuario: Usuario, monto: Decimal, moneda: str, monto_usd: Decimal, 
             moneda_origen_id=moneda, monto_usd=monto_usd, comision_usd=Decimal("0"), descripcion=descripcion[:200],
             clave_idempotencia=f"recarga-{uuid.uuid4()}", fecha=ahora, completada_en=ahora,
         )
-        asentar(op, usuario.cuenta_o_crear(moneda), monto)  # acredita: puede abrir la cuenta
+        asentar(op, usuario.cuenta(moneda), monto)
     return op

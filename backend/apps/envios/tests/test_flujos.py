@@ -278,6 +278,23 @@ class MultimonedaTest(TestCase):
         mov = self.leer(self.app.get("/api/me/movimientos?limite=1"))["movimientos"][0]
         self.assertEqual((mov["monto"], mov["moneda"]), (D("-200700"), "ARS"))  # M1
 
+    def test_riesgo_medio_proposito_y_confirmar_desde_ars(self):
+        """Responder el propósito recalcula el riesgo pero no cambia el débito: sigue siendo 200700 ARS."""
+        datos = {"destinatario_id": self.mama, "moneda_origen": "ARS", "monto_origen": 200000,
+                 "mensaje": "Es urgente, lo necesito hoy", "senales": {"cambios_pestana": 3},
+                 "clave_idempotencia": "medio-ars"}
+        op = self.enviar("envios/evaluar", datos, 201)
+        self.assertEqual(op["riesgo"]["nivel"], "medio")
+        url = "envios/" + op["operacion_id"] + "/"
+        clave = {"clave_idempotencia": "medio-ars"}
+        self.assertEqual(self.enviar(url + "confirmar", clave, 409)["error"], "falta_proposito")
+        self.enviar(url + "proposito", {"proposito": "familia"})
+        r = self.enviar(url + "confirmar", clave)
+        self.assertEqual((r["estado"], r["moneda_origen"], r["debito_origen"]), ("completada", "ARS", D("200700")))
+        self.assertEqual(self.saldos(), {"USD": D("1941.5"), "ARS": D("1428700")})
+        asientos = Asiento.objects.filter(operacion_id=op["operacion_id"])
+        self.assertEqual([a.monto for a in asientos], [D("-200700")])
+
     def test_saldo_insuficiente_en_ars(self):
         datos = {"destinatario_id": self.mama, "moneda_origen": "ARS", "monto_origen": 1629000, "recargar": True,
                  "clave_idempotencia": "sin-pesos"}

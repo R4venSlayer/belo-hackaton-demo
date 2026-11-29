@@ -237,9 +237,11 @@ se aplica?
 
 ## M3 de docs/PLAN_MULTIMONEDA.md: flujo del envío desde cualquier cuenta (29-11-2026)
 
-- **Cuentas:** `Usuario.cuenta(moneda)` solo busca; si no existe responde `400 datos_invalidos` ("No tienes cuenta en
-  BOB") y nunca la crea. `cuenta_o_crear(moneda)` es solo para acreditar (`operaciones/servicios.py::recargar`). La
-  recarga dentro de un envío busca la cuenta local sin crearla.
+- **Cuentas (ajustado después de M3):** los envíos usan `Usuario.cuenta_existente(moneda)`, que solo busca y, si no
+  existe, responde `400 datos_invalidos` ("No tienes cuenta en BOB") sin crearla. `Usuario.cuenta(moneda)` sigue
+  creando la cuenta si falta, porque crédito e inversiones (`apps/credito/`, `apps/inversiones/`, de otro compañero)
+  la usan para acreditar. **Desvío del plan:** M3 pedía que `cuenta()` dejara de crear; se dejó así para no romper esos
+  módulos. La recarga dentro de un envío busca la cuenta local sin crearla.
 - **Cotizar:** acepta `moneda_origen` (por defecto USD). Valida la cuenta y usa las tasas de la base. Devuelve los campos
   de §7.2: `moneda_origen`, `monto_origen`, `tasa_mercado`, `tasa_aplicada`, `costo_total_usd` con su desglose, por ruta
   `comision_origen`, `debito_origen` y `costo_total_usd`, y `saldo_origen`. Sin USD de origen, `recarga.necesaria`
@@ -272,3 +274,13 @@ se aplica?
   - una moneda sin cuenta responde 400 y no crea cuentas.
 
   Suite: backend 76 de 76; `db/` 196 de 196; `verificar.py` 6 de 6.
+
+### Ajustes pendientes de M3 (29-11-2026)
+
+- Prueba nueva `test_riesgo_medio_proposito_y_confirmar_desde_ars`: 200000 ARS a Mamá con "urgente" y 3 cambios de
+  pestaña → nivel medio → `falta_proposito` → propósito → confirmar. El débito sigue siendo exactamente 200700 ARS y
+  el USD no cambia.
+- Contrato §7.5: "`saldos`: todas las cuentas de la persona después del envío" (era "las cuentas que cambiaron").
+- `cuenta_existente()` en lugar de cambiar `cuenta()` (ver arriba): la prueba de crédito de Rosa fallaba con
+  "No tienes cuenta en USD".
+- Suite: backend 124 de 124 (incluye crédito e inversiones); `db/` 214 de 214.
