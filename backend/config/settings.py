@@ -107,6 +107,9 @@ REST_FRAMEWORK = {
     ],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_THROTTLE_RATES": {"auth": "5/min", "ia": "30/min"},  # ScopedRateThrottle
+    # Caddy es el único proxy: la IP real es la última de X-Forwarded-For (A3). Sin esto DRF usa el encabezado
+    # completo y un cliente que antepone IP inventadas evade el límite. Ver backend/PENDIENTES.md (túnel).
+    "NUM_PROXIES": 1,
     "COERCE_DECIMAL_TO_STRING": False,
 }
 SPECTACULAR_SETTINGS = {

@@ -127,3 +127,35 @@ Suite completa: 54 pruebas, **51 pasan y 3 fallan** (las de A1 y A2, como se esp
 | `gestion`: `test_a2_resumen_sin_mes_en_diciembre_devuelve_noviembre` | ❌ (`2026-12`, todo en 0) | ✅ |
 
 - Suite: backend 59 de 59 en verde; `db/` 189 (186 + 3 nuevas) en verde. **Las 9 pruebas de la §12 y de A1/A2 pasan.**
+
+### Paso 1.4: A3, límites por IP real (29-11-2026). Backend resuelto; **despliegue con túnel pendiente**
+
+- `config/settings.py`: `REST_FRAMEWORK["NUM_PROXIES"] = 1`. La IP del límite es la última de `X-Forwarded-For`
+  (la que agrega Caddy).
+- Pruebas nuevas en `apps/cuentas/tests/test_limites.py`:
+
+| Prueba | Antes | Ahora |
+|---|---|---|
+| `test_misma_ip_sexto_intento_429` | ✅ | ✅ |
+| `test_ip_distinta_no_comparte_el_limite` | ✅ | ✅ |
+| `test_ip_falsificada_por_el_cliente_no_evade_el_limite` | ❌ (seis 401) | ✅ (el sexto, 429) |
+
+- **Lo que encontré: la descripción de A3 en `PLAN.md` no era exacta.** Sin `NUM_PROXIES`, DRF no usa la IP de Caddy:
+  usa el `X-Forwarded-For` **completo** como identificador. Dos IP distintas ya no compartían el límite. El problema
+  real era otro: un cliente que antepone una IP inventada cambia el identificador y evade el límite. Eso es lo que
+  corrige `NUM_PROXIES = 1`.
+- **Caddy (`infra/Caddyfile`, v2.11.9):** `reverse_proxy` sí envía `X-Forwarded-For`, pero como no tiene
+  `trusted_proxies`, **descarta el que trae el cliente** y pone la IP de quien se conecta a él. Verificado en local:
+  6 logins con 6 `X-Forwarded-For` falsos distintos → el sexto, 429.
+
+**Bloqueo (pregunta abierta).** En el despliegue del hackatón (`infra/DESPLIEGUE_HACKATON.md`: Cloudflare → `cloudflared`
+→ Caddy), quien se conecta a Caddy es `cloudflared`. Entonces `X-Forwarded-For` trae siempre la IP de `cloudflared` y
+**todas las personas comparten el mismo contador**: 5 intentos fallidos de cualquiera bloquean el login de todos por un
+minuto. `NUM_PROXIES = 1` no lo cambia (no empeora ni mejora ese caso). Arreglarlo es un cambio de `infra/`. ¿Cuál
+se aplica?
+  - **(a)** En el Caddyfile, `reverse_proxy app:8000 { header_up X-Forwarded-For {http.request.header.CF-Connecting-IP} }`.
+    Es simple, pero solo es seguro si Caddy **no** se puede alcanzar sin pasar por el túnel. Hoy el puerto se publica en
+    `localhost:8090`, así que alguien en la misma red no podría falsificarlo, pero hay que confirmarlo.
+  - **(b)** Opción global `servers { trusted_proxies static private_ranges; client_ip_headers CF-Connecting-IP }`. Caddy
+    confía en `cloudflared` (red privada) y toma la IP real; habría que revisar el `NUM_PROXIES` resultante con una prueba.
+  - **(c)** Aceptarlo para la demo (pocas personas) y subir el límite de `auth`.
