@@ -4,6 +4,9 @@ let renewal: Promise<boolean> | undefined;
 let early: ReturnType<typeof setTimeout> | undefined;
 // Huella aleatoria del navegador para la regla R4 (dispositivo nuevo). No identifica a la persona.
 function device() {
+  // Build de demo: un identificador fijo ya sembrado como confiable en la base.
+  const fijo = import.meta.env.VITE_DISPOSITIVO_DEMO as string | undefined;
+  if (fijo) return fijo;
   try {
     let id = localStorage.getItem("mandale.dispositivo");
     if (!id) {
@@ -144,6 +147,7 @@ export type Route = {
   llega_en: string;
   disponible?: boolean;
   recomendada: boolean;
+  total_debitado_usd?: number;
   avisos?: { texto: string }[];
 };
 export type Quote = {
@@ -161,6 +165,7 @@ export type Quote = {
 export type Op = {
   operacion_id: string;
   estado: string;
+  clave_idempotencia?: string;
   disponible_desde?: string;
   completada_en?: string;
   riesgo: null | {
@@ -175,6 +180,7 @@ export type Op = {
     destinatario_id: string;
     monto_usd: number;
     comision_usd: number;
+    total_debitado_usd?: number;
     monto_destino: number;
     moneda_destino: string;
     ruta: string;

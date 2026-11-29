@@ -3,16 +3,12 @@ import { ClipboardAction, type MessageDraft } from "./ClipboardAction";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import {
   api,
-  ApiError,
   date,
-  Dest,
   go,
   login,
   logout,
   message,
   money,
-  Op,
-  records,
   renew,
   states,
   User,
@@ -226,7 +222,24 @@ function Entry({ done }: { done: () => Promise<void> }) {
     </section>
   );
 }
-type Row = { id: string; fecha: string; nombre: string; op: Op };
+type Row = {
+  id: string;
+  fecha: string;
+  tipo: string;
+  estado: string;
+  contraparte: string | null;
+  monto_usd: number;
+  moneda: string;
+  monto_destino: number | null;
+  moneda_destino: string | null;
+  ruta: string | null;
+};
+type EnvioCurso = {
+  id: string;
+  destinatario: { alias: string } | null;
+  monto_origen: number;
+  moneda_origen: string;
+};
 type Mes = {
   mes: string;
   recibido: number;
@@ -269,14 +282,7 @@ function Home({
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true),
     [retry, setRetry] = useState(0);
-  const [paused, setPaused] = useState<
-    {
-      id: string;
-      destinatario: { alias: string } | null;
-      monto_origen: number;
-      moneda_origen: string;
-    }[]
-  >([]);
+  const [paused, setPaused] = useState<EnvioCurso[]>([]);
   const [cuentas, setCuentas] = useState<
     { moneda: string; saldo: number }[]
   >([]);
@@ -287,7 +293,7 @@ function Home({
   const [alertas, setAlertas] = useState<Alerta[]>([]);
 
   useEffect(() => {
-    api<{ resultados: typeof paused }>("/envios?estado=pausada")
+    api<{ resultados: EnvioCurso[] }>("/envios?estado=pausada")
       .then((r) => setPaused(r.resultados))
       .catch(() => setPaused([]));
   }, [user.id, retry]);
@@ -319,56 +325,19 @@ function Home({
     setLoading(true);
     setError("");
     (async () => {
-      const [s, lista, d] = await Promise.all([
+      const [s, lista] = await Promise.all([
         api<{
           cuentas: { moneda: string; saldo: number }[];
           tasa_usada: Record<string, number>;
         }>("/me/saldo"),
-        (async () => {
-          const r = await api<{
-            movimientos: { id: string; fecha: string; contraparte: string }[];
-          }>("/me/movimientos?tipo=envio&limite=4");
-          return Promise.all(
-            r.movimientos.map(async (m) => ({
-              ...m,
-              nombre: m.contraparte,
-              op: await api<Op>("/envios/" + m.id),
-            })),
-          );
-        })(),
-        api<{ destinatarios: Dest[] }>("/destinatarios"),
+        api<{ movimientos: Row[] }>("/me/movimientos?tipo=envio&limite=4"),
       ]);
-      const locales = await Promise.all(
-        records(user.id)
-          .filter((x) => !lista.some((y) => y.id === x.id))
-          .map(async (x) => {
-            try {
-              const op = await api<Op>("/envios/" + x.id);
-              return {
-                id: x.id,
-                fecha: x.date,
-                nombre:
-                  d.destinatarios.find(
-                    (y) => y.id === op.resumen.destinatario_id,
-                  )?.nombre || "Destinatario",
-                op,
-              };
-            } catch (e) {
-              if (e instanceof ApiError && e.status === 404) return null;
-              throw e;
-            }
-          }),
-      );
       if (live) {
         setBalance(s.cuentas.find((x) => x.moneda === "USD")?.saldo);
         setCuentas(s.cuentas);
         const primeraTasa = Object.entries(s.tasa_usada || {})[0];
         if (primeraTasa) setTasa(primeraTasa as [string, number]);
-        setRows(
-          [...locales.filter((x): x is Row => !!x), ...lista].sort(
-            (a, b) => Date.parse(b.fecha) - Date.parse(a.fecha),
-          ),
-        );
+        setRows(lista.movimientos);
       }
     })()
       .catch((e) => {
@@ -382,9 +351,7 @@ function Home({
     };
   }, [user.id, retry]);
 
-  const pending = paused.length
-    ? null
-    : rows.find((x) => x.op.estado === "pendiente");
+
   return (
     <>
       <div className="heading">
@@ -431,11 +398,6 @@ function Home({
               " a " +
               paused[0].destinatario.alias
             : ""}
-        </button>
-      )}
-      {pending && (
-        <button className="resume" onClick={() => go("/envios/" + pending.id)}>
-          <Icon name="reloj" size={18} /> Retomar envío a {pending.nombre}
         </button>
       )}
       <div className="homeActions">
@@ -551,19 +513,20 @@ function Home({
               key={x.id}
               onClick={() => go("/envios/" + x.id)}
             >
-              <span className="avatar">{x.nombre.slice(0, 1)}</span>
+              <span className="avatar">
+                {(x.contraparte || "D").slice(0, 1)}
+              </span>
               <span className="recipient">
-                <strong>{x.nombre}</strong>
+                <strong>{x.contraparte || "Destinatario"}</strong>
                 <small>{date(x.fecha)}</small>
               </span>
               <span className="value">
                 <strong>
-                  {money(
-                    x.op.resumen.monto_destino,
-                    x.op.resumen.moneda_destino,
-                  )}
+                  {x.monto_destino != null
+                    ? money(x.monto_destino, x.moneda_destino || "")
+                    : money(Math.abs(x.monto_usd), x.moneda)}
                 </strong>
-                <Status state={x.op.estado} />
+                <Status state={x.estado} />
               </span>
               <span aria-hidden="true">›</span>
             </button>

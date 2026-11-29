@@ -749,14 +749,30 @@ export function Send({
           />
           {quote && (
             <>
-              <Line
-                name="Cuánto pagas"
-                value={money(quote.monto_usd, "USD") + " + comisión"}
-              />
-              <Line
-                name="Comisión"
-                value={chosen ? money(chosen.comision_usd, "USD") : "—"}
-              />
+              {chosen?.total_debitado_usd != null ? (
+                <>
+                  <Line
+                    name="Te descontamos"
+                    value={money(chosen.total_debitado_usd, "USD")}
+                  />
+                  <Line name="Monto" value={money(quote.monto_usd, "USD")} />
+                  <Line
+                    name="Comisión"
+                    value={money(chosen.comision_usd, "USD")}
+                  />
+                </>
+              ) : (
+                <>
+                  <Line
+                    name="Cuánto pagas"
+                    value={money(quote.monto_usd, "USD") + " + comisión"}
+                  />
+                  <Line
+                    name="Comisión"
+                    value={chosen ? money(chosen.comision_usd, "USD") : "—"}
+                  />
+                </>
+              )}
             </>
           )}
           {selectedDest && (
@@ -785,6 +801,7 @@ export function Tracking({ id, user }: { id: string; user: User }) {
     [outcome, setOutcome] = useState("");
   const lock = useRef(false),
     partKey = useRef(crypto.randomUUID()),
+    confirmKey = useRef(crypto.randomUUID()),
     rec = records(user.id).find((x) => x.id === id);
   async function refresh() {
     const [o, d] = await Promise.all([
@@ -808,7 +825,10 @@ export function Tracking({ id, user }: { id: string; user: User }) {
         }>(
           "/envios/" + id + "/" + action,
           action === "confirmar"
-            ? { clave_idempotencia: rec?.key }
+            ? {
+                clave_idempotencia:
+                  rec?.key || op?.clave_idempotencia || confirmKey.current,
+              }
             : action === "proposito"
               ? { proposito: purpose }
               : {},
@@ -1137,15 +1157,29 @@ export function Tracking({ id, user }: { id: string; user: User }) {
             )}
 
             <div className="receiptDetails">
-              <Line
-                name="Cuánto pagas"
-                value={
-                  money(op.resumen.monto_usd, "USD") +
-                  " + " +
-                  money(op.resumen.comision_usd, "USD") +
-                  " de comisión"
-                }
-              />
+              {op.resumen.total_debitado_usd != null ? (
+                <>
+                  <Line
+                    name="Te descontamos"
+                    value={money(op.resumen.total_debitado_usd, "USD")}
+                  />
+                  <Line name="Monto" value={money(op.resumen.monto_usd, "USD")} />
+                  <Line
+                    name="Comisión"
+                    value={money(op.resumen.comision_usd, "USD")}
+                  />
+                </>
+              ) : (
+                <Line
+                  name="Cuánto pagas"
+                  value={
+                    money(op.resumen.monto_usd, "USD") +
+                    " + " +
+                    money(op.resumen.comision_usd, "USD") +
+                    " de comisión"
+                  }
+                />
+              )}
               {dest && (
                 <Line name={methods[dest.metodo]} value={dest.identificador} />
               )}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, date, go, message, money, states } from "./api";
+import { api, date, go, message, money, paths, states } from "./api";
 import { dateTime } from "./formato";
 import { Icon } from "./iconos";
 import { SkeletonRows } from "./Skeleton";
@@ -16,6 +16,11 @@ type Movimiento = {
   moneda: string;
   monto: number;
   alerta: string | null;
+  contraparte_id?: string | null;
+  monto_destino?: number | null;
+  moneda_destino?: string | null;
+  ruta?: string | null;
+  operacion_padre_id?: string | null;
 };
 
 const FILTROS: [string, string][] = [
@@ -277,6 +282,20 @@ export function Activity() {
                 <span>Estado</span>
                 <strong>{estadoTexto(detalle)}</strong>
               </div>
+              {detalle.monto_destino != null && (
+                <div className="line">
+                  <span>Monto destino</span>
+                  <strong>
+                    {money(detalle.monto_destino, detalle.moneda_destino || "")}
+                  </strong>
+                </div>
+              )}
+              {detalle.ruta && (
+                <div className="line">
+                  <span>Ruta</span>
+                  <strong>{paths[detalle.ruta] || detalle.ruta}</strong>
+                </div>
+              )}
               <div className="line">
                 <span>Categoría</span>
                 <strong>{detalle.categoria}</strong>
