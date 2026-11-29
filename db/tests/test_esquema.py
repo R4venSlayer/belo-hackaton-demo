@@ -130,6 +130,24 @@ def test_monedas_del_plan(conn):
     assert monedas["USDT"] == (6, True)  # dólar digital
 
 
+def test_pesos_chilenos_y_colombianos_sin_decimales(conn):
+    """COP y CLP se manejan en pesos enteros, igual que en el backend (apps/envios/dominio/paises.py)."""
+    decimales = dict(conn.execute("SELECT codigo, decimales FROM mandale.moneda WHERE codigo IN ('COP', 'CLP')"))
+    assert decimales == {"COP": 0, "CLP": 0}
+
+
+def test_crear_bd_corrige_cop_en_una_base_existente(url_admin):
+    """Una base creada con COP = 2 decimales queda en 0 al volver a correr crear_bd.py."""
+    from conftest import base_temporal
+
+    with base_temporal(url_admin) as (conninfo, nombre):
+        with psycopg.connect(conninfo, autocommit=True) as c:
+            c.execute("UPDATE mandale.moneda SET decimales = 2 WHERE codigo = 'COP'")
+        crear_bd.aplicar(conninfo, nombre)
+        with psycopg.connect(conninfo) as c:
+            assert c.execute("SELECT decimales FROM mandale.moneda WHERE codigo = 'COP'").fetchone() == (0,)
+
+
 def test_cada_pais_usa_su_moneda_local(conn):
     assert dict(conn.execute("SELECT codigo, moneda_local FROM mandale.pais").fetchall()) == {
         "AR": "ARS", "BO": "BOB", "BR": "BRL", "CL": "CLP", "CO": "COP", "PE": "PEN"}

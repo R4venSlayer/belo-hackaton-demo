@@ -308,3 +308,18 @@ operación, fechas de `preferencia`, índice de pausadas, firma de `fn_registrar
   - un envío desde USD sigue igual;
   - los envíos y el resumen de noviembre de la semilla no cambian.
 - Suite: `db/` 194 en verde; backend 62 en verde; `verificar.py` 6 de 6.
+
+## COP en pesos enteros (29-11-2026)
+
+- **Decisión:** COP lleva 0 decimales, igual que CLP y que el backend (`apps/envios/dominio/paises.py`). Antes
+  `mandale.moneda` tenía 2.
+- `sql/080_datos_referencia.sql`: COP con 0 y un `UPDATE ... WHERE codigo = 'COP' AND decimales <> 0` (idempotente),
+  porque `ON CONFLICT DO NOTHING` no corrige una base ya creada. También `ml/data/semilla/moneda.csv` y
+  `ml/generar_datos.py` (los montos no cambian: el generador no redondea por moneda).
+- Pruebas nuevas en `tests/test_esquema.py`: COP y CLP sin decimales; `crear_bd.py` corrige una base con COP = 2.
+  Suite: 196 en verde.
+- `respaldos/semilla.dump` (local, no versionado) tiene COP = 2. Al restaurarlo con `reiniciar_demo.sh`, el arranque
+  de `app` corre `crear_bd.py` y lo deja en 0; conviene volver a tomarlo.
+- **Diferencia previa, no tocada:** `ml/data/semilla/dispositivo.csv` no coincide con lo que genera
+  `ml/generar_datos.py`: la `huella_hash` de Valeria cambió en el commit `a149f72` solo en el CSV. **Pregunta:**
+  ¿se lleva ese hash al generador o la semilla vuelve a la del generador?

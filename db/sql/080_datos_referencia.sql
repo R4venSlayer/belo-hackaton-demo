@@ -1,7 +1,7 @@
 -- 080_datos_referencia.sql: países, monedas y categorías (db/PLAN.md, Hito 6).
 -- Valores idénticos a ml/data/semilla/{moneda,pais,categoria}.csv: cargar_csv.py (Hito 7) también
 -- los inserta con ON CONFLICT DO NOTHING, así que ambos caminos dejan los mismos datos.
--- Idempotente: ejecutarlo varias veces no duplica ni modifica nada.
+-- Idempotente: ejecutarlo varias veces no duplica ni modifica nada (salvo la corrección de COP, abajo).
 -- Comercios y tasas de cambio vienen solo de los CSV del generador.
 BEGIN;
 SET search_path = mandale, public;
@@ -14,9 +14,13 @@ INSERT INTO moneda (codigo, nombre, decimales, es_digital) VALUES
     ('BOB',  'Boliviano',              2, false),
     ('BRL',  'Real brasileño',         2, false),
     ('CLP',  'Peso chileno',           0, false),
-    ('COP',  'Peso colombiano',        2, false),
+    ('COP',  'Peso colombiano',        0, false),
     ('PEN',  'Sol peruano',            2, false)
 ON CONFLICT (codigo) DO NOTHING;
+
+-- Corrección del 29-11-2026: COP en pesos enteros, como CLP y como el backend (apps/envios/dominio/paises.py).
+-- Una base creada antes tenía 2; ON CONFLICT DO NOTHING no la corrige, así que se actualiza aparte (idempotente).
+UPDATE moneda SET decimales = 0 WHERE codigo = 'COP' AND decimales <> 0;
 
 INSERT INTO pais (codigo, nombre, moneda_local, activo) VALUES
     ('AR', 'Argentina', 'ARS', true),

@@ -175,8 +175,8 @@ se aplica?
 - **Única cifra que cambia:** 200 USD a Mamá llegan como 1371,12 BOB (antes 1371,19). Verificado en la API real (tasa
   6,8556). Ninguna prueba existente tenía 1371,19 ni 1392.
 - **Decimales por moneda:** se toman de `dominio/paises.py` (COP y CLP sin decimales). Ojo: en `mandale.moneda` COP
-  tiene 2 decimales (`ml/data/semilla/moneda.csv`). No se cambió `db/`. **Pregunta:** ¿COP lleva 0 o 2 decimales? Hoy
-  el backend redondea COP a pesos enteros.
+  tiene 2 decimales (`ml/data/semilla/moneda.csv`). **Resuelto (29-11-2026): COP va en pesos enteros (0 decimales)**;
+  `mandale.moneda`, la semilla y el generador se corrigieron (ver `db/PENDIENTES.md`).
 - Pruebas: las 2 de cotización anteriores (con la API vieja) se reemplazaron por 10 en
   `apps/envios/tests/test_dominio.py`:
   - los 4 casos de referencia;

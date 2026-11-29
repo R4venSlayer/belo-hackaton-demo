@@ -60,7 +60,7 @@ MONEDAS = [  # codigo, nombre, decimales, es_digital
     ("BOB", "Boliviano", 2, False),
     ("BRL", "Real brasileño", 2, False),
     ("CLP", "Peso chileno", 0, False),
-    ("COP", "Peso colombiano", 2, False),
+    ("COP", "Peso colombiano", 0, False),
     ("PEN", "Sol peruano", 2, False),
 ]
 
