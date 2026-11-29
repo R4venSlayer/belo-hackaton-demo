@@ -200,7 +200,7 @@ Todos cuentan **solo operaciones `completada`**, salvo que se indique.
 `saldo_usd` usa la tasa vigente (`v_tasa_vigente`). `total_usd` = suma de `saldo_usd`.
 
 ### 5.2 `GET /api/me/resumen?mes=2026-11`
-`mes` opcional; por defecto, el mes actual.
+`mes` opcional; por defecto, el último mes con movimientos de la persona (el de su operación completada más reciente, en UTC; si no tiene ninguna, el mes actual). Así la pantalla no sale vacía al empezar un mes.
 ```json
 {"mes": "2026-11", "recibido": 2400.0, "n_recibidos": 2,
  "enviado": 400.0, "n_envios": 2, "gastado": 610.0, "n_gastos": 9,
@@ -246,6 +246,7 @@ Parámetros: `desde`, `hasta` (fechas ISO), `tipo`, `categoria`, `limite`, `curs
                 {"categoria": "suscripciones", "total": 54.0}]}
 ```
 Incluye envíos (sin comisión) y gastos; no incluye conversiones ni recargas.
+`mes` opcional; por defecto, el último mes con movimientos de la persona (igual que 5.2).
 
 ### 5.5 `GET /api/me/por-destinatario?anio=2026`
 Parámetro opcional `destinatario` (nombre como lo guardó la persona, sin distinguir mayúsculas, o UUID).

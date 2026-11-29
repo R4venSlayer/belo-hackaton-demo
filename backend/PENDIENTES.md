@@ -110,3 +110,20 @@ Suite completa: 54 pruebas, **51 pasan y 3 fallan** (las de A1 y A2, como se esp
   mercado en vivo. `test_si_criptoya_cae_usa_referencia` y `test_sin_red_usa_la_tasa_vigente_de_la_base` también,
   porque prueban la cadena en vivo.
 - Suite: backend 59 pruebas, 58 pasan y 1 falla (A2, esperado); `db/` 186 en verde.
+
+### Paso 1.3: A2 resuelto, mes por defecto = último mes con movimientos (29-11-2026)
+
+- `db/consultas/consultas.sql`: consulta nueva `ultimo_mes_con_movimientos` (primer día del mes, en UTC, de la
+  operación completada más reciente; `NULL` si no hay). Sin cambios en tablas, columnas ni vistas.
+- `apps/gestion/views.py::mes_param(request, usuario_id)`: sin `mes`, usa esa consulta; si es `NULL`, el mes actual.
+  Con `mes` explícito, igual que antes. Aplica a `resumen` y `gasto-por-categoria`. `alertas` no usa `mes_param`
+  (devuelve todos los meses): sin cambios.
+- Contrato §5.2 (y una línea en §5.4): "por defecto, el último mes con movimientos de la persona".
+- Pruebas nuevas en `db/tests/test_vistas.py`: Valeria → 2026-11-01; sin operaciones completadas → `NULL`; las
+  pendientes no cuentan y el mes es el de UTC (1-12 02:00 UTC → diciembre).
+
+| Prueba | Antes | Ahora |
+|---|---|---|
+| `gestion`: `test_a2_resumen_sin_mes_en_diciembre_devuelve_noviembre` | ❌ (`2026-12`, todo en 0) | ✅ |
+
+- Suite: backend 59 de 59 en verde; `db/` 189 (186 + 3 nuevas) en verde. **Las 9 pruebas de la §12 y de A1/A2 pasan.**

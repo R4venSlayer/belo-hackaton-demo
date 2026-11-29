@@ -36,10 +36,13 @@ class NoEncontrado(ErrorNegocio):
     default_code = "no_encontrado"
 
 
-def mes_param(request) -> date:
+def mes_param(request, usuario_id) -> date:
+    """Mes pedido (AAAA-MM). Sin "mes": el último mes con movimientos de la persona (backend/PLAN.md, A2), para que
+    las pantallas no salgan vacías en un mes sin operaciones; si no tiene ninguna, el mes actual."""
     valor = request.query_params.get("mes")
     if not valor:
-        return timezone.now().date().replace(day=1)
+        ultimo = (consultas.una("ultimo_mes_con_movimientos", usuario_id=usuario_id) or {}).get("mes")
+        return ultimo or timezone.now().date().replace(day=1)
     if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", valor):
         raise ValidationError({"mes": ["El mes va como AAAA-MM."]})
     return date(int(valor[:4]), int(valor[5:]), 1)
@@ -66,8 +69,8 @@ class SaldoView(GestionView):
 class ResumenView(GestionView):
     @extend_schema(summary="Resumen del mes", parameters=[OpenApiParameter("mes", str, description="AAAA-MM")])
     def get(self, request):
-        mes = mes_param(request)
         usuario_id = perfil_de(request.user).id
+        mes = mes_param(request, usuario_id)
         r = consultas.una("resumen_mes", usuario_id=usuario_id, mes=mes) or {}
         envios = Operacion.objects.filter(usuario_id=usuario_id, tipo="envio", estado="completada",
                                           fecha__year=mes.year, fecha__month=mes.month).only("monto_usd", "comision_usd")
@@ -141,8 +144,9 @@ class MovimientosView(GestionView):
 class GastoPorCategoriaView(GestionView):
     @extend_schema(summary="En qué se fue la plata", parameters=[OpenApiParameter("mes", str)])
     def get(self, request):
-        mes = mes_param(request)
-        filas = consultas.ejecutar("gasto_por_categoria", usuario_id=perfil_de(request.user).id, mes=mes)
+        usuario_id = perfil_de(request.user).id
+        mes = mes_param(request, usuario_id)
+        filas = consultas.ejecutar("gasto_por_categoria", usuario_id=usuario_id, mes=mes)
         return Response({"mes": f"{mes:%Y-%m}", "total": n(sum(f["total"] for f in filas)),
                          "categorias": [{"categoria": f["categoria"], "total": n(f["total"])} for f in filas]})
 

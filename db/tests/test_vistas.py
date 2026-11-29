@@ -138,6 +138,30 @@ def test_otro_usuario_no_ve_nada(mes):
     assert mes["conn"].execute(Q["movimientos"], {"usuario_id": otro, "categoria": None, "limite": 20}).fetchall() == []
 
 
+# --- Último mes con movimientos (backend/PLAN.md, A2) ----------------------------------------
+
+def test_ultimo_mes_con_movimientos_de_valeria_es_noviembre(conn_semilla):
+    from datetime import date
+    fila = conn_semilla.execute(Q["ultimo_mes_con_movimientos"],
+                                {"usuario_id": "00000000-0000-4000-8000-00000000a1e1"}).fetchone()
+    assert fila == (date(2026, 11, 1),)
+
+
+def test_ultimo_mes_sin_operaciones_completadas_es_null(base_op):
+    otro = crear_usuario(base_op["conn"], email="sin-operaciones@demo.mandale.test")
+    assert base_op["conn"].execute(Q["ultimo_mes_con_movimientos"], {"usuario_id": otro}).fetchone() == (None,)
+
+
+def test_ultimo_mes_ignora_pendientes_y_usa_utc(base_op):
+    from datetime import date
+    crear_operacion(base_op, fecha="2026-11-05T15:00:00Z")
+    # 1-12 a las 02:00 UTC es todavía 30-11 en Buenos Aires: cuenta como diciembre (UTC)
+    crear_operacion(base_op, fecha="2026-12-01T02:00:00Z", completada_en="2026-12-01T02:00:04Z")
+    crear_operacion(base_op, estado="pendiente", completada_en=None, fecha="2027-01-10T15:00:00Z")
+    assert base_op["conn"].execute(Q["ultimo_mes_con_movimientos"],
+                                   {"usuario_id": base_op["usuario"]}).fetchone() == (date(2026, 12, 1),)
+
+
 # --- Tasas, saldos y perfil ---------------------------------------------------------------
 
 def test_tasa_vigente_es_la_mas_reciente(conn):
