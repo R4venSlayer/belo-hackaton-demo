@@ -1,10 +1,12 @@
 # Mándale: plan de trabajo para enviar desde cualquier moneda (A15)
 
 > Fecha: 28-11-2026. Destino: `docs/PLAN_MULTIMONEDA.md`. Afecta a: contrato, `db/`, `backend/`, IA y PWA.
-> Se ejecuta **después de la fase 1** del plan del backend (`backend/PLAN.md`, sección 6) y antes de su fase 3.
+> **Alcance: solo la funcionalidad de la transacción** (contrato, `db/`, `backend/` y PWA). Nada de infraestructura ni
+> despliegue (`infra/`, Caddy, Cloudflare, respaldos): eso lo maneja otra persona.
+> Requisitos previos ya cumplidos: A1 (tasas desde la base, `d721abc`) y A2 (mes por defecto, `35b1b04`).
 > Reglas de `CLAUDE.md`: un hito a la vez, pruebas en verde, commit pequeño y detenerse.
 >
-> **Estado:** M0 hecho en `b6a5ee5` (faltan dos filas, ver M0). Una versión anterior de este archivo numeraba los
+> **Estado:** M0 hecho en `b6a5ee5` y `9679a86`. Siguiente: M1. Una versión anterior de este archivo numeraba los
 > hitos B1 a B6; equivalencia: B1 = M2, B2 + B3 = M3, B4 se reemplaza por M1 (la corrección va en `db/`), B5 = M4,
 > B6 = M6. M5 (PWA) es nuevo respecto de esa versión.
 
@@ -62,8 +64,7 @@ costo_total_usd = comision_usd + cambio_usd                         2 decimales;
   `costo_total_usd` de primer nivel es el de la ruta recomendada, por compatibilidad.
 - **El campo existente `tasa` es igual a `tasa_aplicada`:** unidades de la moneda destino por **1 unidad de la moneda
   de origen**. Con origen USD significa lo mismo que hoy.
-- **Tasas:** las de la base (`v_tasa_vigente`), según A1. Las tasas en vivo solo con `TASAS_EN_VIVO=true` y sin
-  guardarlas.
+- **Tasas:** las de la base (`v_tasa_vigente`), como ya hace el backend desde A1.
 
 **Casos de referencia** (ARS 1.400, BOB 6,96, COP 4.000; ruta QR, comisión 0,50 USD):
 
@@ -80,11 +81,8 @@ El primer caso cambia frente a hoy (1.371,19 BOB), porque hoy el margen se aplic
 
 ## 4. Hitos
 
-### M0. Contrato (docs) ✅ `b6a5ee5`
+### M0. Contrato (docs) ✅ `b6a5ee5`, `9679a86`
 Todos los campos nuevos son **opcionales**: sin ellos, todo funciona como hoy.
-
-**Pendiente de M0** (la versión anterior del plan no las tenía): agregar las filas de §5.3 (movimientos) y §9.3/9.4
-(`moneda_pago`), las reglas de redondeo y la aclaración de `tasa`, y `costo_total_usd` por ruta.
 
 
 | Endpoint | Entrada nueva | Salida nueva |
@@ -106,7 +104,6 @@ Todos los campos nuevos son **opcionales**: sin ellos, todo funciona como hoy.
 - No cambian tablas ni columnas.
 - **Pruebas:** las cifras de la §12 siguen iguales (`test_semilla_valeria.py`); un envío de prueba desde ARS aparece con
   −200.700 ARS en `v_movimiento` y suma 142,857143 a `enviado` en `v_resumen_mensual`.
-- Volver a tomar `respaldos/semilla.dump` al terminar.
 
 ### M2. Backend: cálculo de la cotización (sin base)
 - `apps/envios/dominio/cotizacion.py`: `cotizar(...)` recibe `tasa_origen`, `tasa_destino` y `moneda_origen`, y aplica la
@@ -158,7 +155,7 @@ Todos los campos nuevos son **opcionales**: sin ellos, todo funciona como hoy.
 - Con la semilla y la PWA: enviar 200.000 ARS a Mamá → débito 200.700 ARS, el saldo USD no cambia, en el historial
   aparece −200.700 ARS y Mi dinero suma 142,86 a "enviado" de su mes.
 - Enviar 200 USD a Mamá sin tocar el selector → igual que hoy (salvo la tasa de A14).
-- Las cifras de la §12 siguen iguales después de `reiniciar_demo.sh`.
+- Las 9 pruebas de cifras de la §12 y de A1/A2 (`apps/gestion/tests/test_cifras_valeria.py`) siguen en verde.
 - Los 2 casos de riesgo de la §12 dan el mismo nivel.
 
 ---
@@ -174,35 +171,26 @@ Decisiones DM1–DM4 ─▶ M0 contrato ─▶ M1 db ─┐
 |---|---|---|
 | M0 | DM1 a DM4 | Equipo (docs) |
 | M1 | M0 | db |
-| M2 | M0 y la fase 1 de `backend/PLAN.md` | Backend |
-| M3 | M1, M2 y la fase 1 de `backend/PLAN.md` (A1: tasas de la base) | Backend |
+| M2 | M0 | Backend |
+| M3 | M1 y M2 | Backend |
 | M4 | M3 | IA y datos / backend |
 | M5 | M3 (y M4 para el borrador) | Frontend |
 | M6 | Todo lo anterior | Todos |
 
-**Orden decidido:** primero se termina la **fase 1 de `backend/PLAN.md`** (pasos 1.2 a 1.4: A1, A2 y A3), porque es lo
-que protege las cifras de la demo. Después M0 (lo pendiente), M1 y M2.
-
-**Relación con otros ajustes:** A1 (tasas de la base) va antes; A13 (comisión única en el parcial) se resuelve en M3;
+**Relación con otros ajustes:** A1 y A2 ya están hechos; A13 (comisión única en el parcial) se resuelve en M3;
 A14 (costo total y ejemplo del contrato) queda cubierto por M0, M2 y M5.
 
 ---
 
 ## 6. Prompts para el agente
 
-**Inicio (después de aprobar las decisiones)**
+**Siguiente hito (M1 → M2 → M3 → M4 → M6)**
 ```
-Lee CLAUDE.md, docs/DECISIONES.md, docs/contratos_api.md (§7), backend/PLAN.md y docs/PLAN_MULTIMONEDA.md.
-Ejecuta solo el hito M0: actualiza docs/contratos_api.md con los campos de la tabla de M0 (todos opcionales)
-y corrige el ejemplo de §7.2. No cambies código. Commit pequeño y detente.
-```
-
-**Siguiente hito**
-```
-Continúa con el siguiente hito de docs/PLAN_MULTIMONEDA.md. Escribe primero las pruebas del hito; usa las reglas
-de cálculo y los casos de referencia de la sección 3. Todo con Decimal. Sin moneda_origen, el comportamiento debe
-ser igual al de hoy. Corre todas las pruebas (backend y db), actualiza el PENDIENTES.md de la carpeta,
-commit pequeño y detente.
+Continúa con el siguiente hito de docs/PLAN_MULTIMONEDA.md. Alcance: solo la funcionalidad de la
+transacción; no toques infra/ ni temas de despliegue. Escribe primero las pruebas del hito; usa las reglas
+de cálculo y los casos de referencia de la sección 3. Todo con Decimal. Sin moneda_origen, el
+comportamiento debe ser igual al de hoy. Corre todas las pruebas (backend y db), actualiza el PENDIENTES.md
+de la carpeta, commit pequeño y detente.
 ```
 
 **Hito de la PWA (M5)**
