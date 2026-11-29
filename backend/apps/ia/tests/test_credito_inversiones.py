@@ -110,6 +110,16 @@ class AsistenteProductosTest(TestCase):
         r = self.decir("si pido 250 mil a 9 meses", {**ia, "monto": 250000, "plazo_meses": 9})
         self.assertEqual(r["accion"]["parametros"], {"monto": 250000, "plazo_meses": 9})
 
+    def test_simulacion_cuando_la_ia_no_completa_las_cifras(self):
+        """Visto en producción: Gemini elige simular_credito pero deja monto y plazo vacíos."""
+        ia = {**VACIO, "accion": "consulta", "herramienta": "simular_credito", "monto": None, "plazo_meses": None,
+              "respuesta": "Te muestro la simulación"}
+        r = self.decir("si pido 500 a 6 meses cuánto pago?", ia)
+        self.assertEqual(r["accion"]["parametros"], {"monto": 500, "plazo_meses": 6})
+        self.historial = []
+        r = self.decir("quiero un crédito", ia)  # sin cifras: la app pregunta cuánto y a cuántos meses
+        self.assertEqual(r["accion"]["parametros"], {})
+
     def test_borrador_de_inversion_con_perfil(self):
         r = self.decir("quiero invertir 100 en renta fija")
         self.assertEqual(r["accion"]["tipo"], "inversion")
