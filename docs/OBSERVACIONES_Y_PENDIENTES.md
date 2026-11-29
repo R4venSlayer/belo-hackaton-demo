@@ -221,3 +221,26 @@ y DM1 a DM4 en `docs/DECISIONES.md` §5. La §12 del contrato no cambió. Antes 
    el paso 1.1 (pruebas); A1 y A2 siguen sin corregir. ¿Se hace la fase 1 antes de M2?
 6. **Cambio de cifra visible.** Con un solo margen de 1,5 %, 200 USD a Mamá pasan de 1.392 BOB (ejemplo anterior del
    contrato) o 1.371,19 BOB (cálculo actual del backend, doble margen) a 1.371,12 BOB. Avisar al equipo de la PWA y del bot.
+
+### Respuestas (29-11-2026) — preguntas resueltas
+
+Fuente: `docs/PLAN_MULTIMONEDA.md` (versión con hitos M0 a M6; la versión B1 a B6 era un borrador que quedó en disco
+por error).
+
+1. ✅ **Hitos.** La versión correcta del plan tiene M0 a M6. Equivalencia con el borrador: B1 = **M2**, B2 + B3 = **M3**,
+   B4 se reemplaza por **M1** (la corrección de movimientos va en `v_movimiento`, en `db/`), B5 = **M4** (el asistente
+   sí entra), B6 = **M6**. **M5** es la PWA. M0 se interpretó bien, pero le faltan dos filas que el borrador no tenía:
+   §5.3 (en envíos, `monto` y `moneda` de la cuenta de origen, comisión incluida) y §9.3/§9.4 (`moneda_pago`,
+   opcional). Agregarlas antes de M1.
+2. ✅ **Redondeo.** `cambio_usd` a 2 decimales, mitad hacia arriba (`ROUND_HALF_UP`), y
+   `costo_total_usd = comision_usd + cambio_usd`, para que la suma coincida con lo que se muestra.
+3. ✅ **Por ruta: sí.** Cada ruta trae su `costo_total_usd` (con 200 USD: QR 3,50 y bancaria 7,00). El de primer nivel
+   se mantiene como el de la ruta recomendada, por compatibilidad.
+4. ✅ **`tasa` = `tasa_aplicada` es correcto:** unidades de la moneda destino por 1 unidad de la moneda de origen. Con
+   origen USD significa lo mismo que hoy. Dejarlo escrito en el contrato §7.2.
+5. ✅ **Sí: primero la fase 1** de `backend/PLAN.md` (pasos 1.2 a 1.4: A1, A2 y A3). Después, lo pendiente de M0, M1 y M2.
+6. ✅ **Aviso enviado al equipo** de la PWA y el bot: 200 USD a Mamá muestran 1.371,12 BOB cuando el backend aplique M2;
+   actualizar textos y pruebas con 1.392 o 1.371,19.
+
+Agregado a M3: `Usuario.cuenta()` hoy usa `get_or_create` y crea cuentas vacías al cotizar. Separarla en `cuenta()`
+(solo busca; `400 datos_invalidos` si no existe) y `cuenta_o_crear()` (solo para acreditar), con su prueba.
