@@ -12,6 +12,7 @@ las pantallas capturadas.
 | [`PENDIENTES.md`](PENDIENTES.md) | 12 decisiones que necesitan al equipo/backend/contrato, y lo que **no** hay que "arreglar" | Al empezar cada día |
 | [`PROPUESTA_CONTRATO.md`](PROPUESTA_CONTRATO.md) | Los 2 campos aditivos que faltan (total a pagar y datos del movimiento) con JSON exacto y casos de verificación | Para hablar con backend |
 | [`05-VALIDACION-ASISTENTE.md`](05-VALIDACION-ASISTENTE.md) | Validación en vivo de las vistas nuevas del asistente (§9.4, `9dbc7a8`): lo que funciona, 6 hallazgos nuevos y su impacto en la demo | Antes de tocar el chat o Radar |
+| [`06-VALIDACION-REDISENO.md`](06-VALIDACION-REDISENO.md) | Rediseño implementado en `feat/fase-0-ui`: pantallas, 0 violaciones de axe, targets y contraste medidos, pendientes de backend | Para revisar el PR #1 |
 
 ## Evidencia
 
@@ -38,6 +39,9 @@ Capturas reales de la app corriendo (390×844 salvo las de escritorio), en `evid
 
 Las vistas nuevas del asistente (`9dbc7a8`) tienen su propia evidencia en
 `evidencia/validacion-2026-11-28/`, con el detalle en [`05-VALIDACION-ASISTENTE.md`](05-VALIDACION-ASISTENTE.md).
+
+El rediseño de `feat/fase-0-ui` tiene 18 capturas finales en
+`evidencia/rediseno-2026-11-28/`, con el detalle en [`06-VALIDACION-REDISENO.md`](06-VALIDACION-REDISENO.md).
 
 Las capturas se regeneran abriendo `http://localhost:8090` con el stack de `infra/` y la semilla de
 Valeria (`valeria@demo.mandale.test` / `DEMO_PASSWORD`).

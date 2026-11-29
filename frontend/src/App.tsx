@@ -1,27 +1,86 @@
+import { Activity } from "./Activity";
 import { ClipboardAction, type MessageDraft } from "./ClipboardAction";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import {
   api,
-  ApiError,
   date,
-  Dest,
   go,
   login,
   logout,
   message,
   money,
-  Op,
-  records,
   renew,
   states,
   User,
 } from "./api";
 import { Chat } from "./Chat";
+import { Contacts } from "./Contacts";
+import { dateTime, month as mesLabel, percent, rate, setPais, time } from "./formato";
+import { Icon, type IconName } from "./iconos";
 import { Money } from "./Money";
 import { Safety } from "./Safety";
 import { Settings } from "./Settings";
+import { Sk, SkeletonRows } from "./Skeleton";
+import { aplicarTema, temaGuardado, type Tema } from "./tema";
+import { useOnline } from "./useOnline";
+import { guardarUltimo, leerUltimo } from "./ultimo";
 import { Send, Tracking } from "./Transfer";
+import "./tokens.css";
 import "./style.css";
+
+// Rutas viejas → rutas nuevas sin romper enlaces (03-MAPA-DE-PANTALLAS.md §1.3).
+const ALIAS: Record<string, string> = {
+  "/historial": "/actividad",
+  "/seguridad": "/radar",
+  "/ajustes": "/perfil",
+  "/dinero": "/analisis",
+};
+function canon(ruta: string): string {
+  const limpia = ruta.length > 1 ? ruta.replace(/\/+$/, "") : ruta;
+  return ALIAS[limpia] || limpia;
+}
+
+const TABS: { href: string; label: string; icon: IconName }[] = [
+  { href: "/", label: "Inicio", icon: "inicio" },
+  { href: "/enviar", label: "Enviar", icon: "enviar" },
+  { href: "/actividad", label: "Actividad", icon: "actividad" },
+  { href: "/radar", label: "Radar", icon: "radar" },
+];
+function tabActiva(path: string): string {
+  if (path === "/") return "/";
+  if (path.startsWith("/enviar") || path.startsWith("/envio")) return "/enviar";
+  if (path.startsWith("/actividad") || path.startsWith("/analisis")) return "/actividad";
+  if (path.startsWith("/radar")) return "/radar";
+  if (path.startsWith("/destinatarios")) return "/";
+  return "";
+}
+function TabBar({ path }: { path: string }) {
+  const activa = tabActiva(path);
+  return (
+    <nav className="tabbar" aria-label="Principal">
+      {TABS.map((tab) => {
+        const on = activa === tab.href;
+        return (
+          <a
+            key={tab.href}
+            href={tab.href}
+            className={on ? "on" : ""}
+            aria-current={on ? "page" : undefined}
+            onClick={(e) => {
+              e.preventDefault();
+              // Re-tocar la tab activa vuelve a su raíz (patrón nativo).
+              go(tab.href);
+            }}
+          >
+            <Icon name={tab.icon} size={24} filled={on} />
+            <span>{tab.label}</span>
+            {on && <i className="hilo" aria-hidden="true" />}
+          </a>
+        );
+      })}
+    </nav>
+  );
+}
 
 function Mark() {
   return (
@@ -47,19 +106,29 @@ export function Art() {
         <i />
         <b />
       </div>
-      <span className="spark a">✦</span>
-      <span className="spark b">✧</span>
+      <span className="spark a" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor">
+          <path d="M12 2c.5 4.5 3.5 7.5 8 8-4.5.5-7.5 3.5-8 8-.5-4.5-3.5-7.5-8-8 4.5-.5 7.5-3.5 8-8Z" />
+        </svg>
+      </span>
+      <span className="spark b" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="1.4">
+          <path d="M12 3c.4 4 2.6 6.2 6.6 6.6-4 .4-6.2 2.6-6.6 6.6-.4-4-2.6-6.2-6.6-6.6 4-.4 6.2-2.6 6.6-6.6Z" />
+        </svg>
+      </span>
     </div>
   );
 }
 export function Status({ state }: { state: string }) {
+  const icon =
+    state === "completada"
+      ? "check"
+      : state === "pendiente" || state === "pausada"
+        ? "reloj"
+        : "alerta";
   return (
     <span className={"status " + state}>
-      {state === "completada"
-        ? "✓"
-        : state === "pendiente" || state === "pausada"
-          ? "◷"
-          : "•"}{" "}
+      <Icon name={icon} size={16} />
       {states[state] || state}
     </span>
   );
@@ -75,6 +144,8 @@ function Entry({ done }: { done: () => Promise<void> }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [visible, setVisible] = useState(false);
+  // Solo se define cuando la demo se compila para el jurado (infra/desplegar.sh).
+  const demo = import.meta.env.VITE_DEMO_PASSWORD as string | undefined;
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy) return;
@@ -105,7 +176,9 @@ function Entry({ done }: { done: () => Promise<void> }) {
           <span>
             Origen <b>USD</b>
           </span>
-          <i>········· ✈ ·········</i>
+          <i>
+            ········· <Icon name="enviar" size={14} /> ·········
+          </i>
           <span>
             Destino <b>COP</b>
           </span>
@@ -139,6 +212,11 @@ function Entry({ done }: { done: () => Promise<void> }) {
             </button>
           </span>
         </label>
+        {demo ? (
+          <p className="demoHint">
+            Acceso de la demo: la contraseña es <code>{demo}</code>
+          </p>
+        ) : null}
         <Notice text={error} />
         <button className="primary" disabled={busy}>
           {busy ? "Ingresando…" : "Iniciar sesión"}
@@ -147,89 +225,166 @@ function Entry({ done }: { done: () => Promise<void> }) {
     </section>
   );
 }
-type Row = { id: string; fecha: string; nombre: string; op: Op };
+function OfflineStart({ onRetry }: { onRetry: () => void }) {
+  const [snap] = useState(() => leerUltimo());
+  return (
+    <section className="offlineStart">
+      <div className="offlinePanel">
+        <div className="kicker">Sin conexión</div>
+        <h1>Tu dinero sigue acá.</h1>
+        {snap?.saldo !== undefined ? (
+          <div className="offlineSnapshot">
+            <span>Último saldo conocido</span>
+            <strong>{money(snap.saldo, "USD")}</strong>
+            <small>Datos de {dateTime(snap.fecha)}</small>
+            {snap.ahorro !== undefined && (
+              <small className="up">
+                Ahorro vs banco este mes: {money(snap.ahorro, "USD")}
+              </small>
+            )}
+          </div>
+        ) : (
+          <p>
+            No pudimos cargar tu billetera. Vuelve a intentar cuando tengas
+            internet.
+          </p>
+        )}
+        <p>
+          Sin red no se puede enviar ni confirmar. Cuando vuelvas, tus datos se
+          actualizan solos.
+        </p>
+        <button className="primary" onClick={onRetry}>
+          Volver a intentar
+        </button>
+        <small className="offlineFoot">
+          Entorno de simulación · Sin dinero real
+        </small>
+      </div>
+    </section>
+  );
+}
+type Row = {
+  id: string;
+  fecha: string;
+  tipo: string;
+  estado: string;
+  contraparte: string | null;
+  monto_usd: number;
+  moneda: string;
+  monto_destino: number | null;
+  moneda_destino: string | null;
+  ruta: string | null;
+};
+type EnvioCurso = {
+  id: string;
+  destinatario: { alias: string } | null;
+  monto_origen: number;
+  moneda_origen: string;
+};
+type Mes = {
+  mes: string;
+  recibido: number;
+  n_recibidos: number;
+  enviado: number;
+  n_envios: number;
+  gastado: number;
+  n_gastos: number;
+  comisiones: number;
+  ahorro_banco_usd?: number;
+};
+type Destino = {
+  destinatario_id: string;
+  nombre: string;
+  total_usd: number;
+  n_envios: number;
+};
+type Rendimiento = {
+  guardado_usd: number;
+  pesos_usados: number;
+  moneda_local: string;
+  valor_hoy_local: number;
+  diferencia_pct: number;
+};
+type Alerta = {
+  tipo: string;
+  mes: string;
+  comercio: string;
+  monto: number;
+  veces: number;
+};
 function Home({
   user,
-  all,
   onDraft,
 }: {
   user: User;
-  all: boolean;
   onDraft: (draft: MessageDraft) => void;
 }) {
   const [rows, setRows] = useState<Row[]>([]),
     [balance, setBalance] = useState<number>(),
-    [cursor, setCursor] = useState<string | null>(null),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true),
     [retry, setRetry] = useState(0);
-  const nextLock = useRef(false);
-  // §7.10 (D3): los envíos en pausa no son movimientos; se avisan aparte en el inicio.
-  const [paused, setPaused] = useState<
-    { id: string; destinatario: { alias: string } | null; monto_origen: number; moneda_origen: string }[]
+  const [paused, setPaused] = useState<EnvioCurso[]>([]);
+  const [cuentas, setCuentas] = useState<
+    { moneda: string; saldo: number }[]
   >([]);
+  const [tasa, setTasa] = useState<[string, number] | null>(null);
+  const [resumen, setResumen] = useState<Mes | null>(null);
+  const [destinos, setDestinos] = useState<Destino[]>([]);
+  const [rendimiento, setRendimiento] = useState<Rendimiento | null>(null);
+  const [alertas, setAlertas] = useState<Alerta[]>([]);
+
   useEffect(() => {
-    api<{ resultados: typeof paused }>("/envios?estado=pausada")
+    api<{ resultados: EnvioCurso[] }>("/envios?estado=pausada")
       .then((r) => setPaused(r.resultados))
       .catch(() => setPaused([]));
   }, [user.id, retry]);
-  async function page(c: string | null) {
-    const r = await api<{
-      movimientos: { id: string; fecha: string; contraparte: string }[];
-      siguiente_cursor: string | null;
-    }>(
-      "/me/movimientos?tipo=envio&limite=" +
-        (all ? 12 : 4) +
-        (c ? "&cursor=" + encodeURIComponent(c) : ""),
-    );
-    const list = await Promise.all(
-      r.movimientos.map(async (m) => ({
-        ...m,
-        nombre: m.contraparte,
-        op: await api<Op>("/envios/" + m.id),
-      })),
-    );
-    return { list, cursor: r.siguiente_cursor };
-  }
+
+  // Las secciones del inicio cargan por separado: si falla una, las demás viven.
+  useEffect(() => {
+    let live = true;
+    Promise.all([
+      api<Mes>("/me/resumen").catch(() => null),
+      api<{ destinatarios: Destino[] }>(
+        "/me/por-destinatario?anio=" + new Date().getFullYear(),
+      ).catch(() => null),
+      api<Rendimiento>("/me/rendimiento").catch(() => null),
+      api<{ alertas: Alerta[] }>("/me/alertas").catch(() => null),
+    ]).then(([m, d, r, a]) => {
+      if (!live) return;
+      if (m) {
+        setResumen(m);
+        guardarUltimo({ ahorro: m.ahorro_banco_usd, mes: m.mes });
+      }
+      if (d) setDestinos(d.destinatarios);
+      if (r) setRendimiento(r);
+      if (a) setAlertas(a.alertas);
+    });
+    return () => {
+      live = false;
+    };
+  }, [user.id, retry]);
+
   useEffect(() => {
     let live = true;
     setLoading(true);
     setError("");
     (async () => {
-      const [s, p, d] = await Promise.all([
-        api<{ cuentas: { moneda: string; saldo: number }[] }>("/me/saldo"),
-        page(null),
-        api<{ destinatarios: Dest[] }>("/destinatarios"),
+      const [s, lista] = await Promise.all([
+        api<{
+          cuentas: { moneda: string; saldo: number }[];
+          tasa_usada: Record<string, number>;
+        }>("/me/saldo"),
+        api<{ movimientos: Row[] }>("/me/movimientos?tipo=envio&limite=4"),
       ]);
-      const more = await Promise.all(
-        records(user.id)
-          .filter((x) => !p.list.some((y) => y.id === x.id))
-          .map(async (x) => {
-            try {
-              const op = await api<Op>("/envios/" + x.id);
-              return {
-                id: x.id,
-                fecha: x.date,
-                nombre:
-                  d.destinatarios.find(
-                    (y) => y.id === op.resumen.destinatario_id,
-                  )?.nombre || "Destinatario",
-                op,
-              };
-            } catch (e) {
-              if (e instanceof ApiError && e.status === 404) return null;
-              throw e;
-            }
-          }),
-      );
       if (live) {
-        setBalance(s.cuentas.find((x) => x.moneda === "USD")?.saldo);
-        setRows(
-          [...more.filter((x): x is Row => !!x), ...p.list].sort(
-            (a, b) => Date.parse(b.fecha) - Date.parse(a.fecha),
-          ),
-        );
-        setCursor(p.cursor);
+        const saldoUsd = s.cuentas.find((x) => x.moneda === "USD")?.saldo;
+        setBalance(saldoUsd);
+        if (saldoUsd !== undefined) guardarUltimo({ saldo: saldoUsd });
+        setCuentas(s.cuentas);
+        const primeraTasa = Object.entries(s.tasa_usada || {})[0];
+        if (primeraTasa) setTasa(primeraTasa as [string, number]);
+        setRows(lista.movimientos);
       }
     })()
       .catch((e) => {
@@ -241,131 +396,263 @@ function Home({
     return () => {
       live = false;
     };
-  }, [user.id, all, retry]);
-  async function next() {
-    if (nextLock.current || !cursor) return;
-    nextLock.current = true;
-    setLoading(true);
-    try {
-      const p = await page(cursor);
-      setRows((old) => [
-        ...old,
-        ...p.list.filter((x) => !old.some((y) => y.id === x.id)),
-      ]);
-      setCursor(p.cursor);
-      setError("");
-    } catch (e) {
-      setError(message(e));
-    } finally {
-      setLoading(false);
-      nextLock.current = false;
-    }
-  }
-  const pending = paused.length
-    ? null
-    : rows.find((x) => x.op.estado === "pendiente");
+  }, [user.id, retry]);
+
+
   return (
     <>
       <div className="heading">
         <div className="kicker">Mi billetera</div>
-        <h1>
-          {all
-            ? "Historial de envíos"
-            : "Hola, " + user.nombre.split(" ")[0] + "."}
-        </h1>
+        <h1>Hola, {user.nombre.split(" ")[0]}.</h1>
       </div>
-      {!all && (
-        <section className="balance">
-          <div>
-            <span>Saldo disponible</span>
-            <h2>{balance === undefined ? "—" : money(balance, "USD")}</h2>
-            <div className="send-actions">
-              <button className="primary" onClick={() => go("/enviar")}>
-                Enviar dinero
-              </button>
-              <ClipboardAction onDraft={onDraft} />
-            </div>
+      <section className="balance">
+        <div>
+          <span>Saldo disponible</span>
+          <h2 aria-live="polite" aria-atomic="true">
+            {balance === undefined ? (
+              <Sk className="skBalance" />
+            ) : (
+              money(balance, "USD")
+            )}
+          </h2>
+          <div className="balanceMeta">
+            {cuentas
+              .filter((c) => c.moneda !== "USD")
+              .map((c) => (
+                <span key={c.moneda}>{money(c.saldo, c.moneda)}</span>
+              ))}
+            {tasa && (
+              <span>
+                1 USD = {rate(tasa[1])} {tasa[0]}
+              </span>
+            )}
           </div>
-          <Art />
-        </section>
-      )}
+          <div className="send-actions">
+            <button className="primary" onClick={() => go("/enviar")}>
+              Enviar dinero
+            </button>
+          </div>
+        </div>
+        <Art />
+      </section>
       {paused.length > 0 && (
         <button className="resume" onClick={() => go("/envios/" + paused[0].id)}>
-          ◷　Tienes {paused.length === 1 ? "un envío" : paused.length + " envíos"} en
-          pausa
+          <Icon name="reloj" size={18} /> Tienes{" "}
+          {paused.length === 1 ? "un envío" : paused.length + " envíos"} en pausa
           {paused[0].destinatario
-            ? ": " + money(paused[0].monto_origen, paused[0].moneda_origen) + " a " + paused[0].destinatario.alias
+            ? ": " +
+              money(paused[0].monto_origen, paused[0].moneda_origen) +
+              " a " +
+              paused[0].destinatario.alias
             : ""}
         </button>
       )}
-      {pending && (
-        <button className="resume" onClick={() => go("/envios/" + pending.id)}>
-          ◷　Retomar envío a {pending.nombre}
-        </button>
-      )}
-      <section className="history">
-        <div className="sectionTitle">
-          <h2>{all ? "Tus transferencias" : "Últimos envíos"}</h2>
-          {!all && (
-            <button className="link" onClick={() => go("/historial")}>
-              Ver historial
+      <div className="homeActions">
+        <ClipboardAction onDraft={onDraft} />
+        <button onClick={() => go("/destinatarios")}>Destinatarios</button>
+      </div>
+
+      {resumen && (
+        <section className="panel homeSection">
+          <div className="sectionTitle">
+            <h2>
+              Este mes <span className="sectionMeta">· USD</span>
+            </h2>
+            <button className="link" onClick={() => go("/analisis")}>
+              Ver análisis
             </button>
+          </div>
+          <div className="monthStats">
+            <div>
+              <span>Recibiste</span>
+              <strong>{money(resumen.recibido, "")}</strong>
+              <small>
+                {resumen.n_recibidos}{" "}
+                {resumen.n_recibidos === 1 ? "ingreso" : "ingresos"}
+              </small>
+            </div>
+            <div>
+              <span>Enviaste</span>
+              <strong>{money(resumen.enviado, "")}</strong>
+              <small>{resumen.n_envios} envíos</small>
+            </div>
+            <div>
+              <span>Gastaste</span>
+              <strong>{money(resumen.gastado, "")}</strong>
+              <small>{resumen.n_gastos} gastos</small>
+            </div>
+          </div>
+          {(resumen.ahorro_banco_usd || 0) > 0 && (
+            <p className="savingLine">
+              <Icon name="escudo" size={16} />
+              <span>
+                Ahorraste{" "}
+                <strong>{money(resumen.ahorro_banco_usd || 0, "USD")}</strong>{" "}
+                frente a un banco este mes
+              </span>
+            </p>
           )}
+        </section>
+      )}
+      {destinos.length > 0 && (
+        <section className="panel homeSection">
+          <div className="sectionTitle">
+            <h2>A quién le mandaste</h2>
+            <span className="sectionMeta">{new Date().getFullYear()}</span>
+          </div>
+          {destinos.slice(0, 3).map((d) => (
+            <div className="miniRow" key={d.destinatario_id}>
+              <span className="avatar">{d.nombre.slice(0, 1)}</span>
+              <span className="recipient">
+                <strong>{d.nombre}</strong>
+                <small>
+                  {d.n_envios} {d.n_envios === 1 ? "envío" : "envíos"}
+                </small>
+              </span>
+              <strong>{money(d.total_usd, "USD")}</strong>
+            </div>
+          ))}
+        </section>
+      )}
+      {rendimiento && rendimiento.guardado_usd > 0 && (
+        <section className="panel homeSection">
+          <div className="kicker">Ahorro</div>
+          <h2 className="yieldTitle">
+            Tu plata rindió{" "}
+            <span className="up">+{percent(rendimiento.diferencia_pct)}</span>
+          </h2>
+          <p>
+            Guardaste {money(rendimiento.guardado_usd, "USD")} usando{" "}
+            {money(rendimiento.pesos_usados, rendimiento.moneda_local)}. Hoy
+            valen {money(rendimiento.valor_hoy_local, rendimiento.moneda_local)}.
+          </p>
+          <button className="link" onClick={() => go("/analisis")}>
+            Ver rendimiento
+          </button>
+        </section>
+      )}
+      {alertas.map((a) => (
+        <div className="banner alert" key={a.comercio + a.mes} role="status">
+          <Icon name="alerta" size={18} />
+          <div>
+            <strong>Cobro duplicado</strong>
+            <p>
+              {a.comercio} te cobró {a.veces} veces {money(a.monto, "USD")} en{" "}
+              {mesLabel(a.mes, "short")}.
+            </p>
+          </div>
+          <button className="link" onClick={() => go("/analisis")}>
+            Ver movimientos
+          </button>
+        </div>
+      ))}
+      <section className="securityCard">
+        <span className="securityIcon">
+          <Icon name="escudo" size={22} />
+        </span>
+        <div>
+          <strong>¿Te llegó algo raro?</strong>
+          <p>
+            Pega el mensaje y Mándale te dice si tiene señales de estafa. No lo
+            guardamos.
+          </p>
+        </div>
+        <button className="link" onClick={() => go("/radar")}>
+          Analizar mensaje
+        </button>
+      </section>
+      <section className="history" aria-busy={loading}>
+        <div className="sectionTitle">
+          <h2>Últimos envíos</h2>
+          <button className="link" onClick={() => go("/actividad")}>
+            Ver actividad
+          </button>
         </div>
         <Notice text={error} />
         {error && (
           <button onClick={() => setRetry(retry + 1)}>Reintentar</button>
         )}
-        {(all ? rows : rows.slice(0, 4)).map((x) => (
-          <button
-            className="row"
-            key={x.id}
-            onClick={() => go("/envios/" + x.id)}
-          >
-            <span className="avatar">{x.nombre.slice(0, 1)}</span>
-            <span className="recipient">
-              <strong>{x.nombre}</strong>
-              <small>{date(x.fecha)}</small>
+        {loading && !rows.length ? (
+          <>
+            <span className="srOnly" role="status">
+              Cargando tus envíos…
             </span>
-            <span className="value">
-              <strong>
-                {money(x.op.resumen.monto_destino, x.op.resumen.moneda_destino)}
-              </strong>
-              <Status state={x.op.estado} />
-            </span>
-            <span aria-hidden="true">›</span>
-          </button>
-        ))}
-        {loading && <p role="status">Consultando tus envíos…</p>}
-        {!loading && !error && !rows.length && (
-          <p>
-            Aún no tienes envíos.{" "}
-            <button className="link" onClick={() => go("/enviar")}>
-              Hacer mi primer envío
+            <SkeletonRows n={3} />
+          </>
+        ) : (
+          rows.slice(0, 3).map((x) => (
+            <button
+              className="row"
+              key={x.id}
+              onClick={() => go("/envios/" + x.id)}
+            >
+              <span className="avatar">
+                {(x.contraparte || "D").slice(0, 1)}
+              </span>
+              <span className="recipient">
+                <strong>{x.contraparte || "Destinatario"}</strong>
+                <small>{date(x.fecha)}</small>
+              </span>
+              <span className="value">
+                <strong>
+                  {x.monto_destino != null
+                    ? money(x.monto_destino, x.moneda_destino || "")
+                    : money(Math.abs(x.monto_usd), x.moneda)}
+                </strong>
+                <Status state={x.estado} />
+              </span>
+              <span aria-hidden="true">›</span>
             </button>
-          </p>
+          ))
         )}
-        {all && cursor && (
-          <button disabled={loading} onClick={next}>
-            Ver más envíos
-          </button>
+        {loading && rows.length > 0 && <SkeletonRows n={1} />}
+        {!loading && !error && !rows.length && (
+          <div className="empty">
+            <Icon name="enviar" size={28} />
+            <strong>Tu primer envío</strong>
+            <p>Cuando mandes dinero, el envío aparece acá.</p>
+            <button className="primary" onClick={() => go("/enviar")}>
+              Enviar dinero
+            </button>
+          </div>
         )}
       </section>
     </>
   );
 }
+
 export default function App() {
   const [draft, setDraft] = useState<MessageDraft | null>(null);
-  const [path, setPath] = useState(location.pathname),
+  const [chatOpen, setChatOpen] = useState(false);
+  const online = useOnline();
+  const [lastSeen, setLastSeen] = useState(() => new Date());
+  const [tema, setTema] = useState<Tema>(() => temaGuardado());
+  const wasOffline = useRef(typeof navigator !== "undefined" && !navigator.onLine);
+  const chatButton = useRef<HTMLButtonElement>(null);
+  const wasChatOpen = useRef(false);
+  const [path, setPath] = useState(() => {
+    const inicial = canon(location.pathname);
+    if (inicial !== location.pathname)
+      history.replaceState({}, "", inicial + location.search);
+    return inicial;
+  }),
     [user, setUser] = useState<User | null>(null),
     [ready, setReady] = useState(false),
     [error, setError] = useState("");
   async function identify() {
-    setUser(await api<User>("/me"));
+    const found = await api<User>("/me");
+    // El formato de dinero y fecha sigue al país de la persona, no a es-CO.
+    setPais(found.pais);
+    guardarUltimo({ nombre: found.nombre });
+    setUser(found);
   }
   async function start() {
     setError("");
     setReady(false);
+    if (!navigator.onLine) {
+      setReady(true);
+      return;
+    }
     try {
       if (await renew()) await identify();
     } catch (e) {
@@ -377,8 +664,11 @@ export default function App() {
   useEffect(() => {
     void start();
     const nav = () => {
-        if (location.pathname !== "/enviar/mensaje") setDraft(null);
-        setPath(location.pathname);
+        const siguiente = canon(location.pathname);
+        if (siguiente !== location.pathname)
+          history.replaceState({}, "", siguiente + location.search);
+        if (siguiente !== "/enviar/mensaje") setDraft(null);
+        setPath(siguiente);
       },
       expired = () => {
         setDraft(null);
@@ -400,8 +690,62 @@ export default function App() {
       setError(message(e));
     }
   }
+  // Foco al título de la pantalla nueva (lector de pantalla y teclado); no en el primer render.
+  const lastPath = useRef(path);
+  useEffect(() => {
+    if (lastPath.current === path) return;
+    lastPath.current = path;
+    if (!user) return;
+    const frame = requestAnimationFrame(() => {
+      const h1 = document.querySelector<HTMLElement>("main h1");
+      if (!h1) return;
+      h1.tabIndex = -1;
+      h1.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [path, user]);
+  useEffect(() => {
+    if (online) setLastSeen(new Date());
+  }, [online]);
+  useEffect(() => {
+    if (!online) {
+      wasOffline.current = true;
+      return;
+    }
+    if (wasOffline.current) {
+      wasOffline.current = false;
+      void start();
+    }
+  }, [online]);
+  useEffect(() => {
+    aplicarTema(tema);
+    try {
+      localStorage.setItem("mandale-tema", tema);
+    } catch {
+      // Sin persistencia: el tema igual se aplica en esta sesión.
+    }
+    if (tema !== "auto") return;
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const cambio = () => aplicarTema("auto");
+    media.addEventListener("change", cambio);
+    return () => media.removeEventListener("change", cambio);
+  }, [tema]);
+  // El envío es un flujo de atención completa: sin tab bar ni asistente.
+  const sendFlow = path.startsWith("/enviar") || path.startsWith("/envio");
+  // El asistente es un panel del shell, no un FAB que tape contenido: se cierra al cambiar de pantalla.
+  useEffect(() => {
+    setChatOpen(false);
+  }, [path]);
+  // Cerrar con Esc o con el botón devuelve el foco al disparador.
+  useEffect(() => {
+    if (wasChatOpen.current && !chatOpen && !sendFlow) chatButton.current?.focus();
+    wasChatOpen.current = chatOpen;
+  }, [chatOpen, sendFlow]);
   return (
     <>
+      <a className="skip" href="#contenido">
+        Saltar al contenido
+      </a>
       <header>
         <div className="bar">
           <a
@@ -415,61 +759,85 @@ export default function App() {
             <Mark />
             Mándale<span>.</span>
           </a>
-          {user && (
-            <nav aria-label="Principal">
-              {[
-                ["/", "Inicio"],
-                ["/enviar", "Enviar"],
-                ["/historial", "Historial"],
-                ["/dinero", "Mi dinero"],
-                ["/seguridad", "¿Es estafa?"],
-                ["/ajustes", "Ajustes"],
-              ].map(([href, label]) => (
-                <a
-                  className={path === href ? "active" : ""}
-                  key={href}
-                  href={href}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    go(href);
-                  }}
-                >
-                  {label}
-                </a>
-              ))}
-            </nav>
-          )}
           <div className="userNav">
             <span className="demo">Demo</span>
-            {user && (
-              <button className="link" onClick={exit}>
-                Salir
+            {user && !sendFlow && (
+              <button
+                ref={chatButton}
+                className="iconButton"
+                aria-label={chatOpen ? "Cerrar asistente" : "Abrir asistente"}
+                aria-expanded={chatOpen}
+                aria-controls="asistente"
+                onClick={() => setChatOpen(!chatOpen)}
+              >
+                <Icon name={chatOpen ? "equis" : "asistente"} size={22} />
               </button>
+            )}
+            {user && (
+              <a
+                className={
+                  "profileButton" + (path.startsWith("/perfil") ? " on" : "")
+                }
+                href="/perfil"
+                aria-label="Tu perfil"
+                aria-current={path.startsWith("/perfil") ? "page" : undefined}
+                onClick={(e) => {
+                  e.preventDefault();
+                  go("/perfil");
+                }}
+              >
+                {user.nombre.trim().charAt(0).toUpperCase() || "V"}
+              </a>
             )}
           </div>
         </div>
       </header>
-      <main>
+      {user && !online && (
+        <div className="offlineBanner" role="status">
+          <Icon name="alerta" size={18} />
+          <div>
+            <strong>Sin conexión</strong>
+            <span>
+              Puedes mirar. Para mover dinero necesitas internet · datos de
+              las {time(lastSeen.toISOString())}
+            </span>
+          </div>
+        </div>
+      )}
+      <main id="contenido">
         <Notice text={error} />
         {error && <button onClick={start}>Reintentar conexión</button>}
         {!ready ? (
           <p role="status">Abriendo tu billetera…</p>
         ) : !user ? (
-          <Entry done={identify} />
+          !online ? (
+            <OfflineStart onRetry={() => void start()} />
+          ) : (
+            <Entry done={identify} />
+          )
         ) : path === "/enviar" || (path === "/enviar/mensaje" && draft) ? (
           <Send key={path + location.search} user={user} draft={draft} />
-        ) : path === "/dinero" ? (
+        ) : path === "/destinatarios" ? (
+          <Contacts />
+        ) : path === "/actividad" ? (
+          <Activity />
+        ) : path === "/analisis" ? (
           <Money />
-        ) : path === "/seguridad" ? (
+        ) : path === "/radar" ? (
           <Safety />
-        ) : path === "/ajustes" ? (
-          <Settings />
-        ) : path.startsWith("/envios/") ? (
+        ) : path === "/perfil" ? (
+          <Settings
+            user={user}
+            onExit={() => void exit()}
+            tema={tema}
+            onTema={setTema}
+          />
+        ) : path.startsWith("/envios/") || path.startsWith("/envio/") ? (
           <Tracking key={path} id={path.slice(8)} user={user} />
         ) : (
           <Home
+            key="inicio"
             user={user}
-            all={path === "/historial"}
             onDraft={(value) => {
               setDraft(value);
               go("/enviar/mensaje");
@@ -477,9 +845,12 @@ export default function App() {
           />
         )}
       </main>
-      {user && (
+      {user && !sendFlow && <TabBar path={path} />}
+      {user && !sendFlow && (
         <Chat
           key={user.id}
+          open={chatOpen}
+          onOpenChange={setChatOpen}
           onDraft={(value) => {
             setDraft(value);
             go("/enviar/mensaje");

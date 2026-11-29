@@ -1,0 +1,112 @@
+/*
+ * Tokens del sistema de diseño (docs/diseno/02-SISTEMA-DE-DISENO.md §12).
+ * Un solo lugar para color, tipografía, espacio, forma y movimiento.
+ * El acento es mandarina; el violeta queda fuera del producto.
+ */
+@font-face {
+  font-family: "Fraunces";
+  src: url("/fuentes/fraunces-latin.woff2") format("woff2");
+  font-weight: 300 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* color — claro */
+  --tinta-900: #14120e;
+  --tinta-700: #2b2621;
+  --tinta-600: #57514a;
+  --tinta-400: #8a817a;
+  --papel: #f7f3ec;
+  --superficie: #fffdf9;
+  --linea: #e4dcce;
+  --acento: #ff5a1f;
+  --acento-700: #c63a0c;
+  --positivo: #0e6b4f;
+  --negativo: #a72a1b;
+  --aviso: #8a5a00;
+
+  /* tintes semánticos (fondos de banner, chips y avisos) */
+  --tinte-acento: #ffede4;
+  --tinte-positivo: #e6f4ed;
+  --tinte-negativo: #fbe9e5;
+  --tinte-aviso: #fbf0d9;
+  --tinte-neutro: #f1ece3;
+
+  /* tipografía */
+  --fuente-display: "Fraunces", Georgia, "Times New Roman", serif;
+  --fuente-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --t-display: 2.5rem;
+  --l-display: 2.75rem;
+  --t-h1: 2rem;
+  --l-h1: 2.25rem;
+  --t-h2: 1.5rem;
+  --l-h2: 1.875rem;
+  --t-h3: 1.25rem;
+  --l-h3: 1.625rem;
+  --t-body: 1rem;
+  --l-body: 1.5rem;
+  --t-body-s: 0.875rem;
+  --l-body-s: 1.25rem;
+  --t-label: 0.75rem;
+  --l-label: 1rem;
+
+  /* espacio */
+  --e-1: 4px;
+  --e-2: 8px;
+  --e-3: 12px;
+  --e-4: 16px;
+  --e-5: 20px;
+  --e-6: 24px;
+  --e-8: 32px;
+  --e-10: 40px;
+  --e-16: 64px;
+
+  /* forma */
+  --r-accion: 999px;
+  --r-tarjeta: 20px;
+  --r-input: 14px;
+  --r-sheet: 28px;
+
+  /* movimiento */
+  --m-press: 120ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --m-entrada: 240ms cubic-bezier(0.23, 1, 0.32, 1);
+  --m-salida: 200ms cubic-bezier(0.23, 1, 0.32, 1);
+  --m-sheet: 280ms cubic-bezier(0.32, 0.72, 0, 1);
+
+  /* elevación */
+  --sombra-sheet: 0 -8px 40px rgb(20 18 14 / 0.14);
+}
+
+/* Tema oscuro listo para el switch (MND-023); no se activa solo para no mezclar
+   superficies que todavía tienen color literal. */
+[data-tema="oscuro"] {
+  --tinta-900: #f4eee3;
+  --tinta-700: #e8e0d2;
+  --tinta-600: #b9ae9c;
+  --tinta-400: #8c8272;
+  --papel: #16130f;
+  --superficie: #211c16;
+  --linea: #3a332a;
+  --acento: #ff6a33;
+  --acento-700: #ff8a5c;
+  --positivo: #56d6a0;
+  --negativo: #ff9a85;
+  --aviso: #e8c27a;
+  --tinte-acento: #2c1f19;
+  --tinte-positivo: #16261f;
+  --tinte-negativo: #2c1a17;
+  --tinte-aviso: #2a2317;
+  --tinte-neutro: #26211b;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.12s !important;
+    transition-duration: 0.12s !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,10 +1,16 @@
-# Propuesta de cambio de contrato — 2 campos aditivos
+# Propuesta de cambio de contrato — campos aditivos
 
 > Para el backend. Nace de dos hallazgos de la revisión de UI (`01-CRITICA.md` P0-4 y P0-7).
 > Son **campos nuevos y opcionales**: según la regla de cambios de `contratos_api.md` §0, agregar
 > campos opcionales está permitido; no se quita, renombra ni cambia nada existente.
 > Sin estos dos campos, la UI no puede mostrar el total que sale de la cuenta (P0-4) ni dejar de
 > hacer una petición por fila (P0-7).
+
+**Estado (2026-11-28): aplicado.** El backend implementó `total_debitado_usd` en cotizar,
+evaluar, confirmar y detalle, los campos de la operación en `/me/movimientos`,
+`clave_idempotencia` en `GET /envios/{id}` (confirmación cruzada) y el dispositivo demo
+sembrado como confiable. Ver `c0ddf13` y la sección 5 de `06-VALIDACION-REDISENO.md`.
+Se mantiene el documento como registro de la propuesta y de sus casos de verificación.
 
 ---
 

@@ -17,7 +17,9 @@ from rest_framework.views import APIView
 
 from apps.cuentas.errores import ErrorNegocio
 from apps.cuentas.perfil import perfil_de
+from apps.envios.dominio.cotizacion import BANCO_FIJO_USD, BANCO_SPREAD
 from apps.envios.dominio.destinatario import sin_tildes
+from apps.operaciones.models import Operacion
 from apps.referencia import consultas
 from apps.cuentas.permisos import PersonaOBotVinculado
 
@@ -62,11 +64,17 @@ class ResumenView(GestionView):
     @extend_schema(summary="Resumen del mes", parameters=[OpenApiParameter("mes", str, description="AAAA-MM")])
     def get(self, request):
         mes = mes_param(request)
-        r = consultas.una("resumen_mes", usuario_id=perfil_de(request.user).id, mes=mes) or {}
+        usuario_id = perfil_de(request.user).id
+        r = consultas.una("resumen_mes", usuario_id=usuario_id, mes=mes) or {}
+        envios = Operacion.objects.filter(usuario_id=usuario_id, tipo="envio", estado="completada",
+                                          fecha__year=mes.year, fecha__month=mes.month).only("monto_usd", "comision_usd")
+        ahorro = sum((max(Decimal("0"), BANCO_FIJO_USD + o.monto_usd * BANCO_SPREAD - o.comision_usd)
+                      for o in envios), Decimal("0"))
         return Response({
             "mes": f"{mes:%Y-%m}", "recibido": n(r.get("recibido")), "n_recibidos": r.get("n_recibidos", 0),
             "enviado": n(r.get("enviado")), "n_envios": r.get("n_envios", 0),
             "gastado": n(r.get("gastado")), "n_gastos": r.get("n_gastos", 0), "comisiones": n(r.get("comisiones")),
+            "ahorro_banco_usd": n(ahorro),
         })
 
 
@@ -115,8 +123,13 @@ class MovimientosView(GestionView):
         return Response({
             "movimientos": [{
                 "id": str(f["id"]), "fecha": f["fecha"], "tipo": f["tipo"], "estado": f["estado"], "categoria": f["categoria"],
-                "descripcion": f["descripcion"], "contraparte": f["contraparte"], "monto_usd": n(f["monto_usd"]),
-                "moneda": f["moneda"], "monto": n(f["monto"]), "alerta": f["alerta"],
+                "descripcion": f["descripcion"], "contraparte": f["contraparte"],
+                "contraparte_id": str(f["contraparte_id"]) if f["contraparte_id"] else None,
+                "monto_usd": n(f["monto_usd"]), "moneda": f["moneda"], "monto": n(f["monto"]),
+                "monto_destino": n(f["monto_destino"]) if f["monto_destino"] is not None else None,
+                "moneda_destino": f["moneda_destino"], "ruta": f["ruta"],
+                "operacion_padre_id": str(f["operacion_padre_id"]) if f["operacion_padre_id"] else None,
+                "alerta": f["alerta"],
             } for f in filas],
             "siguiente_cursor": _cursor(filas[-1]) if hay_mas and filas else None,
         })
