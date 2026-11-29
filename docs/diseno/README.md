@@ -40,7 +40,7 @@ Capturas reales de la app corriendo (390×844 salvo las de escritorio), en `evid
 Las vistas nuevas del asistente (`9dbc7a8`) tienen su propia evidencia en
 `evidencia/validacion-2026-11-28/`, con el detalle en [`05-VALIDACION-ASISTENTE.md`](05-VALIDACION-ASISTENTE.md).
 
-El rediseño de `feat/fase-0-ui` tiene 18 capturas finales en
+El rediseño de `feat/fase-0-ui` tiene 19 capturas finales en
 `evidencia/rediseno-2026-11-28/`, con el detalle en [`06-VALIDACION-REDISENO.md`](06-VALIDACION-REDISENO.md).
 
 Las capturas se regeneran abriendo `http://localhost:8090` con el stack de `infra/` y la semilla de

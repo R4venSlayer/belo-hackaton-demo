@@ -12,6 +12,7 @@
 - `sh .worktrees/fase-0-ui/infra/verificar_demo.sh` debe terminar en `DEMO LISTA` (contenedores, API, PWA, túnel).
 - Dejar la app en **Inicio** y el teléfono conectado a corriente.
 - Plan B: `http://localhost:8095` en el Mac y la captura del comprobante ya preparada.
+- Kit: [deck PDF](presentacion/Mandale-deck.pdf), [QR](presentacion/qr-demo.png) y [video mudo de respaldo](presentacion/demo-respaldo.mp4).
 - Si se ensayó antes: `sh db/herramientas/reiniciar_demo.sh` deja la semilla limpia.
 - Plan B de Radar: el botón **Pegar** o los ejemplos de un toque.
 

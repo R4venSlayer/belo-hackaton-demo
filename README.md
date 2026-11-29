@@ -3,6 +3,7 @@
 [![CI](https://github.com/R4venSlayer/belo-hackaton-demo/actions/workflows/ci.yml/badge.svg)](https://github.com/R4venSlayer/belo-hackaton-demo/actions/workflows/ci.yml)
 
 **Demo:** https://mandale.trebollabs.com · guion de 5 minutos: [docs/DEMO-5MIN.md](docs/DEMO-5MIN.md).
+**Presentación:** [deck PDF](docs/presentacion/Mandale-deck.pdf) · [guion del deck](docs/presentacion/GUION-DECK.md) · [video de respaldo](docs/presentacion/demo-respaldo.mp4).
 
 Backend Django + DRF sobre PostgreSQL 16, bot de Telegram y PWA (React + Vite), todo en Docker.
 Guía completa: [infra/CONTENEDORES.md](infra/CONTENEDORES.md).

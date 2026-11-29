@@ -75,6 +75,7 @@ En `evidencia/rediseno-2026-11-28/`:
 | `16-radar-local.png` | Radar local | veredicto real sin Gemini y fuente "reglas locales" |
 | `17-inicio-sin-conexion.png` | Sin conexión | shell de la PWA + último saldo y ahorro sellados |
 | `18-ajustes-aplicacion.png` | Aplicación | instalar PWA y explicar el modo sin conexión |
+| `19-dispositivos.png` | Dispositivos | dispositivo actual, confianza y revocación |
 
 El veredicto de Radar ya funciona con la regla local: `POST /api/ia/analizar-estafa` responde
 `200` con `fuente: "local"` cuando Gemini no está configurado. La captura `16-radar-local.png`
@@ -114,6 +115,7 @@ El mismo ciclo incluyó los cambios de backend que impedían la demo (commit `c0
 | N+1 en Inicio y Actividad | `/me/movimientos` trae `monto_destino`, `moneda_destino`, `ruta`, `contraparte_id`; Inicio ya no pide `/envios/{id}` por fila |
 | Confirmar dependía del `localStorage` | `GET /envios/{id}` devuelve `clave_idempotencia`; confirmación cruzada verificada |
 | Todo envío marcaba "dispositivo nuevo" | Dispositivo de demo fijo sembrado como confiable (R4 ya no suma) |
+| No había forma de ver ni revocar dispositivos | **Centro de dispositivos** en Perfil: actual, confiables, último uso y revocación (R4) |
 | El ahorro solo se veía en la cotización | El comprobante muestra **"Ahorraste vs banco"** (20,50 USD en el envío de 200) |
 
 Pruebas: **49 de backend** y **17 de frontend** en verde. El despliegue público es
@@ -136,14 +138,19 @@ en Inicio antes de empezar.
 Sin tarjetas abiertas. MND-025 (decisiones del envío) y MND-035 (arranque sin conexión con
 último estado) quedaron cerradas en este ciclo; el detalle está en §8.
 
-**Nota de integración:** el `main` local tiene commits de infraestructura sin subir (`77fa2ba`,
-`4988e9f`) que tocan `App.tsx` y `style.css`. La pista de acceso del jurado ya se portó a esta rama
-para no perderla; al integrar esos commits habrá que quedarse con la versión de esta rama para el
-login y el resto de la UI.
+**Nota de integración:** el rediseño y los commits de infraestructura ya están integrados en
+`main` (merge `6120462`, publicado). La pista de acceso del jurado y la UI conviven; el despliegue
+público sirve `main`.
 
 ---
 
-## 8. Sin conexión, instalación y operación
+## 8. Presentación
+
+El kit está en [`docs/presentacion/`](../presentacion/): deck de 6 slides en PDF, QR a la URL,
+guion con preguntas del jurado y video de respaldo de 38 s (mudo, con subtítulos). El deck se
+regenera desde `deck.html`/`render_deck.cjs` y usa las capturas de `docs/diseno/evidencia/`.
+
+## 9. Sin conexión, instalación y operación
 
 - **Arranque sin conexión:** el service worker ya servía el shell; la app ahora detecta
   `navigator.onLine` antes de renovar sesión y muestra `OfflineStart` con el último saldo y
@@ -156,7 +163,7 @@ login y el resto de la UI.
   restaura `respaldos/semilla.dump` y corre los 6 chequeos del libro mayor; el bot es opcional.
   Runbook completo en [`OPERACION_DEMO.md`](../OPERACION_DEMO.md).
 
-## 9. Cómo reproducir
+## 10. Cómo reproducir
 
 ```bash
 cd frontend

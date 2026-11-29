@@ -151,7 +151,8 @@ def evaluar(
 
     if perfil.minutos_desde_alta is not None and perfil.minutos_desde_alta < 60:
         m = perfil.minutos_desde_alta
-        suma("R2", 25, f"Agregaste a esta persona hace {m} minuto{'s' if m != 1 else ''}.")
+        cuando = "instantes" if m <= 0 else f"{m} minuto{'s' if m != 1 else ''}"
+        suma("R2", 25, f"Agregaste a esta persona hace {cuando}.")
     elif not perfil.destinatario_conocido:
         suma("R2", 15, "Es la primera vez que le envías a esta persona.")
 
