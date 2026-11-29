@@ -130,6 +130,9 @@ Todos los campos nuevos son **opcionales**: sin ellos, todo funciona como hoy.
   y no crea ninguna fila en `cuenta`.
 
 ### M4. IA: borrador y asistente (`apps/ia/`)
+> **A cargo del responsable del asistente; fuera del alcance de este agente** (decisión del 29-11-2026). El agente no
+> toca `apps/ia/` ni sus pruebas. M5 funciona sin `moneda_pago`: si el borrador la trae, la PWA la usa.
+
 - El borrador separa `moneda_pago` (origen: una cuenta de la persona) de la moneda del monto. "Mándale 200 mil pesos
   argentinos a mi mamá" → `moneda_pago = ARS`, monto 200.000 en ARS, destino BOB.
 - La validación acepta como moneda de pago cualquier moneda en la que la persona **tenga cuenta**; deja de rechazar ARS
@@ -146,7 +149,7 @@ Todos los campos nuevos son **opcionales**: sin ellos, todo funciona como hoy.
   recarga solo si el origen es USD.
 - **Confirmación y detalle:** mostrar `debito_origen` en la moneda de origen.
 - **Historial e inicio:** monto y moneda tal como vienen de `/api/me/movimientos`.
-- **Borrador del asistente:** si trae `moneda_pago`, preseleccionar esa cuenta.
+- **Borrador del asistente:** si trae `moneda_pago`, preseleccionar esa cuenta; si no la trae (hasta que exista M4), USD.
 - **Formato:** montos con los decimales de cada moneda (del catálogo): 1.941,50 USD, 200.700 ARS, 800.000 COP.
 - **Pruebas** (si la PWA tiene pruebas; si no, lista de verificación manual en `frontend/PENDIENTES.md`): cambiar de
   cuenta vuelve a cotizar; el débito mostrado coincide con el de la API; el formato respeta los decimales.
@@ -164,7 +167,8 @@ Todos los campos nuevos son **opcionales**: sin ellos, todo funciona como hoy.
 
 ```
 Decisiones DM1–DM4 ─▶ M0 contrato ─▶ M1 db ─┐
-                                M2 cálculo ─┼─▶ M3 flujo ─▶ M4 IA ─▶ M5 PWA ─▶ M6
+                                M2 cálculo ─┼─▶ M3 flujo ─┬─▶ M5 PWA ─▶ M6
+                                            │             └─▶ M4 IA (responsable del asistente)
 ```
 
 | Hito | Depende de | Responsable |
@@ -173,8 +177,8 @@ Decisiones DM1–DM4 ─▶ M0 contrato ─▶ M1 db ─┐
 | M1 | M0 | db |
 | M2 | M0 | Backend |
 | M3 | M1 y M2 | Backend |
-| M4 | M3 | IA y datos / backend |
-| M5 | M3 (y M4 para el borrador) | Frontend |
+| M4 | M3 | Responsable del asistente (`apps/ia/`); fuera del alcance de este agente |
+| M5 | M3 (no depende de M4: sin `moneda_pago` en el borrador, el formulario usa USD) | Frontend |
 | M6 | Todo lo anterior | Todos |
 
 **Relación con otros ajustes:** A1 y A2 ya están hechos; A13 (comisión única en el parcial) se resuelve en M3;
