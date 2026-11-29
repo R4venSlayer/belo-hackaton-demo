@@ -220,10 +220,15 @@ Parámetros: `desde`, `hasta` (fechas ISO), `tipo`, `categoria`, `limite`, `curs
    "monto_usd": -11.99, "moneda": "USD", "monto": -11.99, "alerta": "cobro_duplicado"},
   {"id": "…", "fecha": "2026-11-05T15:00:00Z", "tipo": "envio", "estado": "completada",
    "categoria": "envios", "descripcion": "Envío a Mamá", "contraparte": "Mamá",
-   "monto_usd": -200.5, "moneda": "USD", "monto": -200.5, "alerta": null}
+   "contraparte_id": "…", "monto_usd": -200.5, "moneda": "USD", "monto": -200.5,
+   "monto_destino": 1392.0, "moneda_destino": "BOB", "ruta": "dolar_digital_qr",
+   "operacion_padre_id": null, "alerta": null}
  ],
  "siguiente_cursor": "eyJmZWNoYSI6…"}
 ```
+- `contraparte_id`, `monto_destino`, `moneda_destino` y `ruta` son opcionales para el cliente y solo
+  vienen para envíos; el resto de movimientos los devuelve en `null`. `operacion_padre_id` agrupa
+  una recarga o conversión con su operación principal. Esta ampliación es aditiva (§0).
 - `monto_usd` y `monto` **con signo**: positivo entra, negativo sale. En envíos incluye la comisión (lo que salió del saldo).
 - `alerta`: `cobro_duplicado` o `null`.
 - Las conversiones aparecen como una sola fila con `monto` en la moneda de destino y `descripcion` "Conversión ARS → USD".
@@ -341,8 +346,10 @@ No crea nada. Calcula rutas, costos y si hace falta recargar.
 // salida 200
 {"monto_usd": 200.0, "moneda_destino": "BOB", "tasa": 6.96,
  "rutas": [
-   {"ruta": "dolar_digital_qr", "comision_usd": 0.5, "monto_destino": 1392.0, "llega_en": "minutos", "recomendada": true},
-   {"ruta": "transferencia_bancaria", "comision_usd": 4.0, "monto_destino": 1392.0, "llega_en": "1 día", "recomendada": false}],
+   {"ruta": "dolar_digital_qr", "comision_usd": 0.5, "monto_destino": 1392.0,
+    "total_debitado_usd": 200.5, "llega_en": "minutos", "recomendada": true},
+   {"ruta": "transferencia_bancaria", "comision_usd": 4.0, "monto_destino": 1392.0,
+    "total_debitado_usd": 204.0, "llega_en": "1 día", "recomendada": false}],
  "saldo_usd": 120.4,
  "recarga": {"necesaria": true, "usd": 80.1, "desde_moneda": "ARS", "monto_local": 112140.0, "tasa": 1400.0},
  "referencia_banco_tradicional": {"costo_usd": 21.0, "llega_en": "2 a 3 días", "supuesto": true}}
@@ -370,8 +377,9 @@ Crea la operación en estado `pendiente` y su `evaluacion_riesgo`. No mueve plat
    "pedir_proposito": false,
    "opciones": ["cancelar", "esperar", "parcial"],
    "monto_parcial_max_usd": 100.0},
- "resumen": {"monto_usd": 800.0, "comision_usd": 0.5, "monto_destino": 2960.0, "moneda_destino": "PEN",
-             "recarga_usd": 0.0}}
+ "resumen": {"monto_usd": 800.0, "comision_usd": 0.5, "total_debitado_usd": 800.5,
+             "monto_destino": 2960.0, "moneda_destino": "PEN", "recarga_usd": 0.0},
+ "clave_idempotencia": "5b6f…"}
 ```
 - `senales` del frontend: `pego_cuenta` (evento de pegar en el campo de cuenta) y `cambios_pestana` (cambios de visibilidad desde que se abrió "Enviar").
 - `dispositivo` sale del encabezado `X-Dispositivo`.
@@ -396,7 +404,8 @@ Ejecuta el envío (y la recarga, si se pidió) en **una sola transacción**.
 {"clave_idempotencia": "5b6f…"}
 // salida 200
 {"operacion_id": "…", "estado": "completada", "completada_en": "2026-11-05T15:00:04Z",
- "monto_usd": 200.0, "comision_usd": 0.5, "monto_destino": 1392.0, "moneda_destino": "BOB",
+ "monto_usd": 200.0, "comision_usd": 0.5, "total_debitado_usd": 200.5,
+ "monto_destino": 1392.0, "moneda_destino": "BOB",
  "recarga": {"operacion_id": "…", "usd": 80.1, "monto_local": 112140.0},
  "saldos": {"USD": 0.0, "ARS": 1629400.0}}
 ```
@@ -432,6 +441,8 @@ Solo en nivel alto. Ejecuta ya una parte y deja el resto en pausa.
 
 ### 7.9 `GET /api/envios/{id}`
 Estado actual, resumen y última evaluación (mismo formato que 7.3 con `estado` actualizado). Sirve para retomar una pausa.
+Incluye `clave_idempotencia` para que la persona pueda confirmar la operación desde otro dispositivo
+sin depender del `localStorage` del navegador donde la creó.
 
 ### 7.10 `GET /api/envios?estado=pausada` (PWA o bot)
 Autenticación: JWT de la persona (PWA) o clave de servicio + `X-Chat-Id` vinculado (bot). Solo lectura.
@@ -511,7 +522,7 @@ La PWA lo usa en el chat del asistente con el mismo formato: después llama al e
 // entrada
 {"texto": "¡Felicitaciones! Quedaste seleccionada… paga hoy 200 USD…"}
 // salida 200
-{"veredicto": "probable_estafa", "tipo": "falso_reclutador",
+{"veredicto": "probable_estafa", "tipo": "falso_reclutador", "fuente": "local",
  "senales": ["Piden un pago para seguir en el proceso",
              "Presión: 'hoy' y 'más candidatos esperando'",
              "Te seleccionan sin una entrevista formal"],
@@ -520,7 +531,9 @@ La PWA lo usa en el chat del asistente con el mismo formato: después llama al e
 - `veredicto`: `probable_estafa | dudoso | sin_senales`.
 - `tipo`: valores de `reporte_fraude.tipo_estafa` o `null`.
 - El texto analizado **no se guarda**.
-- Error `503 servicio_no_disponible`; el cliente muestra su mensaje de respaldo.
+- `fuente`: `gemini` o `local`. Si el LLM no responde, se devuelve la regla local con las mismas
+  señales en vez de un 503; la UI no necesita un mensaje de respaldo para este caso.
+- El texto analizado **no se guarda**.
 
 ---
 

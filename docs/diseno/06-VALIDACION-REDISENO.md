@@ -1,7 +1,7 @@
 # Rediseño implementado — validación final
 
 > Rama `feat/fase-0-ui` · PR [#1](https://github.com/R4venSlayer/belo-hackaton-demo/pull/1)
-> Base: `main` `8e2ad19`. Validado el 2026-11-28 en 390×844 y 360×800, claro y oscuro.
+> Base: `main` `8e2ad19`. Validado el 2026-11-28 en 390×844 y 360×800, claro y oscuro, y desplegado en `mandale.trebollabs.com`.
 > Todo lo que sigue se midió en la app corriendo, no leyendo el código.
 
 ---
@@ -70,9 +70,15 @@ En `evidencia/rediseno-2026-11-28/`:
 | `11-riesgo-pausa.png` | Pausa | countdown del backend y decisiones |
 | `12-comprobante.png` | Comprobante | referencia corta, compartir y salidas |
 | `13-inicio-oscuro.png` | Inicio oscuro | tokens oscuros y contraste |
+| `14-libreta.png` | Destinatarios | búsqueda, historial y alta |
+| `15-detalle-destinatario.png` | Detalle | identidad, totales del año y envío |
+| `16-radar-local.png` | Radar local | veredicto real sin Gemini y fuente "reglas locales" |
 
-El veredicto de Radar se validó con una respuesta simulada del endpoint (la API real sigue en 503
-sin Gemini; ver §5). La captura incluida es el estado inicial, no un veredicto inventado.
+El veredicto de Radar ya funciona con la regla local: `POST /api/ia/analizar-estafa` responde
+`200` con `fuente: "local"` cuando Gemini no está configurado. La captura `16-radar-local.png`
+muestra el veredicto real. El caso con LLM se validó además con una respuesta simulada.
+
+La libreta completa está en `14-libreta.png` y `15-detalle-destinatario.png`.
 
 ---
 
@@ -94,16 +100,28 @@ sin Gemini; ver §5). La captura incluida es el estado inicial, no un veredicto 
 
 ---
 
-## 5. Pendientes (no son de frontend)
+## 5. Backend aplicado (demo desbloqueada)
+
+El mismo ciclo incluyó los cambios de backend que impedían la demo (commit `c0ddf13`):
+
+| Antes | Ahora |
+|---|---|
+| Radar devolvía 503 sin Gemini | Devuelve la regla local con `fuente: "local"` y señales reales |
+| Un mensaje sospechoso pegado se volvía borrador de envío | Se clasifica como estafa y su texto pasa a Radar |
+| El total no existía | `total_debitado_usd` en cotizar/evaluar/confirmar/detalle; la UI muestra "Te descontamos" |
+| N+1 en Inicio y Actividad | `/me/movimientos` trae `monto_destino`, `moneda_destino`, `ruta`, `contraparte_id`; Inicio ya no pide `/envios/{id}` por fila |
+| Confirmar dependía del `localStorage` | `GET /envios/{id}` devuelve `clave_idempotencia`; confirmación cruzada verificada |
+| Todo envío marcaba "dispositivo nuevo" | Dispositivo de demo fijo sembrado como confiable (R4 ya no suma) |
+
+Pruebas: **48 de backend** y **9 de frontend** en verde. El despliegue público es
+**https://mandale.trebollabs.com** (túnel de Cloudflare a Caddy en 8095).
+
+## 6. Pendientes (no son de frontend)
 
 | Tarjeta | Qué falta | Dueño |
 |---|---|---|
-| MND-001 / MND-032 | Devolver la regla local de Radar y no convertir un mensaje sospechoso en envío | Backend |
-| MND-003 | `total_debitado_usd` en cotizar/confirmar/resumen | Backend |
-| MND-012 | `estado`, `monto_destino`, `moneda_destino` y `ruta` en `/me/movimientos` para quitar el N+1 de Inicio sin perder el monto destino | Backend |
-| MND-004 | Clave de idempotencia en `GET /envios/{id}` o aceptar una nueva al confirmar | Backend |
-| MND-030 | Sembrar el dispositivo de la demo como confiable | Datos |
 | MND-025 | Pruebas de la máquina de estados del envío (el formato ya está cubierto) | Frontend |
+| MND-035 | `offline.html` + último estado sellado; el banner en sesión ya existe | Frontend |
 
 **Nota de integración:** el `main` local tiene commits de infraestructura sin subir (`77fa2ba`,
 `4988e9f`) que tocan `App.tsx` y `style.css`. La pista de acceso del jurado ya se portó a esta rama
@@ -112,7 +130,7 @@ login y el resto de la UI.
 
 ---
 
-## 6. Cómo reproducir
+## 7. Cómo reproducir
 
 ```bash
 cd frontend
