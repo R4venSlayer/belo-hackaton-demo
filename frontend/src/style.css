@@ -2431,3 +2431,36 @@ textarea {
 .activityRow .recipient {
   min-width: 0;
 }
+
+/* Asistente como diálogo modal */
+.chatBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  background: rgb(20 18 14 / 0.35);
+}
+.chatPanel {
+  z-index: 40;
+}
+.chatPanel > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--e-3);
+}
+.chatPanel > header > div {
+  display: grid;
+  gap: 0.1rem;
+}
+.chatPanel > header .copyMini {
+  margin: -6px -8px 0 0;
+  color: var(--papel);
+}
+.chatPanel > header .copyMini:hover:not(:disabled) {
+  background: rgb(247 243 236 / 0.12);
+}
+.tgCount {
+  color: var(--tinta-900);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}

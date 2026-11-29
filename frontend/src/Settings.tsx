@@ -14,7 +14,8 @@ export function Settings({ user, onExit }: { user: User; onExit: () => void }) {
     [invite, setInvite] = useState<{ enlace: string; expira_en: string } | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
-    [saved, setSaved] = useState("");
+    [saved, setSaved] = useState(""),
+    [now, setNow] = useState(Date.now());
   async function load() {
     const [p, t] = await Promise.all([api<Prefs>("/me/preferencias"), api<Link>("/telegram/estado")]);
     setPrefs(p);
@@ -25,6 +26,40 @@ export function Settings({ user, onExit }: { user: User; onExit: () => void }) {
   useEffect(() => {
     load().catch((e) => setError(message(e)));
   }, []);
+  // Mientras hay un enlace abierto: cuenta atrás y polling del vínculo (§8.2).
+  useEffect(() => {
+    if (!invite) return;
+    setNow(Date.now());
+    const tick = window.setInterval(() => setNow(Date.now()), 1000);
+    let intentos = 0;
+    const poll = window.setInterval(() => {
+      intentos += 1;
+      if (intentos > 30) {
+        window.clearInterval(poll);
+        return;
+      }
+      api<Link>("/telegram/estado")
+        .then((estado) => {
+          if (estado.vinculado) {
+            setTg(estado);
+            setInvite(null);
+            setSaved("Telegram vinculado. Te avisamos por ahí.");
+          }
+        })
+        .catch(() => undefined);
+    }, 3000);
+    return () => {
+      window.clearInterval(tick);
+      window.clearInterval(poll);
+    };
+  }, [invite]);
+  const restante = invite
+    ? Math.max(0, Date.parse(invite.expira_en) - now)
+    : 0;
+  const vencido = Boolean(invite) && restante === 0;
+  const cuenta = `${String(Math.floor(restante / 60000)).padStart(2, "0")}:${String(
+    Math.floor((restante % 60000) / 1000),
+  ).padStart(2, "0")}`;
   async function run(task: () => Promise<void>, done = "") {
     if (busy) return;
     setBusy(true);
@@ -102,24 +137,39 @@ export function Settings({ user, onExit }: { user: User; onExit: () => void }) {
           ) : (
             <>
               <p>Vincula Telegram para consultar tu saldo y recibir avisos. El bot no puede enviar dinero.</p>
-              {invite ? (
+              {invite && !vencido ? (
                 <>
                   <a className="primary button" href={invite.enlace} target="_blank" rel="noopener noreferrer">
                     Abrir Telegram
                   </a>
                   <small>
-                    El enlace sirve una sola vez y vence a las {time(invite.expira_en)}.
+                    El enlace sirve una sola vez. Vence en{" "}
+                    <strong className="tgCount">{cuenta}</strong> ({time(invite.expira_en)}).
+                    Avisamos acá cuando vincules la cuenta.
                   </small>
                   <button disabled={busy} onClick={() => run(load)}>
                     Ya lo vinculé
                   </button>
                 </>
               ) : (
-                <button className="primary" disabled={busy} onClick={() => run(async () => {
-                  setInvite(await api("/telegram/vincular", {}));
-                })}>
-                  Generar enlace
-                </button>
+                <>
+                  {vencido && (
+                    <p className="notice">
+                      El enlace venció. Genera otro para vincular Telegram.
+                    </p>
+                  )}
+                  <button
+                    className="primary"
+                    disabled={busy}
+                    onClick={() =>
+                      run(async () => {
+                        setInvite(await api("/telegram/vincular", {}));
+                      })
+                    }
+                  >
+                    {vencido ? "Generar otro enlace" : "Generar enlace"}
+                  </button>
+                </>
               )}
             </>
           )}

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { api, date, message, money } from "./api";
+import { api, date, go, message, money } from "./api";
 import { month as monthLabel, percent, rate } from "./formato";
 import { Notice } from "./App";
+import { Empty } from "./Empty";
 import { MoneySkeleton } from "./Skeleton";
 import { Line } from "./Transfer";
 
@@ -230,7 +231,15 @@ export function Money() {
       <div className="cards">
         <section className="panel">
           <h2>En qué se fue</h2>
-          {spend && !spend.categorias.length && <p>Sin movimientos este mes.</p>}
+          {spend && !spend.categorias.length && (
+            <Empty
+              icon="actividad"
+              title="Todavía no hay datos"
+              text="Necesitas al menos un envío o un gasto este mes."
+              action={() => go("/actividad")}
+              actionLabel="Ver movimientos"
+            />
+          )}
           {spend?.categorias.map((c) => (
             <div className="barRow" key={c.categoria}>
               <span>{label(c.categoria)}</span>
@@ -242,7 +251,15 @@ export function Money() {
         </section>
         <section className="panel">
           <h2>A quién enviaste en {people?.anio ?? month.slice(0, 4)}</h2>
-          {people && !people.destinatarios.length && <p>Aún no hay envíos este año.</p>}
+          {people && !people.destinatarios.length && (
+            <Empty
+              icon="enviar"
+              title="Todavía no hay envíos este año"
+              text="Cuando envíes a alguien, lo ves acá."
+              action={() => go("/enviar")}
+              actionLabel="Enviar dinero"
+            />
+          )}
           {people?.destinatarios.map((d) => (
             <Line
               key={d.destinatario_id}
@@ -291,7 +308,15 @@ export function Money() {
             </span>
           </div>
         ))}
-        {!moves.length && !error && <p>Sin movimientos desde ese mes.</p>}
+        {!moves.length && !error && (
+          <Empty
+            icon="actividad"
+            title="Nada en este período"
+            text="Prueba con otro mes o mira todo lo que se movió."
+            action={() => go("/actividad")}
+            actionLabel="Ver todo"
+          />
+        )}
         {cursor && <button onClick={more}>Ver más movimientos</button>}
       </section>
     </>

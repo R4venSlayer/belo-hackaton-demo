@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { api, ApiError, date, go, message, money } from "./api";
 import { month, percent } from "./formato";
+import { Icon } from "./iconos";
 import { useOnline } from "./useOnline";
 import type { MessageDraft } from "./ClipboardAction";
 
@@ -89,6 +90,32 @@ export function Chat({
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, [open, onOpenChange]);
+  // Diálogo modal: el foco no sale del panel mientras está abierto.
+  useEffect(() => {
+    if (!open) return;
+    const panel = document.getElementById("asistente");
+    if (!panel) return;
+    const onTab = (e: KeyboardEvent) => {
+      if (e.key !== "Tab") return;
+      const lista = [
+        ...panel.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), textarea:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ].filter((el) => el.offsetParent !== null);
+      if (!lista.length) return;
+      const primero = lista[0];
+      const ultimo = lista[lista.length - 1];
+      if (e.shiftKey && document.activeElement === primero) {
+        e.preventDefault();
+        ultimo.focus();
+      } else if (!e.shiftKey && document.activeElement === ultimo) {
+        e.preventDefault();
+        primero.focus();
+      }
+    };
+    panel.addEventListener("keydown", onTab);
+    return () => panel.removeEventListener("keydown", onTab);
+  }, [open]);
 
   // Lo que dice el asistente también va al historial que recibe el backend (solo texto visible, sin cifras de la app).
   const say = (m: Omit<Msg, "from">, remember = true) => {
@@ -366,11 +393,35 @@ export function Chat({
   return (
     <>
       {open && (
-        <section id="asistente" className="chatPanel" role="dialog" aria-label="Asistente de Mándale">
-          <header>
-            <strong>Asistente</strong>
-            <small>Consultas y ayuda con envíos · no mueve dinero</small>
-          </header>
+        <>
+          <div
+            className="chatBackdrop"
+            onClick={() => onOpenChange(false)}
+            aria-hidden="true"
+          />
+          <section
+            id="asistente"
+            className="chatPanel"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Asistente de Mándale"
+          >
+            <header>
+              <div>
+                <strong>Asistente</strong>
+                <small>
+                  Consultas y ayuda con envíos · no mueve dinero
+                </small>
+              </div>
+              <button
+                type="button"
+                className="copyMini"
+                aria-label="Cerrar asistente"
+                onClick={() => onOpenChange(false)}
+              >
+                <Icon name="equis" size={20} />
+              </button>
+            </header>
           <div className="chatLog" ref={list} aria-live="polite">
             {msgs.map((m, i) => (
               <div key={i} className={"bubble " + m.from + (m.tone ? " " + m.tone : "")}>
@@ -441,7 +492,8 @@ export function Chat({
               </svg>
             </button>
           </form>
-        </section>
+          </section>
+        </>
       )}
     </>
   );
