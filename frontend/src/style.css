@@ -2197,3 +2197,134 @@ textarea {
 .offlineBanner span {
   font-size: var(--t-body-s);
 }
+
+/* Secciones del inicio */
+.homeSection {
+  margin-top: var(--e-4);
+}
+.balanceMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  max-width: 70%;
+  margin: -0.35rem 0 var(--e-4);
+  color: #d9cfc1;
+  font-size: var(--t-body-s);
+  font-variant-numeric: tabular-nums;
+}
+.balanceMeta span {
+  color: #d9cfc1;
+}
+.monthStats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--e-3);
+}
+.monthStats div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.monthStats span,
+.monthStats small {
+  color: var(--tinta-600);
+  font-size: var(--t-body-s);
+}
+.monthStats strong {
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.sectionMeta {
+  color: var(--tinta-600);
+  font-size: var(--t-body-s);
+}
+.miniRow {
+  display: flex;
+  align-items: center;
+  gap: var(--e-3);
+  padding: var(--e-3) 0;
+  border-top: 1px solid var(--linea);
+}
+.miniRow:first-of-type {
+  margin-top: var(--e-2);
+  border-top: 0;
+}
+.miniRow .recipient {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.miniRow small {
+  color: var(--tinta-600);
+  font-size: var(--t-body-s);
+}
+.miniRow > strong {
+  font-variant-numeric: tabular-nums;
+}
+.yieldTitle {
+  margin: var(--e-1) 0 var(--e-2);
+  font-family: var(--fuente-display);
+  font-size: 1.6rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.banner {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--e-3);
+  margin-top: var(--e-3);
+  padding: var(--e-3);
+  border-radius: var(--r-input);
+}
+.banner.alert {
+  border: 1px solid #e6d2a8;
+  background: var(--tinte-aviso);
+}
+.banner > svg {
+  flex-shrink: 0;
+  color: var(--aviso);
+}
+.banner > div {
+  flex: 1;
+  min-width: 0;
+}
+.banner strong {
+  font-size: var(--t-body-s);
+}
+.banner p {
+  margin: 2px 0 0;
+  color: var(--tinta-600);
+  font-size: var(--t-body-s);
+}
+@media (max-width: 380px) {
+  .monthStats {
+    grid-template-columns: 1fr;
+    gap: var(--e-2);
+  }
+  .monthStats div {
+    grid-template-columns: auto 1fr;
+    align-items: baseline;
+    gap: var(--e-2);
+  }
+  .monthStats small {
+    grid-column: 2;
+  }
+}
+
+/* Pista de acceso para el jurado (solo en el build de infra/desplegar.sh) */
+.demoHint {
+  margin: -0.25rem 0 var(--e-3);
+  color: var(--tinta-600);
+  font-size: var(--t-body-s);
+}
+.demoHint code {
+  padding: 2px 7px;
+  border: 1px solid var(--linea);
+  border-radius: 6px;
+  background: var(--tinte-neutro);
+  color: var(--tinta-900);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  user-select: all;
+}

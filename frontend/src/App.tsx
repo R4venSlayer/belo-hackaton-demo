@@ -17,7 +17,7 @@ import {
   User,
 } from "./api";
 import { Chat } from "./Chat";
-import { setPais, time } from "./formato";
+import { month as mesLabel, percent, rate, setPais, time } from "./formato";
 import { Icon, type IconName } from "./iconos";
 import { Money } from "./Money";
 import { Safety } from "./Safety";
@@ -143,6 +143,8 @@ function Entry({ done }: { done: () => Promise<void> }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [visible, setVisible] = useState(false);
+  // Solo se define cuando la demo se compila para el jurado (infra/desplegar.sh).
+  const demo = import.meta.env.VITE_DEMO_PASSWORD as string | undefined;
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy) return;
@@ -209,6 +211,11 @@ function Entry({ done }: { done: () => Promise<void> }) {
             </button>
           </span>
         </label>
+        {demo ? (
+          <p className="demoHint">
+            Acceso de la demo: la contraseña es <code>{demo}</code>
+          </p>
+        ) : null}
         <Notice text={error} />
         <button className="primary" disabled={busy}>
           {busy ? "Ingresando…" : "Iniciar sesión"}
@@ -218,6 +225,36 @@ function Entry({ done }: { done: () => Promise<void> }) {
   );
 }
 type Row = { id: string; fecha: string; nombre: string; op: Op };
+type Mes = {
+  mes: string;
+  recibido: number;
+  n_recibidos: number;
+  enviado: number;
+  n_envios: number;
+  gastado: number;
+  n_gastos: number;
+  comisiones: number;
+};
+type Destino = {
+  destinatario_id: string;
+  nombre: string;
+  total_usd: number;
+  n_envios: number;
+};
+type Rendimiento = {
+  guardado_usd: number;
+  pesos_usados: number;
+  moneda_local: string;
+  valor_hoy_local: number;
+  diferencia_pct: number;
+};
+type Alerta = {
+  tipo: string;
+  mes: string;
+  comercio: string;
+  monto: number;
+  veces: number;
+};
 function Home({
   user,
   all,
@@ -238,11 +275,41 @@ function Home({
   const [paused, setPaused] = useState<
     { id: string; destinatario: { alias: string } | null; monto_origen: number; moneda_origen: string }[]
   >([]);
+  const [cuentas, setCuentas] = useState<{ moneda: string; saldo: number }[]>(
+    [],
+  );
+  const [tasa, setTasa] = useState<[string, number] | null>(null);
+  const [resumen, setResumen] = useState<Mes | null>(null);
+  const [destinos, setDestinos] = useState<Destino[]>([]);
+  const [rendimiento, setRendimiento] = useState<Rendimiento | null>(null);
+  const [alertas, setAlertas] = useState<Alerta[]>([]);
   useEffect(() => {
     api<{ resultados: typeof paused }>("/envios?estado=pausada")
       .then((r) => setPaused(r.resultados))
       .catch(() => setPaused([]));
   }, [user.id, retry]);
+  // Las secciones del inicio cargan por separado: si falla una, las demás viven.
+  useEffect(() => {
+    if (all) return;
+    let live = true;
+    Promise.all([
+      api<Mes>("/me/resumen").catch(() => null),
+      api<{ destinatarios: Destino[] }>(
+        "/me/por-destinatario?anio=" + new Date().getFullYear(),
+      ).catch(() => null),
+      api<Rendimiento>("/me/rendimiento").catch(() => null),
+      api<{ alertas: Alerta[] }>("/me/alertas").catch(() => null),
+    ]).then(([m, d, r, a]) => {
+      if (!live) return;
+      if (m) setResumen(m);
+      if (d) setDestinos(d.destinatarios);
+      if (r) setRendimiento(r);
+      if (a) setAlertas(a.alertas);
+    });
+    return () => {
+      live = false;
+    };
+  }, [user.id, all, retry]);
   async function page(c: string | null) {
     const r = await api<{
       movimientos: { id: string; fecha: string; contraparte: string }[];
@@ -267,7 +334,10 @@ function Home({
     setError("");
     (async () => {
       const [s, p, d] = await Promise.all([
-        api<{ cuentas: { moneda: string; saldo: number }[] }>("/me/saldo"),
+        api<{
+          cuentas: { moneda: string; saldo: number }[];
+          tasa_usada: Record<string, number>;
+        }>("/me/saldo"),
         page(null),
         api<{ destinatarios: Dest[] }>("/destinatarios"),
       ]);
@@ -294,6 +364,9 @@ function Home({
       );
       if (live) {
         setBalance(s.cuentas.find((x) => x.moneda === "USD")?.saldo);
+        setCuentas(s.cuentas);
+        const primeraTasa = Object.entries(s.tasa_usada || {})[0];
+        if (primeraTasa) setTasa(primeraTasa as [string, number]);
         setRows(
           [...more.filter((x): x is Row => !!x), ...p.list].sort(
             (a, b) => Date.parse(b.fecha) - Date.parse(a.fecha),
@@ -355,6 +428,18 @@ function Home({
                 money(balance, "USD")
               )}
             </h2>
+            <div className="balanceMeta">
+              {cuentas
+                .filter((c) => c.moneda !== "USD")
+                .map((c) => (
+                  <span key={c.moneda}>{money(c.saldo, c.moneda)}</span>
+                ))}
+              {tasa && (
+                <span>
+                  1 USD = {rate(tasa[1])} {tasa[0]}
+                </span>
+              )}
+            </div>
             <div className="send-actions">
               <button className="primary" onClick={() => go("/enviar")}>
                 Enviar dinero
@@ -364,17 +449,15 @@ function Home({
           <Art />
         </section>
       )}
-      {!all && (
-        <div className="homeActions">
-          <ClipboardAction onDraft={onDraft} />
-        </div>
-      )}
       {paused.length > 0 && (
         <button className="resume" onClick={() => go("/envios/" + paused[0].id)}>
           <Icon name="reloj" size={18} /> Tienes{" "}
           {paused.length === 1 ? "un envío" : paused.length + " envíos"} en pausa
           {paused[0].destinatario
-            ? ": " + money(paused[0].monto_origen, paused[0].moneda_origen) + " a " + paused[0].destinatario.alias
+            ? ": " +
+              money(paused[0].monto_origen, paused[0].moneda_origen) +
+              " a " +
+              paused[0].destinatario.alias
             : ""}
         </button>
       )}
@@ -383,6 +466,95 @@ function Home({
           <Icon name="reloj" size={18} /> Retomar envío a {pending.nombre}
         </button>
       )}
+      {!all && (
+        <div className="homeActions">
+          <ClipboardAction onDraft={onDraft} />
+          <button onClick={() => go("/enviar")}>Destinatarios</button>
+        </div>
+      )}
+      {!all && resumen && (
+        <section className="panel homeSection">
+          <div className="sectionTitle">
+            <h2>Este mes</h2>
+            <button className="link" onClick={() => go("/analisis")}>
+              Ver análisis
+            </button>
+          </div>
+          <div className="monthStats">
+            <div>
+              <span>Recibiste</span>
+              <strong>{money(resumen.recibido, "")}</strong>
+              <small>
+                {resumen.n_recibidos}{" "}
+                {resumen.n_recibidos === 1 ? "ingreso" : "ingresos"} · USD
+              </small>
+            </div>
+            <div>
+              <span>Enviaste</span>
+              <strong>{money(resumen.enviado, "")}</strong>
+              <small>{resumen.n_envios} envíos · USD</small>
+            </div>
+            <div>
+              <span>Gastaste</span>
+              <strong>{money(resumen.gastado, "")}</strong>
+              <small>{resumen.n_gastos} gastos · USD</small>
+            </div>
+          </div>
+        </section>
+      )}
+      {!all && destinos.length > 0 && (
+        <section className="panel homeSection">
+          <div className="sectionTitle">
+            <h2>A quién le mandaste</h2>
+            <span className="sectionMeta">{new Date().getFullYear()}</span>
+          </div>
+          {destinos.slice(0, 3).map((d) => (
+            <div className="miniRow" key={d.destinatario_id}>
+              <span className="avatar">{d.nombre.slice(0, 1)}</span>
+              <span className="recipient">
+                <strong>{d.nombre}</strong>
+                <small>
+                  {d.n_envios} {d.n_envios === 1 ? "envío" : "envíos"}
+                </small>
+              </span>
+              <strong>{money(d.total_usd, "USD")}</strong>
+            </div>
+          ))}
+        </section>
+      )}
+      {!all && rendimiento && rendimiento.guardado_usd > 0 && (
+        <section className="panel homeSection">
+          <div className="kicker">Ahorro</div>
+          <h2 className="yieldTitle">
+            Tu plata rindió{" "}
+            <span className="up">+{percent(rendimiento.diferencia_pct)}</span>
+          </h2>
+          <p>
+            Guardaste {money(rendimiento.guardado_usd, "USD")} usando{" "}
+            {money(rendimiento.pesos_usados, rendimiento.moneda_local)}. Hoy
+            valen {money(rendimiento.valor_hoy_local, rendimiento.moneda_local)}.
+          </p>
+          <button className="link" onClick={() => go("/analisis")}>
+            Ver rendimiento
+          </button>
+        </section>
+      )}
+      {!all &&
+        alertas.map((a) => (
+          <div className="banner alert" key={a.comercio + a.mes} role="status">
+            <Icon name="alerta" size={18} />
+            <div>
+              <strong>Cobro duplicado</strong>
+              <p>
+                {a.comercio} te cobró {a.veces} veces {money(a.monto, "USD")} en{" "}
+                {mesLabel(a.mes, "short")}.
+              </p>
+            </div>
+            <button className="link" onClick={() => go("/analisis")}>
+              Ver movimientos
+            </button>
+          </div>
+        ))}
       <section className="history" aria-busy={loading}>
         <div className="sectionTitle">
           <h2>{all ? "Todo lo que se movió" : "Últimos envíos"}</h2>
@@ -405,10 +577,10 @@ function Home({
             <span className="srOnly" role="status">
               Cargando tus envíos…
             </span>
-            <SkeletonRows n={all ? 6 : 4} />
+            <SkeletonRows n={all ? 6 : 3} />
           </>
         ) : (
-          (all ? rows : rows.slice(0, 4)).map((x) => (
+          (all ? rows : rows.slice(0, 3)).map((x) => (
             <button
               className="row"
               key={x.id}
