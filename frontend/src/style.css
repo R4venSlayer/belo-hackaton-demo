@@ -3026,3 +3026,18 @@ input[type="range"] {
   display: block;
   margin-top: 6px;
 }
+
+/* M7b: Cambiar entre mis cuentas */
+.exchange form {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+.exchangeBalances,
+.exchangeQuote {
+  margin-top: 12px;
+}
+.exchangeQuote {
+  display: grid;
+  gap: 8px;
+}

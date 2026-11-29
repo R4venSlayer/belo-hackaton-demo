@@ -15,6 +15,7 @@ import {
 } from "./api";
 import { Chat } from "./Chat";
 import { Contacts } from "./Contacts";
+import { Exchange } from "./Exchange";
 import { Credit, type Loan, type Profile } from "./Credit";
 import { Invest, type Holdings } from "./Invest";
 import { dateTime, month as mesLabel, percent, rate, setPais, time } from "./formato";
@@ -55,6 +56,8 @@ function tabActiva(path: string): string {
   if (path.startsWith("/destinatarios")) return "/";
   // Crédito e inversiones son pantallas push desde Inicio (no son tabs nuevas).
   if (path.startsWith("/credito") || path.startsWith("/inversiones")) return "/";
+  // Cambiar (convertir entre mis cuentas, §7.11) también es una pantalla push desde Inicio.
+  if (path.startsWith("/cambiar")) return "/";
   return "";
 }
 function TabBar({ path }: { path: string }) {
@@ -471,6 +474,7 @@ function Home({
       <div className="homeActions">
         <ClipboardAction onDraft={onDraft} />
         <button onClick={() => go("/destinatarios")}>Destinatarios</button>
+        <button onClick={() => go("/cambiar")}>Cambiar</button>
       </div>
 
       {resumen && (
@@ -908,6 +912,8 @@ export default function App() {
           <Send key={path + location.search} user={user} draft={draft} />
         ) : path === "/destinatarios" ? (
           <Contacts />
+        ) : path === "/cambiar" ? (
+          <Exchange />
         ) : path === "/actividad" ? (
           <Activity />
         ) : path === "/analisis" ? (

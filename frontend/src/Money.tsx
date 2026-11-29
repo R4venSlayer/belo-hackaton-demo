@@ -196,6 +196,9 @@ export function Money() {
               }
             />
           ))}
+          <button className="link" onClick={() => go("/cambiar")}>
+            Cambiar entre mis cuentas
+          </button>
           {balance &&
             Object.entries(balance.tasa_usada).map(([m, t]) => (
               <small key={m}>

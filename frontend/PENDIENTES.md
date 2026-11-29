@@ -130,4 +130,54 @@ Antes de empezar, la base debe estar en su estado inicial: `sh db/herramientas/r
     `mandale.dispositivo` y `mandale-tema`. Después de "Salir", no queda ningún monto ni envío.
 12. **Recotizar.** Dejar un envío pendiente más de 30 minutos, o abrir uno vencido: debe aparecer "La cotización venció"
     y "Actualizar cotización" debe abrir Enviar con el mismo destinatario, la misma cuenta y el mismo monto.
-13. Al terminar: `sh db/herramientas/reiniciar_demo.sh` para dejar la demo como al principio.
+13. **Cambiar: acceso.** En Inicio, botón "Cambiar"; en Mi dinero (Análisis), enlace "Cambiar entre mis cuentas".
+    Los dos abren `/cambiar` con los saldos de las cuentas. (5.000 COP → ARS no aplica a Valeria: no tiene cuenta COP).
+14. **Cambiar 140.000 ARS → USD.** "De" ARS, "A" USD, monto 140.000 → "Ver cuánto recibo".
+    - Esperado: "Recibes 98,50 USD · costo 1,50 USD", "Pagas 140.000,00 ARS" y "1 ARS = 0,000704 USD".
+    - Confirmar: "Listo: cambiaste 140.000,00 ARS por 98,50 USD"; los saldos de la pantalla pasan a ARS 1.489.400,00
+      y USD 2.040,00. Actividad muestra la conversión.
+15. **Cambiar 100 USD → ARS.** "De" USD, "A" ARS, monto 100.
+    - Esperado: "Recibes 137.900,00 ARS · costo 1,50 USD" y "1 USD = 1.379,00 ARS".
+    - Confirmar: saldos USD 1.940,00 y ARS 1.627.300,00 (después del paso 14).
+16. **Mínimo.** "De" ARS, monto 1.000 → "El mínimo para convertir es 1.400,00 ARS."
+17. **No alcanza.** "De" ARS, monto 2.000.000 → la cotización muestra "No te alcanza: tienes … en tu cuenta ARS".
+    Al confirmar: "No te alcanza: faltan … ARS." y los saldos no cambian.
+18. **Sin localStorage.** Después de cambiar, en Application → Local Storage siguen solo `mandale.dispositivo` y
+    `mandale-tema`.
+19. Al terminar: `sh db/herramientas/reiniciar_demo.sh` para dejar la demo como al principio.
+
+## M7b de docs/PLAN_MULTIMONEDA.md: pantalla "Cambiar" (29-11-2026)
+
+- Ruta `/cambiar` (pantalla de Inicio, como Crédito e Inversiones). Acceso desde el botón "Cambiar" de Inicio y desde
+  "Cambiar entre mis cuentas" en Mi dinero.
+- **Selectores:** "De" muestra las cuentas con saldo, USD primero. "A" muestra las monedas del catálogo distintas del
+  origen y sin las digitales (USDT). Cada monto con los decimales del catálogo (`setDecimales`).
+- **Cotizar:** `POST /api/conversiones/cotizar` → "Recibes 98,50 USD · costo 1,50 USD", con lo que se paga y la tasa.
+  Cambiar cualquier dato descarta la cotización.
+- **Confirmar:** `POST /api/conversiones`, con una `clave_idempotencia` nueva por intento: se renueva con cada
+  cotización y después de confirmar. Un reintento de la misma cotización reusa la clave y no duplica.
+  - Al terminar se muestran los `saldos` de la respuesta y un enlace a la actividad.
+- **Mensajes:**
+  - El mínimo usa `detalles.minimo_origen` en la moneda de origen ("El mínimo para convertir es 1.400,00 ARS.").
+  - El saldo insuficiente usa `detalles.faltan` ("No te alcanza: faltan … ARS.").
+  - Si la cotización ya muestra que el saldo no cubre el monto, se avisa antes de confirmar. Es una comparación con las
+    cifras de la API, no un cálculo.
+- **Sin aritmética de dinero y sin `localStorage`:** `src/cambio.ts` solo elige monedas, normaliza el texto del monto y
+  arma los mensajes con las cifras de la API.
+- **Pruebas:** 30 en verde, 6 nuevas en `tests/cambio.test.ts`:
+  - cuentas de origen;
+  - monedas de destino;
+  - lectura del monto;
+  - mensaje del mínimo;
+  - mensaje de lo que falta;
+  - otros errores.
+
+  `tsc --noEmit` y `vite build` sin errores.
+- **Verificado contra la API real** (cotizar, sin confirmar para no mover la demo):
+  - 140000 ARS → 98,50 USD, costo 1,50, tasa 0,000704;
+  - 100 USD → 137900 ARS;
+  - 1000 ARS → 400 con mínimo 1400 ARS;
+  - 2000000 ARS cotiza con saldo de origen 1629400 (la pantalla avisa que no alcanza).
+
+  Confirmar y los saldos de la respuesta están cubiertos por las pruebas del backend (`test_conversiones.py`). Falta el
+  recorrido en el navegador (pasos 13 a 18).
