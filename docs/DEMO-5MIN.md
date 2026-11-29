@@ -16,7 +16,7 @@
 
 | # | Tiempo | En pantalla | Qué se dice |
 |---|---|---|---|
-| 1 | 0:00 | Inicio: saldo, cuentas, “Este mes”, ahorro y alerta de cobro duplicado | “Valeria es freelancer en Buenos Aires. Cobra en dólares y le manda plata a su mamá en Bolivia.” |
+| 1 | 0:00 | Inicio: saldo, cuentas, “Este mes” con **41,00 USD de ahorro vs banco**, y alerta de cobro duplicado | “Valeria es freelancer en Buenos Aires. Cobra en dólares y le manda plata a su mamá en Bolivia.” |
 | 2 | 0:30 | Enviar → Mamá → **200 USD** → cotización: **“Te descontamos 200,50 USD”**, tasa 6,8559, **“Ahorras 20,50 USD vs banco”** | “Elige a quién y cuánto. Un banco cobra ~21 USD y tarda 2 a 3 días; acá son 0,50 USD y segundos.” |
 | 3 | 1:20 | Riesgo **bajo · 0 puntos** → confirmar → comprobante **“El dinero llegó”**, **“Ahorraste vs banco 20,50 USD”**, referencia corta. En Inicio, “Este mes” suma el ahorro del mes | “Mándale revisa 11 señales antes de mover un peso. Acá no hay nada raro.” |
 | 4 | 2:00 | Enviar otro → **Nuevo destinatario** → Chile, cuenta pegada, **800 USD**, salir y volver 3 veces → riesgo **alto (75–95)** | “Ahora el caso que duele: alguien nuevo, cuatro veces el monto habitual y una cuenta pegada.” |

@@ -57,7 +57,7 @@ En `evidencia/rediseno-2026-11-28/`:
 
 | Archivo | Pantalla | Qué se verifica |
 |---|---|---|
-| `01-inicio.png` | Inicio | saldo en Fraunces, cuentas/tasa, resumen del mes, destinatarios, ahorro, alerta y últimos envíos |
+| `01-inicio.png` | Inicio | saldo en Fraunces, cuentas/tasa, resumen del mes, **ahorro vs banco (41,00 USD)**, destinatarios, alerta y últimos envíos |
 | `02-actividad.png` | Actividad | movimientos agrupados por día, filtros y estados por tipo |
 | `03-radar.png` | Radar | pegar, ejemplos, privacidad y "cómo funciona" |
 | `04-asistente.png` | Asistente | diálogo modal, foco y copy |
