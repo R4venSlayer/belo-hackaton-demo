@@ -43,7 +43,7 @@ class CotizarView(EnvioBase):
         dest = Destinatario.objects.filter(usuario=usuario, id=d["destinatario_id"]).first()
         if dest is None:
             raise ValidationError({"destinatario_id": ["No existe ese destinatario."]})
-        return Response(servicios.cotizar(usuario, dest, d["monto"], d["modo"]))
+        return Response(servicios.cotizar(usuario, dest, d["monto"], d["modo"], d["moneda_origen"]))
 
 
 class EvaluarView(EnvioBase):

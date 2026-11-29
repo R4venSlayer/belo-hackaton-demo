@@ -42,6 +42,17 @@ class Usuario(models.Model):
         return self.nombre
 
     def cuenta(self, moneda: str, tipo: str = "principal") -> "Cuenta":
+        """La cuenta de la persona en esa moneda. Solo busca: si no existe, 400 datos_invalidos (M3 de
+        docs/PLAN_MULTIMONEDA.md). Antes creaba cuentas vacías sin avisar, incluso al cotizar."""
+        from rest_framework.exceptions import ValidationError
+
+        cuenta = Cuenta.objects.filter(usuario=self, moneda_id=moneda, tipo=tipo).first()
+        if cuenta is None:
+            raise ValidationError({"moneda_origen": [f"No tienes cuenta en {moneda}."]})
+        return cuenta
+
+    def cuenta_o_crear(self, moneda: str, tipo: str = "principal") -> "Cuenta":
+        """Solo para acreditar (por ejemplo, la cuenta destino de una recarga desde fuera)."""
         cuenta, _ = Cuenta.objects.get_or_create(usuario=self, moneda_id=moneda, tipo=tipo)
         return cuenta
 

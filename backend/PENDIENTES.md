@@ -189,3 +189,41 @@ se aplica?
 
   `proveedor/tests.py`: `conversion` sin el 0,99.
 - Suite: backend 70 de 70; `db/` 194 de 194.
+
+## M3 de docs/PLAN_MULTIMONEDA.md: flujo del envío desde cualquier cuenta (29-11-2026)
+
+- **Cuentas:** `Usuario.cuenta(moneda)` solo busca; si no existe responde `400 datos_invalidos` ("No tienes cuenta en
+  BOB") y nunca la crea. `cuenta_o_crear(moneda)` es solo para acreditar (`operaciones/servicios.py::recargar`). La
+  recarga dentro de un envío busca la cuenta local sin crearla.
+- **Cotizar:** acepta `moneda_origen` (por defecto USD). Valida la cuenta y usa las tasas de la base. Devuelve los campos
+  de §7.2: `moneda_origen`, `monto_origen`, `tasa_mercado`, `tasa_aplicada`, `costo_total_usd` con su desglose, por ruta
+  `comision_origen`, `debito_origen` y `costo_total_usd`, y `saldo_origen`. Sin USD de origen, `recarga.necesaria`
+  es `false` (DM1).
+- **Evaluar:** `moneda_origen` y `monto_origen` opcionales. Si llega solo `monto_usd`, el origen es USD como antes.
+  - La operación guarda `moneda_origen`, `monto_origen` y `monto_usd` (6 decimales); el motor de riesgo recibe `monto_usd`.
+  - La solicitud comparada para la idempotencia agrega `moneda_origen` y `monto_origen` **solo si el origen no es USD**.
+    Así los envíos en USD, y los pendientes que ya existían, se comparan igual que antes.
+- **Decisión: dónde se guarda la comisión en la moneda de origen.** La operación no tiene columna para eso y no se
+  cambian tablas. Se guarda en `perfil_snapshot` de la primera evaluación (`tasa_origen`, `tasa_destino`,
+  `comision_origen`). Así el débito al confirmar es el cotizado, aunque la tasa cambie. Un parcial usa los datos de la
+  operación original.
+- **Confirmar:** debita solo la cuenta de `moneda_origen` por `monto_origen + comision_origen`. Si no alcanza:
+  `409 saldo_insuficiente` con `detalles.faltan`, `detalles.moneda` y `detalles.faltan_usd` (este último hacia arriba).
+  Con USD también trae `faltan` y `moneda`. Recarga solo con origen USD.
+- **Parcial:** la parte hereda `moneda_origen`. El límite se compara en USD y la parte se cobra en la moneda de origen
+  (100 USD = 140000 ARS). **A13 resuelto:** la comisión se cobra una sola vez, en la parte enviada primero; el resto
+  queda con `comision_usd = 0`. Esto también cambia el parcial en USD.
+- **Respuestas:** `detalle` (7.3, 7.9) y `confirmar` (7.5) agregan `moneda_origen`, `monto_origen`, `debito_origen` y
+  `costo_total_usd`. El parcial (7.7) agrega `moneda_origen` y `monto_origen` en `parcial` y `resto`.
+- **Pendiente:** `saldos` en confirmar sigue trayendo todas las cuentas. El contrato dice "las cuentas que cambiaron";
+  todas es un superconjunto y la PWA ya lo usa así.
+- **Pruebas:** `MultimonedaTest` en `apps/envios/tests/test_flujos.py`, 6 pruebas:
+  - cotizar desde ARS;
+  - ARS → BOB de punta a punta (débito exacto de 200700 ARS, USD sin cambios, confirmar dos veces sin duplicar
+    asientos, y movimientos en ARS);
+  - saldo insuficiente en ARS (faltan 300 ARS ≈ 0,22 USD, sin recarga);
+  - parcial desde ARS con una sola comisión;
+  - sin `moneda_origen`, como hoy;
+  - una moneda sin cuenta responde 400 y no crea cuentas.
+
+  Suite: backend 76 de 76; `db/` 196 de 196; `verificar.py` 6 de 6.

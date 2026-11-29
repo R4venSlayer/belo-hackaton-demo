@@ -1,7 +1,9 @@
 """Contrato HTTP sobre PostgreSQL con la semilla del runner y servicios externos simulados."""
+import json
 import hashlib
 import uuid
 from datetime import timedelta
+from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
@@ -207,3 +209,125 @@ class FlujosTest(TestCase):
         antes = timezone.now() - timedelta(minutes=11)  # ck_token_vigencia: expira_en > creado_en
         TokenVinculacion.objects.update(creado_en=antes, expira_en=antes + timedelta(minutes=10))
         self.assertEqual(confirmar(parse_qs(urlparse(enlace["enlace"]).query)["start"][0]).json()["error"], "token_vencido")
+
+
+# --- M3 de docs/PLAN_MULTIMONEDA.md: enviar desde cualquier cuenta ---------------------------------
+# Tasas de la semilla (v_tasa_vigente): ARS 1400, BOB 6.96. Comisión QR 0,50 USD = 700 ARS.
+D = Decimal
+
+
+@override_settings(INTEGRACIONES_OFFLINE=True, GEMINI_API_KEY=None, TELEGRAM_TOKEN=None,
+                   SERVICE_KEY="clave-servicio", DEMO_PASSWORD=CLAVE, PAUSA_RIESGO_ALTO_SEGUNDOS=0)
+class MultimonedaTest(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        Command()._accesos(Path(settings.SEMILLA_PATH) / "usuario.csv")
+
+    def setUp(self):
+        cache.clear()
+        self.app = APIClient()
+        login = self.app.post("/api/auth/token", {"email": EMAIL, "password": CLAVE}, format="json", **ORIGEN)
+        self.assertEqual(login.status_code, 200, login.content)
+        self.app.credentials(HTTP_AUTHORIZATION="Bearer " + login.json()["access"])
+        self.mama = next(d["id"] for d in self.app.get("/api/destinatarios").json()["destinatarios"] if d["nombre"] == "Mamá")
+
+    def leer(self, respuesta, status=200):
+        self.assertEqual(respuesta.status_code, status, respuesta.content)
+        return json.loads(respuesta.content, parse_float=Decimal)
+
+    def enviar(self, url, datos=None, status=200):
+        return self.leer(self.app.post("/api/" + url, datos or {}, format="json"), status)
+
+    def hasta_confirmar(self, op, clave):
+        """Lleva un envío evaluado a confirmar, sea cual sea su nivel (medio: propósito; alto: pausa de 0 s)."""
+        url = "envios/" + op["operacion_id"] + "/"
+        nivel = op["riesgo"]["nivel"]
+        if nivel == "medio":
+            self.enviar(url + "proposito", {"proposito": "familia"})
+        elif nivel == "alto":
+            self.enviar(url + "esperar")
+        return self.app.post("/api/" + url + "confirmar", {"clave_idempotencia": clave}, format="json")
+
+    def saldos(self):
+        return {c["moneda"]: c["saldo"] for c in self.leer(self.app.get("/api/me/saldo"))["cuentas"]}
+
+    def test_cotizar_desde_ars(self):
+        c = self.enviar("envios/cotizar", {"destinatario_id": self.mama, "monto": 200000, "moneda_origen": "ARS"})
+        qr = next(r for r in c["rutas"] if r["ruta"] == "dolar_digital_qr")
+        self.assertEqual((c["moneda_origen"], c["monto_usd"], qr["monto_destino"], qr["comision_origen"],
+                          qr["debito_origen"], qr["costo_total_usd"]),
+                         ("ARS", D("142.857143"), D("979.37"), D("700"), D("200700"), D("2.64")))
+        self.assertEqual(c["costo_total_usd"], {"total": D("2.64"), "comision_usd": D("0.5"), "cambio_usd": D("2.14")})
+        self.assertEqual((c["saldo_origen"], c["recarga"]["necesaria"]), (D("1629400"), False))  # DM1
+
+    def test_ars_a_bob_de_punta_a_punta(self):
+        datos = {"destinatario_id": self.mama, "moneda_origen": "ARS", "monto_origen": 200000,
+                 "clave_idempotencia": "desde-ars"}
+        op = self.enviar("envios/evaluar", datos, 201)
+        self.assertEqual((op["resumen"]["moneda_origen"], op["resumen"]["monto_origen"], op["resumen"]["monto_usd"],
+                          op["resumen"]["debito_origen"]), ("ARS", D("200000"), D("142.857143"), D("200700")))
+        self.assertEqual(self.enviar("envios/evaluar", datos, 201)["operacion_id"], op["operacion_id"])  # idempotente
+        r = self.leer(self.hasta_confirmar(op, "desde-ars"))
+        self.assertEqual(r["estado"], "completada")
+        self.assertEqual(self.saldos(), {"USD": D("1941.5"), "ARS": D("1428700")})  # USD sin cambios
+        otra = self.leer(self.app.post(f"/api/envios/{op['operacion_id']}/confirmar",
+                                       {"clave_idempotencia": "desde-ars"}, format="json"))
+        self.assertEqual(otra["estado"], "completada")
+        asientos = Asiento.objects.filter(operacion_id=op["operacion_id"]).select_related("cuenta")
+        self.assertEqual([(a.cuenta.moneda_id, a.monto) for a in asientos], [("ARS", D("-200700"))])  # sin duplicar
+        mov = self.leer(self.app.get("/api/me/movimientos?limite=1"))["movimientos"][0]
+        self.assertEqual((mov["monto"], mov["moneda"]), (D("-200700"), "ARS"))  # M1
+
+    def test_saldo_insuficiente_en_ars(self):
+        datos = {"destinatario_id": self.mama, "moneda_origen": "ARS", "monto_origen": 1629000, "recargar": True,
+                 "clave_idempotencia": "sin-pesos"}
+        op = self.enviar("envios/evaluar", datos, 201)
+        r = self.leer(self.hasta_confirmar(op, "sin-pesos"), 409)
+        self.assertEqual(r["error"], "saldo_insuficiente")
+        # débito 1629700 ARS, saldo 1629400: faltan 300 ARS (≈ 0,22 USD); la recarga no aplica (DM1)
+        self.assertEqual((r["detalles"]["faltan"], r["detalles"]["moneda"], r["detalles"]["faltan_usd"]),
+                         (D("300"), "ARS", D("0.22")))
+        self.assertEqual(self.saldos(), {"USD": D("1941.5"), "ARS": D("1629400")})
+
+    def test_parcial_desde_ars_con_una_sola_comision(self):
+        from apps.operaciones.models import Operacion
+
+        nuevo = self.enviar("destinatarios", {"nombre": "Contacto nuevo", "pais": "PE", "metodo": "qr",
+                                              "identificador": "qr-de-prueba-ars"}, 201)
+        datos = {"destinatario_id": nuevo["id"], "moneda_origen": "ARS", "monto_origen": 1120000,
+                 "clave_idempotencia": "alto-ars", "senales": {"pego_cuenta": True, "cambios_pestana": 3}}
+        op = self.leer(self.app.post("/api/envios/evaluar", datos, format="json", HTTP_X_DISPOSITIVO="nuevo"), 201)
+        self.assertEqual(op["riesgo"]["nivel"], "alto")
+        url = "envios/" + op["operacion_id"] + "/"
+        r = self.enviar(url + "parcial", {"monto_usd": 100, "clave_idempotencia": "parte-ars"})
+        self.assertEqual((r["parcial"]["moneda_origen"], r["parcial"]["monto_origen"], r["parcial"]["monto_usd"]),
+                         ("ARS", D("140000"), D("100")))
+        self.assertEqual((r["resto"]["moneda_origen"], r["resto"]["monto_origen"], r["resto"]["monto_usd"]),
+                         ("ARS", D("980000"), D("700")))
+        self.assertEqual(self.saldos()["ARS"], D("1488700"))  # 140000 + 700 de comisión, una sola vez
+        self.assertEqual(Operacion.objects.get(pk=op["operacion_id"]).comision_usd, 0)  # el resto ya no paga
+
+    def test_sin_moneda_origen_es_como_hoy(self):
+        c = self.enviar("envios/cotizar", {"destinatario_id": self.mama, "monto": 200})
+        qr = next(r for r in c["rutas"] if r["ruta"] == "dolar_digital_qr")
+        self.assertEqual((c["moneda_origen"], c["monto_usd"], qr["monto_destino"], qr["debito_origen"],
+                          c["saldo_usd"], c["saldo_origen"]),
+                         ("USD", D("200"), D("1371.12"), D("200.5"), D("1941.5"), D("1941.5")))
+        op = self.enviar("envios/evaluar", {"destinatario_id": self.mama, "monto_usd": 200,
+                                            "clave_idempotencia": "como-hoy"}, 201)
+        self.assertEqual((op["resumen"]["moneda_origen"], op["resumen"]["debito_origen"]), ("USD", D("200.5")))
+        self.assertEqual(self.leer(self.hasta_confirmar(op, "como-hoy"))["saldos"]["USD"], D("1741"))
+
+    def test_moneda_sin_cuenta_responde_400_y_no_crea_cuentas(self):
+        from apps.cuentas.models import Cuenta
+
+        antes = Cuenta.objects.count()
+        for moneda in ("BOB", "XYZ"):
+            r = self.leer(self.app.post("/api/envios/cotizar", {"destinatario_id": self.mama, "monto": 100,
+                                                                "moneda_origen": moneda}, format="json"), 400)
+            self.assertEqual(r["error"], "datos_invalidos")
+        r = self.leer(self.app.post("/api/envios/evaluar", {"destinatario_id": self.mama, "moneda_origen": "BOB",
+                                                            "monto_origen": 100, "clave_idempotencia": "sin-cuenta"},
+                                    format="json"), 400)
+        self.assertEqual(r["error"], "datos_invalidos")
+        self.assertEqual(Cuenta.objects.count(), antes)

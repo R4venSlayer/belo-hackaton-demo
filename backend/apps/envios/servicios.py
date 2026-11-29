@@ -34,7 +34,8 @@ from apps.riesgo.models import EvaluacionRiesgo
 from apps.riesgo.reglas import PARCIAL_MAXIMO_USD, VERSION_REGLAS, Evaluacion, Perfil, evaluar as evaluar_riesgo
 from apps.telegram import avisos
 
-from .dominio.cotizacion import BANCO_FIJO_USD, BANCO_SPREAD, Cotizacion, cotizar as cotizar_rutas, q
+from .dominio.cotizacion import (BANCO_FIJO_USD, BANCO_SPREAD, DECIMALES, MARGEN_CAMBIO, Cotizacion,
+                                 cotizar as cotizar_rutas, q)
 from .dominio.paises import PAISES
 
 VIGENCIA_PENDIENTE = timedelta(minutes=30)
@@ -90,14 +91,19 @@ def tasa_vigente(moneda: str) -> Decimal:
     return Decimal(fila["unidades_por_usd"]) if fila else obtener_tasa(moneda).referencia
 
 
-def cotizacion(destinatario: Destinatario, monto: Decimal, modo: str) -> tuple[Cotizacion, str, object]:
+def tasa_origen(moneda: str) -> Decimal:
+    """Unidades de la moneda de origen por 1 USD (USD = 1), de la base (A1)."""
+    return Decimal("1") if moneda == "USD" else tasa_vigente(moneda)
+
+
+def cotizacion(destinatario: Destinatario, monto: Decimal, modo: str,
+               moneda_origen: str = "USD") -> tuple[Cotizacion, str, object]:
     pais = destinatario.pais_id
     tasa = obtener_tasa(destinatario.moneda_id)
     texto, fecha = llega_bancaria(pais)
-    # M2: origen USD (tasa 1); M3 agrega moneda_origen. La tasa de destino es la de mercado, sin márgenes
-    # previos: el único margen lo aplica cotizar (MARGEN_CAMBIO).
-    cot = cotizar_rutas(monto=monto, modo=modo, pais=pais, tasa_origen=Decimal("1"), tasa_destino=tasa.referencia,
-                        moneda_origen="USD", estado_red=estado_red(pais),
+    # M3: tasa cruzada origen → destino; el único margen lo aplica cotizar (MARGEN_CAMBIO, DM4).
+    cot = cotizar_rutas(monto=monto, modo=modo, pais=pais, tasa_origen=tasa_origen(moneda_origen),
+                        tasa_destino=tasa.referencia, moneda_origen=moneda_origen, estado_red=estado_red(pais),
                         hora_brasil=hora_brasil(), llega_bancaria=texto)
     return cot, fecha, tasa
 
@@ -118,14 +124,24 @@ def _recarga_dict(r: dict) -> dict:
 
 
 # ---------- §7.2 Cotizar ----------
-def cotizar(usuario: Usuario, destinatario: Destinatario, monto: Decimal, modo: str) -> dict:
-    cot, fecha_bancaria, tasa = cotizacion(destinatario, monto, modo)
+def _sin_recarga(usuario: Usuario) -> dict:
+    """Con origen distinto de USD no hay recarga (DM1)."""
+    moneda = usuario.pais_residencia.moneda_local_id
+    return {"necesaria": False, "usd": Decimal("0"), "desde_moneda": moneda, "monto_local": Decimal("0"),
+            "tasa": tasa_vigente(moneda)}
+
+
+def cotizar(usuario: Usuario, destinatario: Destinatario, monto: Decimal, modo: str, moneda_origen: str = "USD") -> dict:
+    cuenta_origen = usuario.cuenta(moneda_origen)  # 400 si no tiene esa cuenta; nunca la crea
+    cot, fecha_bancaria, tasa = cotizacion(destinatario, monto, modo, moneda_origen)
     rec = cot.ruta(None) or cot.rutas[0]
     rutas = []
     for r in cot.rutas:
         d = {"ruta": r.ruta, "comision_usd": n(r.comision_usd), "monto_destino": n(r.monto_destino),
              "total_debitado_usd": n(cot.monto_usd + r.comision_usd),
-             "llega_en": r.llega_en, "recomendada": r.recomendada}
+             "llega_en": r.llega_en, "recomendada": r.recomendada,
+             "comision_origen": n(r.comision_origen), "debito_origen": n(r.debito_origen),
+             "costo_total_usd": n(r.costo_total_usd)}
         if not r.disponible:
             d["disponible"] = False
         if r.avisos:
@@ -133,14 +149,51 @@ def cotizar(usuario: Usuario, destinatario: Destinatario, monto: Decimal, modo: 
         if r.ruta == "transferencia_bancaria":
             d["llega_el"] = fecha_bancaria
         rutas.append(d)
+    recarga = plan_recarga(usuario, cot.monto_usd + rec.comision_usd) if moneda_origen == "USD" else _sin_recarga(usuario)
     return {
         "monto_usd": n(cot.monto_usd), "moneda_destino": cot.moneda_destino, "tasa": n(cot.tasa),
+        "moneda_origen": moneda_origen, "monto_origen": n(cot.monto_origen),
+        "tasa_mercado": n(q(cot.tasa_mercado, 6)), "tasa_aplicada": n(cot.tasa),
+        "costo_total_usd": {"total": n(rec.costo_total_usd), "comision_usd": n(rec.comision_usd),
+                            "cambio_usd": n(cot.cambio_usd)},
         "rutas": rutas,
-        "saldo_usd": n(usuario.cuenta("USD").saldo),
-        "recarga": _recarga_dict(plan_recarga(usuario, cot.monto_usd + rec.comision_usd)),
+        "saldo_usd": n(usuario.cuenta("USD").saldo), "saldo_origen": n(cuenta_origen.saldo),
+        "recarga": _recarga_dict(recarga),
         "referencia_banco_tradicional": {"costo_usd": n(cot.referencia_costo_usd), "llega_en": "2 a 3 días", "supuesto": True},
         "fuente_tasa": {"fuente": tasa.fuente, "en_vivo": tasa.en_vivo},
     }
+
+
+# ---------- Moneda de origen de una operación (M3) ----------
+def _snapshot_origen(op: Operacion) -> dict:
+    """Tasas guardadas al evaluar (de la operación o, en un parcial, de la original)."""
+    fuente = op.operacion_padre if op.operacion_padre_id and op.operacion_padre.tipo == "envio" else op
+    primera = fuente.evaluaciones.order_by("creado_en").first()
+    return primera.perfil_snapshot if primera else {}
+
+
+def tasa_origen_de(op: Operacion) -> Decimal:
+    if op.moneda_origen_id == "USD":
+        return Decimal("1")
+    guardada = _snapshot_origen(op).get("tasa_origen")
+    return Decimal(guardada) if guardada else tasa_vigente(op.moneda_origen_id)
+
+
+def comision_origen_de(op: Operacion) -> Decimal:
+    """La comisión en la moneda de origen (DM2), con la tasa con la que se evaluó."""
+    if op.moneda_origen_id == "USD":
+        return op.comision_usd
+    return q(op.comision_usd * tasa_origen_de(op), DECIMALES.get(op.moneda_origen_id, 2))
+
+
+def costo_total_usd_de(op: Operacion) -> Decimal:
+    margen = MARGEN_CAMBIO if op.moneda_origen_id != op.moneda_destino_id else Decimal("0")
+    return op.comision_usd + q(op.monto_usd * margen, 2)
+
+
+def _campos_origen(op: Operacion) -> dict:
+    return {"moneda_origen": op.moneda_origen_id, "monto_origen": n(op.monto_origen),
+            "debito_origen": n(op.monto_origen + comision_origen_de(op)), "costo_total_usd": n(costo_total_usd_de(op))}
 
 
 # ---------- Respuestas ----------
@@ -190,7 +243,8 @@ def detalle(op: Operacion) -> dict:
                     "total_debitado_usd": n(op.monto_usd + op.comision_usd), "monto_destino": n(op.monto_destino),
                     "moneda_destino": op.moneda_destino_id, "recarga_usd": n(primera.perfil_snapshot.get("recarga_usd", 0) if primera else 0),
                     "ruta": op.ruta, "destinatario_id": str(op.destinatario_id),
-                    "ahorro_banco_usd": n(_ahorro_banco(op)) if _ahorro_banco(op) is not None else None},
+                    "ahorro_banco_usd": n(_ahorro_banco(op)) if _ahorro_banco(op) is not None else None,
+                    **_campos_origen(op)},
         # La clave es la del envío: permite confirmar desde otro dispositivo sin registro local.
         "clave_idempotencia": op.clave_idempotencia,
     }
@@ -203,12 +257,18 @@ def detalle(op: Operacion) -> dict:
 
 # ---------- §7.3 Evaluar ----------
 @transaction.atomic
-def evaluar(usuario: Usuario, *, destinatario_id, monto_usd: Decimal, ruta: str | None, recargar: bool, mensaje: str,
-            senales: dict, clave_idempotencia: str, huella: str | None) -> tuple[dict, bool]:
+def evaluar(usuario: Usuario, *, destinatario_id, monto_usd: Decimal | None = None, ruta: str | None, recargar: bool,
+            mensaje: str, senales: dict, clave_idempotencia: str, huella: str | None, moneda_origen: str = "USD",
+            monto_origen: Decimal | None = None) -> tuple[dict, bool]:
     Usuario.objects.select_for_update().only("pk").get(pk=usuario.pk)
-    solicitud = {"destinatario_id": str(destinatario_id), "monto_usd": str(monto_usd.normalize()),
+    monto = (monto_usd if monto_usd is not None else monto_origen) if moneda_origen == "USD" else monto_origen
+    solicitud = {"destinatario_id": str(destinatario_id), "monto_usd": str(monto.normalize()),
                  "ruta": ruta, "recargar": recargar, "mensaje": mensaje,
                  "pego_cuenta": bool(senales.get("pego_cuenta")), "cambios_pestana": senales.get("cambios_pestana", 0)}
+    if moneda_origen != "USD":  # sin moneda_origen la solicitud es la de siempre (idempotencia igual que antes)
+        solicitud.pop("monto_usd")
+        solicitud.update(moneda_origen=moneda_origen, monto_origen=str(monto.normalize()))
+        recargar = False  # DM1: la recarga solo existe con origen USD
     previa = Operacion.objects.filter(usuario=usuario, clave_idempotencia=clave_idempotencia).first()
     if previa:
         primera = previa.evaluaciones.order_by("creado_en").first()
@@ -222,7 +282,8 @@ def evaluar(usuario: Usuario, *, destinatario_id, monto_usd: Decimal, ruta: str 
     if dest.estado != "activo":
         raise ValidationError({"destinatario_id": ["Este destinatario está bloqueado o reportado."]})
 
-    cot, _, _ = cotizacion(dest, monto_usd, "envia")
+    usuario.cuenta(moneda_origen)  # 400 si no tiene cuenta en esa moneda
+    cot, _, _ = cotizacion(dest, monto, "envia", moneda_origen)
     elegida = cot.ruta(ruta)
     if elegida is None or not elegida.disponible:
         avisos_ruta = elegida.avisos if elegida else []
@@ -252,7 +313,7 @@ def evaluar(usuario: Usuario, *, destinatario_id, monto_usd: Decimal, ruta: str 
             if not creado:
                 Dispositivo.objects.filter(pk=disp.pk).update(ultimo_uso=ahora)
         op = Operacion.objects.create(
-            usuario=usuario, tipo="envio", estado="pendiente", monto_origen=cot.monto_usd, moneda_origen_id="USD",
+            usuario=usuario, tipo="envio", estado="pendiente", monto_origen=cot.monto_origen, moneda_origen_id=moneda_origen,
             monto_destino=elegida.monto_destino, moneda_destino_id=cot.moneda_destino, monto_usd=cot.monto_usd,
             tasa_aplicada=cot.tasa, comision_usd=elegida.comision_usd, ruta=elegida.ruta, destinatario=dest,
             categoria_id="envios", descripcion=f"Envío a {dest.nombre}"[:200], mensaje=mensaje or None,
@@ -261,7 +322,11 @@ def evaluar(usuario: Usuario, *, destinatario_id, monto_usd: Decimal, ruta: str 
         recarga_usd = plan_recarga(usuario, cot.monto_usd + elegida.comision_usd)["usd"] if recargar else Decimal("0")
         _guardar_evaluacion(op, ev, perfil, {**comportamiento, "pego_identificador": pego},
                             contexto={"solicitud": solicitud, "recarga_usd": str(recarga_usd),
-                                      "banco_costo_usd": str(cot.referencia_costo_usd)})
+                                      "banco_costo_usd": str(cot.referencia_costo_usd),
+                                      # M3: tasas con las que se cotizó (el débito al confirmar usa estas)
+                                      "tasa_origen": str(tasa_origen(moneda_origen)),
+                                      "tasa_destino": str(q(cot.tasa_mercado * tasa_origen(moneda_origen), 6)),
+                                      "comision_origen": str(elegida.comision_origen)})
     op.refresh_from_db()
     return detalle(op), True
 
@@ -297,15 +362,23 @@ def responder_proposito(op: Operacion, proposito: str) -> dict:
 def _ejecutar(op: Operacion, recargar: bool) -> Operacion | None:
     """Débito (y recarga si hace falta) + proveedor, dentro de la transacción del llamador. Devuelve la recarga."""
     usuario = op.usuario
-    cuenta_usd = usuario.cuenta("USD")
-    total = op.monto_usd + op.comision_usd
+    moneda = op.moneda_origen_id
+    cuenta = usuario.cuenta(moneda)
+    total = op.monto_origen + comision_origen_de(op)
     conversion = None
+    if cuenta.saldo < total and moneda != "USD":  # DM1: sin recarga fuera de USD
+        faltan = total - cuenta.saldo
+        raise SaldoInsuficiente(detalles={"faltan": n(faltan), "moneda": moneda,
+                                          "faltan_usd": n(q(faltan / tasa_origen_de(op), 2, ROUND_CEILING))})
+    cuenta_usd = cuenta
     if cuenta_usd.saldo < total:
         if not recargar:
-            raise SaldoInsuficiente(detalles={"faltan_usd": n(q(total - cuenta_usd.saldo))})
+            falta = q(total - cuenta_usd.saldo)
+            raise SaldoInsuficiente(detalles={"faltan_usd": n(falta), "faltan": n(falta), "moneda": "USD"})
         plan = plan_recarga(usuario, total)
         moneda = plan["desde_moneda"]
-        if moneda == "USD" or usuario.cuenta(moneda).saldo < plan["monto_local"]:
+        local = usuario.cuentas.filter(moneda_id=moneda, tipo="principal").first()  # sin crear cuentas
+        if moneda == "USD" or local is None or local.saldo < plan["monto_local"]:
             raise SaldoInsuficiente("Tampoco alcanza el saldo en tu moneda local para recargar.",
                                     detalles={"faltan_usd": n(plan["usd"])})
         ahora = timezone.now()
@@ -315,9 +388,9 @@ def _ejecutar(op: Operacion, recargar: bool) -> Operacion | None:
             categoria_id="conversiones", descripcion=f"Conversión {moneda} → USD", operacion_padre=op,
             dispositivo_id=op.dispositivo_id, clave_idempotencia=f"recarga-{op.id}"[:64], fecha=ahora, completada_en=ahora,
         )
-        asentar(conversion, usuario.cuenta(moneda), -plan["monto_local"])
+        asentar(conversion, local, -plan["monto_local"])
         asentar(conversion, cuenta_usd, plan["usd"])
-    asentar(op, cuenta_usd, -total)
+    asentar(op, cuenta, -total)
     resultado = proveedor().ejecutar(op)
     if not resultado.exito:
         raise EnvioFallido(resultado.detalle)
@@ -343,6 +416,7 @@ def resultado_confirmacion(op: Operacion) -> dict:
         "monto_destino": n(op.monto_destino), "moneda_destino": op.moneda_destino_id,
         "recarga": {"operacion_id": str(conv.id), "usd": n(conv.monto_destino), "monto_local": n(conv.monto_origen)} if conv else None,
         "saldos": _saldos(op.usuario),
+        **_campos_origen(op),
     }
 
 
@@ -417,9 +491,22 @@ def parcial(op: Operacion, monto_usd: Decimal, clave: str) -> dict:
     ahora = timezone.now()
     with transaction.atomic():
         original = Operacion.objects.select_for_update(of=("self",)).select_related("usuario", "destinatario").get(pk=op.pk)
+        # M3: la parte hereda la moneda de origen; el límite se compara en USD y se cobra en la moneda de origen.
+        t_origen = tasa_origen_de(original)
+        snap = _snapshot_origen(original)
+        if snap.get("tasa_destino"):
+            margen = MARGEN_CAMBIO if original.moneda_origen_id != original.moneda_destino_id else Decimal("0")
+            tasa_exacta = Decimal(snap["tasa_destino"]) / t_origen * (1 - margen)
+        else:  # operaciones anteriores a M3 (origen USD)
+            tasa_exacta = original.tasa_aplicada
+        dec_origen = DECIMALES.get(original.moneda_origen_id, 2)
+        parte_origen = monto_usd if original.moneda_origen_id == "USD" else q(monto_usd * t_origen, dec_origen)
+        resto_origen = original.monto_origen - parte_origen
         hija = Operacion.objects.create(
-            usuario=original.usuario, tipo="envio", estado="pendiente", monto_origen=monto_usd, moneda_origen_id="USD",
-            monto_destino=q(monto_usd * original.tasa_aplicada, dec), moneda_destino_id=original.moneda_destino_id,
+            usuario=original.usuario, tipo="envio", estado="pendiente", monto_origen=parte_origen,
+            moneda_origen_id=original.moneda_origen_id,
+            monto_destino=q(parte_origen * tasa_exacta, dec), moneda_destino_id=original.moneda_destino_id,
+            # A13: la comisión se cobra una sola vez, en la parte enviada primero
             monto_usd=monto_usd, tasa_aplicada=original.tasa_aplicada, comision_usd=original.comision_usd, ruta=original.ruta,
             destinatario=original.destinatario, categoria_id="envios", descripcion=original.descripcion,
             mensaje=original.mensaje, dispositivo_id=original.dispositivo_id, operacion_padre=original,
@@ -428,7 +515,8 @@ def parcial(op: Operacion, monto_usd: Decimal, clave: str) -> dict:
         _ejecutar(hija, recargar=False)
         resto = original.monto_usd - monto_usd
         Operacion.objects.filter(pk=original.pk).update(
-            monto_origen=resto, monto_usd=resto, monto_destino=q(resto * original.tasa_aplicada, dec), estado="pausada",
+            monto_origen=resto_origen, monto_usd=resto, monto_destino=q(resto_origen * tasa_exacta, dec),
+            comision_usd=Decimal("0"), estado="pausada",
             disponible_desde=original.disponible_desde or ahora + timedelta(seconds=settings.PAUSA_RIESGO_ALTO_SEGUNDOS))
         EvaluacionRiesgo.objects.filter(pk=ev.pk).update(decision="envio_parcial")
     hija.refresh_from_db()
@@ -438,8 +526,10 @@ def parcial(op: Operacion, monto_usd: Decimal, clave: str) -> dict:
 
 def _resultado_parcial(hija: Operacion, resto: Operacion) -> dict:
     return {
-        "parcial": {"operacion_id": str(hija.id), "estado": hija.estado, "monto_usd": n(hija.monto_usd)},
+        "parcial": {"operacion_id": str(hija.id), "estado": hija.estado, "monto_usd": n(hija.monto_usd),
+                    "moneda_origen": hija.moneda_origen_id, "monto_origen": n(hija.monto_origen)},
         "resto": {"operacion_id": str(resto.id), "estado": resto.estado, "monto_usd": n(resto.monto_usd),
+                  "moneda_origen": resto.moneda_origen_id, "monto_origen": n(resto.monto_origen),
                   "disponible_desde": resto.disponible_desde},
     }
 
