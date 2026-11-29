@@ -35,7 +35,6 @@ RESPALDO = {
     "COP": (Decimal("3530"), Decimal("3490")),
     "PEN": (Decimal("3.60"), Decimal("3.55")),
 }
-SPREAD_SIN_MERCADO = Decimal("0.01")  # si solo hay referencia, se asume 1 % de costo de conversión
 
 
 def tasa_respaldo(moneda: str) -> Tasa:
@@ -73,7 +72,7 @@ def _desde_referencia(moneda: str) -> tuple[Tasa, str] | None:
         return None
     ref = Decimal(d["tasas"][moneda])
     return Tasa(
-        moneda=moneda, referencia=ref, conversion=ref * (1 - SPREAD_SIN_MERCADO),
+        moneda=moneda, referencia=ref, conversion=ref,
         fuente="ExchangeRate-API (referencia de mercado)", actualizada=_fecha(d["actualizada"]), en_vivo=fresco,
     ), "exchangerate-api"
 
@@ -84,7 +83,7 @@ def tasa_de_la_base(moneda: str) -> Tasa | None:
     if ultima is None:
         return None
     return Tasa(moneda=moneda, referencia=ultima.unidades_por_usd,
-                conversion=ultima.unidades_por_usd * (1 - SPREAD_SIN_MERCADO),
+                conversion=ultima.unidades_por_usd,
                 fuente=f"Última tasa guardada ({ultima.fuente})", actualizada=ultima.vigente_desde, en_vivo=False)
 
 

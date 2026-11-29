@@ -159,3 +159,33 @@ se aplica?
   - **(b)** Opción global `servers { trusted_proxies static private_ranges; client_ip_headers CF-Connecting-IP }`. Caddy
     confía en `cloudflared` (red privada) y toma la IP real; habría que revisar el `NUM_PROXIES` resultante con una prueba.
   - **(c)** Aceptarlo para la demo (pocas personas) y subir el límite de `auth`.
+
+## M2 de docs/PLAN_MULTIMONEDA.md: tasa cruzada con un solo margen (29-11-2026)
+
+- `apps/envios/dominio/cotizacion.py`: `cotizar(..., tasa_origen, tasa_destino, moneda_origen="USD")` aplica la sección 3
+  del plan. Un solo margen, `MARGEN_CAMBIO = 0.015`, solo si las monedas difieren. `monto_destino` se calcula con la tasa
+  sin redondear y `tasa` (6 decimales) queda solo como referencia. Las rutas traen `comision_origen`, `debito_origen` y
+  `costo_total_usd`; la cotización trae `monto_origen`, `tasa_mercado`, `tasa_aplicada` y `cambio_usd` (2 decimales,
+  mitad hacia arriba).
+- **Fin del doble margen:** se borraron `MARGEN` (0,5 %) de `cotizacion.py` y `SPREAD_SIN_MERCADO` (1 %) de
+  `apps/proveedor/tasas.py`; `Tasa.conversion` ya no lleva margen. La cotización usa `tasa.referencia` (la de la base,
+  o la de mercado con `TASAS_EN_VIVO=true`).
+- `apps/envios/servicios.py::cotizacion` llama con origen USD (`tasa_origen = 1`): cotizar, evaluar y confirmar funcionan
+  igual. M3 agrega `moneda_origen` a los servicios y a la API.
+- **Única cifra que cambia:** 200 USD a Mamá llegan como 1371,12 BOB (antes 1371,19). Verificado en la API real (tasa
+  6,8556). Ninguna prueba existente tenía 1371,19 ni 1392.
+- **Decimales por moneda:** se toman de `dominio/paises.py` (COP y CLP sin decimales). Ojo: en `mandale.moneda` COP
+  tiene 2 decimales (`ml/data/semilla/moneda.csv`). No se cambió `db/`. **Pregunta:** ¿COP lleva 0 o 2 decimales? Hoy
+  el backend redondea COP a pesos enteros.
+- Pruebas: las 2 de cotización anteriores (con la API vieja) se reemplazaron por 10 en
+  `apps/envios/tests/test_dominio.py`:
+  - los 4 casos de referencia;
+  - la tasa sin redondear (979,37 y no 979,40);
+  - el modo `recibe` hacia arriba (ARS 204212,62; COP 583465);
+  - COP y CLP sin decimales;
+  - el costo por ruta (3,50 y 7,00);
+  - 0,045 → 0,05;
+  - la referencia del banco (21).
+
+  `proveedor/tests.py`: `conversion` sin el 0,99.
+- Suite: backend 70 de 70; `db/` 194 de 194.

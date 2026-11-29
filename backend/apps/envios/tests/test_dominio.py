@@ -5,14 +5,13 @@ from unittest.mock import patch
 from django.test import SimpleTestCase, override_settings
 
 from apps.envios.dominio import validadores as v
-from apps.envios.dominio.cotizacion import Tasa, cotizar
+from apps.envios.dominio.cotizacion import cotizar
 from apps.envios.dominio.destinatario import Titular, verificar
 from apps.ia import servicio
 from apps.ia.parser_local import interpretar
 from apps.riesgo.reglas import Perfil, evaluar
 
 REGISTRO = {("BR", "74382019613"): Titular("Ana Paula Souza", "Banco Sandbox"), ("AR", "2850731800004815162348"): Titular("Jorge Luis Benítez", "Banco")}
-TASA_BOB = Tasa("BOB", Decimal("12.05"), Decimal("12.00"), "prueba")
 
 
 def buscar(pais, clave):
@@ -36,17 +35,75 @@ class ValidadoresTest(SimpleTestCase):
         self.assertEqual(r.sugerencia["clave"], "74382019613")
 
 
-class CotizacionTest(SimpleTestCase):
-    def test_semantica_de_montos(self):
-        c = cotizar(monto=Decimal("200"), modo="envia", pais="BO", tasa=TASA_BOB)
-        self.assertEqual(c.ruta(None).comision_usd, Decimal("0.50"))
-        self.assertEqual(c.ruta(None).monto_destino, Decimal("2388"))
-        self.assertEqual(c.referencia_costo_usd, Decimal("21"))
+# Tasas de la sección 3 de docs/PLAN_MULTIMONEDA.md (unidades por 1 USD)
+TASAS = {"USD": Decimal("1"), "ARS": Decimal("1400"), "BOB": Decimal("6.96"), "COP": Decimal("4000")}
+D = Decimal
 
-    def test_monto_en_moneda_local_llega_completo(self):
-        c = cotizar(monto=Decimal("1500"), modo="recibe", pais="BO", tasa=TASA_BOB)
-        self.assertEqual(c.ruta(None).monto_destino, Decimal("1500"))
-        self.assertGreaterEqual(c.monto_usd * c.tasa, Decimal("1500"))
+
+def cotiza(monto, origen, pais, modo="envia", **extra):
+    destino = {"BO": "BOB", "AR": "ARS", "CO": "COP", "CL": "CLP"}[pais]
+    return cotizar(monto=D(monto), modo=modo, pais=pais, moneda_origen=origen, tasa_origen=TASAS[origen],
+                   tasa_destino=extra.pop("tasa_destino", TASAS.get(destino)), **extra)
+
+
+class CotizacionTest(SimpleTestCase):
+    """M2 de docs/PLAN_MULTIMONEDA.md: tasa cruzada con un solo margen de 1,5 % (DM4). Ruta QR: comisión 0,50 USD."""
+
+    def caso(self, c):
+        qr = c.ruta("dolar_digital_qr")
+        return (qr.monto_destino, c.monto_usd, qr.comision_origen, qr.debito_origen, qr.costo_total_usd)
+
+    # --- Los 4 casos de referencia (sección 3) ---
+    def test_usd_a_bob(self):
+        c = cotiza("200", "USD", "BO")
+        self.assertEqual(self.caso(c), (D("1371.12"), D("200.000000"), D("0.50"), D("200.50"), D("3.50")))
+        self.assertEqual((c.tasa_mercado, c.tasa), (D("6.96"), D("6.855600")))
+
+    def test_ars_a_bob(self):
+        c = cotiza("200000", "ARS", "BO")
+        self.assertEqual(self.caso(c), (D("979.37"), D("142.857143"), D("700.00"), D("200700.00"), D("2.64")))
+        self.assertEqual(c.cambio_usd, D("2.14"))
+
+    def test_ars_a_ars_sin_margen(self):
+        c = cotiza("100000", "ARS", "AR")
+        self.assertEqual(self.caso(c), (D("100000.00"), D("71.428571"), D("700.00"), D("100700.00"), D("0.50")))
+        self.assertEqual((c.tasa_aplicada, c.cambio_usd), (D("1"), D("0")))
+
+    def test_cop_a_bob(self):
+        c = cotiza("800000", "COP", "BO")
+        self.assertEqual(self.caso(c), (D("1371.12"), D("200.000000"), D("2000"), D("802000"), D("3.50")))
+
+    # --- Reglas ---
+    def test_monto_destino_con_la_tasa_sin_redondear(self):
+        """ARS → BOB: 200000 × 0.00489685714… = 979.37; con la tasa redondeada a 6 decimales (0.004897) daría 979.40."""
+        c = cotiza("200000", "ARS", "BO")
+        self.assertEqual(c.tasa, D("0.004897"))
+        self.assertEqual(c.ruta(None).monto_destino, D("979.37"))
+
+    def test_modo_recibe_redondea_hacia_arriba_en_la_moneda_de_origen(self):
+        c = cotiza("1000", "ARS", "BO", modo="recibe")  # 204212.6145… ARS
+        self.assertEqual((c.monto_origen, c.ruta(None).monto_destino), (D("204212.62"), D("1000.00")))
+        c = cotiza("1000", "COP", "BO", modo="recibe")  # 583464.61… COP, sin decimales
+        self.assertEqual(c.monto_origen, D("583465"))
+
+    def test_monedas_sin_decimales(self):
+        c = cotiza("800000", "COP", "BO")
+        self.assertEqual((c.monto_origen, c.ruta(None).debito_origen), (D("800000"), D("802000")))
+        c = cotiza("100", "USD", "CL", tasa_destino=D("950.37"))  # 93611.445 CLP
+        self.assertEqual(c.ruta(None).monto_destino, D("93611"))
+
+    def test_costo_total_por_ruta(self):
+        c = cotiza("200", "USD", "BO")
+        self.assertEqual({r.ruta: r.costo_total_usd for r in c.rutas},
+                         {"dolar_digital_qr": D("3.50"), "transferencia_bancaria": D("7.00")})
+        self.assertEqual(c.ruta("transferencia_bancaria").debito_origen, D("204.00"))
+
+    def test_cambio_usd_a_2_decimales_mitad_hacia_arriba(self):
+        c = cotiza("3", "USD", "BO")  # 3 × 0,015 = 0,045 → 0,05 (no 0,04)
+        self.assertEqual((c.cambio_usd, c.ruta(None).costo_total_usd), (D("0.05"), D("0.55")))
+
+    def test_referencia_del_banco_tradicional_no_cambia(self):
+        self.assertEqual(cotiza("200", "USD", "BO").referencia_costo_usd, D("21"))
 
 
 class ReglasTest(SimpleTestCase):

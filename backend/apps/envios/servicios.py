@@ -94,7 +94,10 @@ def cotizacion(destinatario: Destinatario, monto: Decimal, modo: str) -> tuple[C
     pais = destinatario.pais_id
     tasa = obtener_tasa(destinatario.moneda_id)
     texto, fecha = llega_bancaria(pais)
-    cot = cotizar_rutas(monto=monto, modo=modo, pais=pais, tasa=tasa, estado_red=estado_red(pais),
+    # M2: origen USD (tasa 1); M3 agrega moneda_origen. La tasa de destino es la de mercado, sin márgenes
+    # previos: el único margen lo aplica cotizar (MARGEN_CAMBIO).
+    cot = cotizar_rutas(monto=monto, modo=modo, pais=pais, tasa_origen=Decimal("1"), tasa_destino=tasa.referencia,
+                        moneda_origen="USD", estado_red=estado_red(pais),
                         hora_brasil=hora_brasil(), llega_bancaria=texto)
     return cot, fecha, tasa
 

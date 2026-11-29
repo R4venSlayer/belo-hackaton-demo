@@ -1,9 +1,21 @@
 """Cotización de un envío (docs/contratos_api.md §7.2; semántica de montos en docs/modelo_datos.md §3.7).
 
-- monto_usd = lo enviado SIN comisión; comision_usd aparte; el débito es la suma.
-- modo "envia": el monto está en USD; modo "recibe": el monto es lo que tiene que llegar en la moneda destino.
-- tasa = unidades de la moneda destino por cada USD enviado (tasa del proveedor menos su margen).
-Todo el dinero se calcula con Decimal. La tasa llega inyectada (apps.proveedor.tasas).
+Reglas de docs/PLAN_MULTIMONEDA.md, sección 3 (tasas en "unidades por 1 USD"; USD = 1):
+
+    tasa_mercado    = tasa_destino / tasa_origen
+    tasa_aplicada   = tasa_mercado × (1 − MARGEN_CAMBIO)   si origen ≠ destino; tasa_mercado si son iguales (DM4)
+    monto_destino   = monto_origen × tasa_aplicada        a los decimales de la moneda destino (tasa SIN redondear)
+    monto_usd       = monto_origen / tasa_origen          6 decimales (riesgo, resumen, perfil)
+    comision_origen = comision_usd × tasa_origen          a los decimales de la moneda origen (DM2)
+    debito_origen   = monto_origen + comision_origen
+    cambio_usd      = monto_usd × margen                  2 decimales, mitad hacia arriba
+    costo_total_usd = comision_usd + cambio_usd           por ruta
+
+- modo "envia": el monto está en la moneda de origen; modo "recibe": es lo que tiene que llegar en la moneda
+  destino, y monto_origen se redondea hacia arriba.
+- monto_usd = lo enviado SIN comisión; comision_usd aparte.
+- tasa = tasa_aplicada redondeada a 6 decimales (solo referencia: operacion.tasa_aplicada).
+Todo el dinero se calcula con Decimal. Las tasas llegan inyectadas (apps.proveedor.tasas, v_tasa_vigente).
 """
 from __future__ import annotations
 
@@ -14,8 +26,10 @@ from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from .paises import PAISES
 
 LIMITE_PIX_NOCTURNO_BRL = Decimal("1000")  # límite por defecto para personas, de 20 h a 6 h
-MARGEN = Decimal("0.005")  # margen del proveedor sobre la tasa de venta del dólar digital
+MARGEN_CAMBIO = Decimal("0.015")  # único margen de cambio (DM4); solo si la moneda de origen y la de destino difieren
 COMISION = {"dolar_digital_qr": Decimal("0.50"), "transferencia_bancaria": Decimal("4.00")}
+# Decimales por moneda (los de paises.py; USD 2 y USDT 6, como mandale.moneda)
+DECIMALES = {"USD": 2, "USDT": 6, **{p["moneda"]: p["decimales"] for p in PAISES.values()}}
 # Referencia del banco tradicional (supuesto del prototipo): fijo + diferencia de cambio
 BANCO_FIJO_USD = Decimal("15")
 BANCO_SPREAD = Decimal("0.03")
@@ -40,6 +54,9 @@ class Ruta:
     recomendada: bool = False
     disponible: bool = True
     avisos: list[dict] = field(default_factory=list)
+    comision_origen: Decimal = Decimal("0")  # la comisión en la moneda de origen
+    debito_origen: Decimal = Decimal("0")    # monto_origen + comision_origen: lo que sale de la cuenta
+    costo_total_usd: Decimal = Decimal("0")  # comision_usd + cambio_usd
 
 
 @dataclass
@@ -49,6 +66,11 @@ class Cotizacion:
     tasa: Decimal
     rutas: list[Ruta]
     referencia_costo_usd: Decimal
+    moneda_origen: str = "USD"
+    monto_origen: Decimal = Decimal("0")
+    tasa_mercado: Decimal = Decimal("0")
+    tasa_aplicada: Decimal = Decimal("0")  # sin redondear
+    cambio_usd: Decimal = Decimal("0")
 
     def ruta(self, nombre: str | None) -> Ruta | None:
         if nombre:
@@ -65,18 +87,23 @@ def es_noche_pix(hora: int) -> bool:
 
 
 def cotizar(
-    *, monto: Decimal, modo: str, pais: str, tasa: Tasa, estado_red: str = "ok", hora_brasil: int | None = None,
-    llega_bancaria: str = "1 día hábil",
+    *, monto: Decimal, modo: str, pais: str, tasa_origen: Decimal, tasa_destino: Decimal, moneda_origen: str = "USD",
+    estado_red: str = "ok", hora_brasil: int | None = None, llega_bancaria: str = "1 día hábil",
 ) -> Cotizacion:
     p = PAISES[pais]
-    dec = p["decimales"]
-    tasa_neta = q(tasa.conversion * (1 - MARGEN), 6)
+    dec, dec_origen = p["decimales"], DECIMALES[moneda_origen]
+    tasa_origen, tasa_destino = Decimal(tasa_origen), Decimal(tasa_destino)
+    tasa_mercado = tasa_destino / tasa_origen
+    margen = MARGEN_CAMBIO if moneda_origen != p["moneda"] else Decimal("0")
+    tasa_aplicada = tasa_mercado * (1 - margen)
     if modo == "recibe":
-        monto_usd = q(monto / tasa_neta, 2, ROUND_CEILING)  # hacia arriba: que llegue al menos lo pedido
         monto_destino = q(monto, dec)
+        monto_origen = q(monto_destino / tasa_aplicada, dec_origen, ROUND_CEILING)  # que llegue al menos lo pedido
     else:
-        monto_usd = q(monto)
-        monto_destino = q(monto_usd * tasa_neta, dec)
+        monto_origen = q(monto, dec_origen)
+        monto_destino = q(monto_origen * tasa_aplicada, dec)
+    monto_usd = q(monto_origen / tasa_origen, 6)
+    cambio_usd = q(monto_usd * margen, 2)
 
     qr = Ruta("dolar_digital_qr", COMISION["dolar_digital_qr"], monto_destino,
               "segundos" if p["eta_segundos"] < 60 else "minutos")
@@ -92,7 +119,13 @@ def cotizar(
         qr.avisos.append({"codigo": "limite_pix_nocturno",
                           "texto": "De 20 h a 6 h muchos bancos en Brasil limitan cada Pix a R$ 1.000. Envíalo desde las 6:00 o divídelo."})
     for r in (qr, banco):
+        r.comision_origen = q(r.comision_usd * tasa_origen, dec_origen)
+        r.debito_origen = monto_origen + r.comision_origen
+        r.costo_total_usd = r.comision_usd + cambio_usd
+    for r in (qr, banco):
         if r.disponible:
             r.recomendada = True  # la más barata disponible (las rutas están ordenadas por comisión)
             break
-    return Cotizacion(monto_usd, p["moneda"], tasa_neta, [qr, banco], q(BANCO_FIJO_USD + monto_usd * BANCO_SPREAD))
+    return Cotizacion(monto_usd, p["moneda"], q(tasa_aplicada, 6), [qr, banco], q(BANCO_FIJO_USD + monto_usd * BANCO_SPREAD),
+                      moneda_origen=moneda_origen, monto_origen=monto_origen, tasa_mercado=tasa_mercado,
+                      tasa_aplicada=tasa_aplicada, cambio_usd=cambio_usd)

@@ -75,7 +75,7 @@ class MercadoTest(TestCase):
     def test_si_criptoya_cae_usa_referencia(self, _m):
         t = tasas.obtener_tasa("BRL")
         self.assertEqual(t.referencia, Decimal("5.58"))
-        self.assertEqual(t.conversion, Decimal("5.58") * Decimal("0.99"))
+        self.assertEqual(t.conversion, Decimal("5.58"))  # sin margen: el único lo aplica la cotización (M2)
         self.assertIn("ExchangeRate-API", t.fuente)
 
     @override_settings(TASAS_EN_VIVO=True)
