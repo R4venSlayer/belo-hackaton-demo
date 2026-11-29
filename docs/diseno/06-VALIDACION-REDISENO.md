@@ -73,6 +73,8 @@ En `evidencia/rediseno-2026-11-28/`:
 | `14-libreta.png` | Destinatarios | búsqueda, historial y alta |
 | `15-detalle-destinatario.png` | Detalle | identidad, totales del año y envío |
 | `16-radar-local.png` | Radar local | veredicto real sin Gemini y fuente "reglas locales" |
+| `17-inicio-sin-conexion.png` | Sin conexión | shell de la PWA + último saldo y ahorro sellados |
+| `18-ajustes-aplicacion.png` | Aplicación | instalar PWA y explicar el modo sin conexión |
 
 El veredicto de Radar ya funciona con la regla local: `POST /api/ia/analizar-estafa` responde
 `200` con `fuente: "local"` cuando Gemini no está configurado. La captura `16-radar-local.png`
@@ -129,12 +131,10 @@ y 3 cambios de pestaña → **85 puntos**; pausa 14:58 → cancelar → **“Pro
 Radar con **veredicto local** y fuente visible. La semilla muestra **41,00 USD** de ahorro del mes
 en Inicio antes de empezar.
 
-## 7. Pendientes (no son de frontend)
+## 7. Alcance cerrado
 
-| Tarjeta | Qué falta | Dueño |
-|---|---|---|
-| MND-025 | Pruebas de la máquina de estados del envío (el formato ya está cubierto) | Frontend |
-| MND-035 | `offline.html` + último estado sellado; el banner en sesión ya existe | Frontend |
+Sin tarjetas abiertas. MND-025 (decisiones del envío) y MND-035 (arranque sin conexión con
+último estado) quedaron cerradas en este ciclo; el detalle está en §8.
 
 **Nota de integración:** el `main` local tiene commits de infraestructura sin subir (`77fa2ba`,
 `4988e9f`) que tocan `App.tsx` y `style.css`. La pista de acceso del jurado ya se portó a esta rama
@@ -143,7 +143,20 @@ login y el resto de la UI.
 
 ---
 
-## 8. Cómo reproducir
+## 8. Sin conexión, instalación y operación
+
+- **Arranque sin conexión:** el service worker ya servía el shell; la app ahora detecta
+  `navigator.onLine` antes de renovar sesión y muestra `OfflineStart` con el último saldo y
+  ahorro guardados (sello de hora). Al volver la red, renueva y entra sola. Validado con
+  Playwright en 390 y 360, axe 0 y recuperación automática.
+- **Instalación:** panel "Aplicación" en Perfil con `beforeinstallprompt` y fallback para iOS
+  ("Añadir a pantalla de inicio").
+- **Operación:** `infra/verificar_demo.sh` valida contenedores, API local/pública, manifest,
+  `share_target`, `sw.js` sin caché y LaunchAgent del túnel. `db/herramientas/reiniciar_demo.sh`
+  restaura `respaldos/semilla.dump` y corre los 6 chequeos del libro mayor; el bot es opcional.
+  Runbook completo en [`OPERACION_DEMO.md`](../OPERACION_DEMO.md).
+
+## 9. Cómo reproducir
 
 ```bash
 cd frontend

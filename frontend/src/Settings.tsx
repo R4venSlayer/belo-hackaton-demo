@@ -3,6 +3,7 @@ import { api, date, message, User } from "./api";
 import { Notice } from "./App";
 import { countryName, time } from "./formato";
 import type { Tema } from "./tema";
+import { useInstall } from "./useInstall";
 
 // §5.8 preferencias y §8.1, 8.2, 8.4 vinculación de Telegram.
 type Prefs = { ocultar_montos_telegram: boolean; umbral_alerta_usd: number | null; idioma: string };
@@ -27,6 +28,7 @@ export function Settings({
     [error, setError] = useState(""),
     [saved, setSaved] = useState(""),
     [now, setNow] = useState(Date.now());
+  const instalar = useInstall();
   async function load() {
     const [p, t] = await Promise.all([api<Prefs>("/me/preferencias"), api<Link>("/telegram/estado")]);
     setPrefs(p);
@@ -211,6 +213,24 @@ export function Settings({
             ))}
           </div>
           <small>Auto sigue el tema del teléfono.</small>
+        </section>
+        <section className="panel">
+          <h2>Aplicación</h2>
+          {instalar.instalada ? (
+            <p>Mándale ya está instalada en este teléfono.</p>
+          ) : instalar.puede ? (
+            <button className="primary" onClick={() => void instalar.instalar()}>
+              Instalar Mándale
+            </button>
+          ) : (
+            <p>
+              Para instalarla, abre el menú del navegador y elige “Añadir a
+              pantalla de inicio”.
+            </p>
+          )}
+          <small>
+            La app abre sin conexión y te muestra tu último saldo conocido.
+          </small>
         </section>
         <section className="panel">
           <h2>Preferencias</h2>

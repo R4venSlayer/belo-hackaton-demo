@@ -20,6 +20,7 @@ import {
 import type { MessageDraft } from "./ClipboardAction";
 import { Icon } from "./iconos";
 import { Countdown, RiskPanel } from "./Risk";
+import { decisiones } from "./envio";
 import { useOnline } from "./useOnline";
 import { amountInput, countryName, dateTime, rate, time } from "./formato";
 import { Notice, Status } from "./App";
@@ -964,17 +965,12 @@ export function Tracking({ id, user }: { id: string; user: User }) {
   }
   const pending = op?.estado === "pendiente",
     paused = op?.estado === "pausada",
-    opciones = op?.riesgo?.opciones || [],
+    acciones = decisiones(op, now),
     parcialMax = op?.riesgo?.monto_parcial_max_usd ?? 0,
-    canConfirm =
-      opciones.includes("confirmar") ||
-      (paused &&
-        op?.disponible_desde &&
-        now >= Date.parse(op.disponible_desde)),
-    canWait = pending && opciones.includes("esperar"),
-    canPartial =
-      (pending || paused) && opciones.includes("parcial") && parcialMax > 0,
-    needsPurpose = pending && Boolean(op?.riesgo?.pedir_proposito);
+    canConfirm = acciones.includes("confirmar"),
+    canWait = acciones.includes("esperar"),
+    canPartial = acciones.includes("parcial"),
+    needsPurpose = acciones.includes("proposito");
   return (
     <>
       <Back onClick={() => go("/")} />

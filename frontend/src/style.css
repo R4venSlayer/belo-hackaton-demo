@@ -2681,3 +2681,54 @@ textarea {
   min-height: 44px;
   color: var(--tinta-900);
 }
+
+/* Arranque sin conexión: shell de la PWA + último estado conocido */
+.offlineStart {
+  display: grid;
+  place-items: center;
+  min-height: calc(100svh - 120px);
+  padding: var(--e-5) 0;
+}
+.offlinePanel {
+  width: 100%;
+  max-width: 420px;
+  display: grid;
+  gap: var(--e-3);
+  padding: var(--e-6);
+  border: 1px solid var(--linea);
+  border-radius: var(--r-sheet);
+  background: var(--superficie);
+}
+.offlinePanel h1 {
+  margin: 0;
+  font-family: var(--fuente-display);
+  font-size: 2rem;
+  font-weight: 600;
+}
+.offlineSnapshot {
+  display: grid;
+  gap: 2px;
+  padding: var(--e-4);
+  border-radius: var(--r-input);
+  background: var(--tinte-neutro);
+}
+.offlineSnapshot span,
+.offlineSnapshot small {
+  color: var(--tinta-600);
+  font-size: var(--t-body-s);
+}
+.offlineSnapshot strong {
+  font-family: var(--fuente-display);
+  font-size: 2rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.offlinePanel p {
+  margin: 0;
+  color: var(--tinta-600);
+  font-size: var(--t-body-s);
+}
+.offlineFoot {
+  color: var(--tinta-600);
+  font-size: var(--t-label);
+}

@@ -15,7 +15,7 @@ import {
 } from "./api";
 import { Chat } from "./Chat";
 import { Contacts } from "./Contacts";
-import { month as mesLabel, percent, rate, setPais, time } from "./formato";
+import { dateTime, month as mesLabel, percent, rate, setPais, time } from "./formato";
 import { Icon, type IconName } from "./iconos";
 import { Money } from "./Money";
 import { Safety } from "./Safety";
@@ -23,6 +23,7 @@ import { Settings } from "./Settings";
 import { Sk, SkeletonRows } from "./Skeleton";
 import { aplicarTema, temaGuardado, type Tema } from "./tema";
 import { useOnline } from "./useOnline";
+import { guardarUltimo, leerUltimo } from "./ultimo";
 import { Send, Tracking } from "./Transfer";
 import "./tokens.css";
 import "./style.css";
@@ -224,6 +225,44 @@ function Entry({ done }: { done: () => Promise<void> }) {
     </section>
   );
 }
+function OfflineStart({ onRetry }: { onRetry: () => void }) {
+  const [snap] = useState(() => leerUltimo());
+  return (
+    <section className="offlineStart">
+      <div className="offlinePanel">
+        <div className="kicker">Sin conexión</div>
+        <h1>Tu dinero sigue acá.</h1>
+        {snap?.saldo !== undefined ? (
+          <div className="offlineSnapshot">
+            <span>Último saldo conocido</span>
+            <strong>{money(snap.saldo, "USD")}</strong>
+            <small>Datos de {dateTime(snap.fecha)}</small>
+            {snap.ahorro !== undefined && (
+              <small className="up">
+                Ahorro vs banco este mes: {money(snap.ahorro, "USD")}
+              </small>
+            )}
+          </div>
+        ) : (
+          <p>
+            No pudimos cargar tu billetera. Vuelve a intentar cuando tengas
+            internet.
+          </p>
+        )}
+        <p>
+          Sin red no se puede enviar ni confirmar. Cuando vuelvas, tus datos se
+          actualizan solos.
+        </p>
+        <button className="primary" onClick={onRetry}>
+          Volver a intentar
+        </button>
+        <small className="offlineFoot">
+          Entorno de simulación · Sin dinero real
+        </small>
+      </div>
+    </section>
+  );
+}
 type Row = {
   id: string;
   fecha: string;
@@ -313,7 +352,10 @@ function Home({
       api<{ alertas: Alerta[] }>("/me/alertas").catch(() => null),
     ]).then(([m, d, r, a]) => {
       if (!live) return;
-      if (m) setResumen(m);
+      if (m) {
+        setResumen(m);
+        guardarUltimo({ ahorro: m.ahorro_banco_usd, mes: m.mes });
+      }
       if (d) setDestinos(d.destinatarios);
       if (r) setRendimiento(r);
       if (a) setAlertas(a.alertas);
@@ -336,7 +378,9 @@ function Home({
         api<{ movimientos: Row[] }>("/me/movimientos?tipo=envio&limite=4"),
       ]);
       if (live) {
-        setBalance(s.cuentas.find((x) => x.moneda === "USD")?.saldo);
+        const saldoUsd = s.cuentas.find((x) => x.moneda === "USD")?.saldo;
+        setBalance(saldoUsd);
+        if (saldoUsd !== undefined) guardarUltimo({ saldo: saldoUsd });
         setCuentas(s.cuentas);
         const primeraTasa = Object.entries(s.tasa_usada || {})[0];
         if (primeraTasa) setTasa(primeraTasa as [string, number]);
@@ -583,6 +627,7 @@ export default function App() {
   const online = useOnline();
   const [lastSeen, setLastSeen] = useState(() => new Date());
   const [tema, setTema] = useState<Tema>(() => temaGuardado());
+  const wasOffline = useRef(typeof navigator !== "undefined" && !navigator.onLine);
   const chatButton = useRef<HTMLButtonElement>(null);
   const wasChatOpen = useRef(false);
   const [path, setPath] = useState(() => {
@@ -598,11 +643,16 @@ export default function App() {
     const found = await api<User>("/me");
     // El formato de dinero y fecha sigue al país de la persona, no a es-CO.
     setPais(found.pais);
+    guardarUltimo({ nombre: found.nombre });
     setUser(found);
   }
   async function start() {
     setError("");
     setReady(false);
+    if (!navigator.onLine) {
+      setReady(true);
+      return;
+    }
     try {
       if (await renew()) await identify();
     } catch (e) {
@@ -656,6 +706,16 @@ export default function App() {
   }, [path, user]);
   useEffect(() => {
     if (online) setLastSeen(new Date());
+  }, [online]);
+  useEffect(() => {
+    if (!online) {
+      wasOffline.current = true;
+      return;
+    }
+    if (wasOffline.current) {
+      wasOffline.current = false;
+      void start();
+    }
   }, [online]);
   useEffect(() => {
     aplicarTema(tema);
@@ -750,7 +810,11 @@ export default function App() {
         {!ready ? (
           <p role="status">Abriendo tu billetera…</p>
         ) : !user ? (
-          <Entry done={identify} />
+          !online ? (
+            <OfflineStart onRetry={() => void start()} />
+          ) : (
+            <Entry done={identify} />
+          )
         ) : path === "/enviar" || (path === "/enviar/mensaje" && draft) ? (
           <Send key={path + location.search} user={user} draft={draft} />
         ) : path === "/destinatarios" ? (

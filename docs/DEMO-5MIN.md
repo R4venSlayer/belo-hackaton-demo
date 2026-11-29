@@ -8,8 +8,10 @@
 
 - Abrir la URL en el teléfono, instalarla o dejarla en el navegador a 390 px.
 - Verificar `/api/salud` y que el login muestre la pista de la contraseña.
+- `sh infra/verificar_demo.sh` debe terminar en `DEMO LISTA` (contenedores, API, PWA, túnel).
 - Dejar la app en **Inicio** y el teléfono conectado a corriente.
 - Plan B: `http://localhost:8095` en el Mac y la captura del comprobante ya preparada.
+- Si se ensayó antes: `sh db/herramientas/reiniciar_demo.sh` deja la semilla limpia.
 - Plan B de Radar: el botón **Pegar** o los ejemplos de un toque.
 
 ## Guion (5 minutos, 7 pasos)
