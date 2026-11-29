@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, date, message, money } from "./api";
+import type { Loan } from "./Credit";
+import type { Holdings } from "./Invest";
 import { Notice } from "./App";
 import { Line } from "./Transfer";
 
@@ -55,6 +57,9 @@ const categories: Record<string, string> = {
   suscripciones: "Suscripciones",
   ingresos: "Ingresos",
   conversion: "Conversión",
+  conversiones: "Conversiones",
+  credito: "Crédito",
+  inversiones: "Inversiones",
 };
 const label = (c: string) => categories[c] || c.charAt(0).toUpperCase() + c.slice(1);
 const thisMonth = () => new Date().toISOString().slice(0, 7);
@@ -98,7 +103,16 @@ export function Money() {
     [moves, setMoves] = useState<Movement[]>([]),
     [cursor, setCursor] = useState<string | null>(null),
     [error, setError] = useState(""),
-    [retry, setRetry] = useState(0);
+    [retry, setRetry] = useState(0),
+    [loans, setLoans] = useState<Loan[]>([]),
+    [invest, setInvest] = useState<Holdings>();
+  useEffect(() => {
+    // Deuda e inversiones (§13, §14): no son cuentas, se muestran aparte del saldo
+    Promise.allSettled([api<{ creditos: Loan[] }>("/creditos"), api<Holdings>("/me/inversiones")]).then(([c, i]) => {
+      setLoans(c.status === "fulfilled" ? c.value.creditos.filter((l) => l.estado === "vigente" || l.estado === "en_mora") : []);
+      setInvest(i.status === "fulfilled" ? i.value : undefined);
+    });
+  }, [retry]);
   useEffect(() => {
     let live = true;
     setError("");
@@ -171,6 +185,23 @@ export function Money() {
               </small>
             ))}
         </section>
+        {(loans.length > 0 || (invest && (invest.total_usd > 0 || invest.por_liquidar_usd > 0))) && (
+          <section className="panel">
+            <h2>Deuda e inversiones</h2>
+            {loans.map((l) => (
+              <Line
+                key={l.id}
+                name={"Deuda · crédito " + l.producto + (l.estado === "en_mora" ? " (en mora)" : "")}
+                value={"− " + money(l.saldo_capital, l.moneda)}
+              />
+            ))}
+            {invest && invest.total_usd > 0 && <Line name="Inversiones (valorización)" value={money(invest.total_usd, "USD")} />}
+            {invest && invest.por_liquidar_usd > 0 && (
+              <Line name="Rescates por liquidar" value={money(invest.por_liquidar_usd, "USD")} />
+            )}
+            <small>La deuda y las inversiones no están en tu saldo disponible.</small>
+          </section>
+        )}
         {alerts.length > 0 && (
           <section className="panel alert-card">
             <h2>Alertas</h2>

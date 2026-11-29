@@ -1004,3 +1004,211 @@ nav {
 .bubble.me li {
   color: white;
 }
+
+/* Crédito e inversiones (§13, §14) */
+.pill {
+  display: inline-block;
+  padding: 0.2rem 0.6rem;
+  border-radius: 99px;
+  font-size: 0.8rem;
+  font-weight: 650;
+  background: var(--lav);
+  color: var(--violet);
+}
+.pill.vigente {
+  background: #e7f6ee;
+  color: #17784a;
+}
+.pill.en_mora {
+  background: #fdecea;
+  color: #b3261e;
+}
+.pill.cancelado,
+.pill.arrepentido {
+  background: #eeeef2;
+  color: var(--muted);
+}
+.panel h3 {
+  margin: 1rem 0 0.4rem;
+  font-size: 1rem;
+}
+.tips {
+  margin: 0;
+  padding-left: 1.1rem;
+  color: #33364e;
+}
+.tips li {
+  margin: 0.25rem 0;
+}
+.consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  font-weight: 500;
+}
+.consent input {
+  margin-top: 0.2rem;
+  flex: none;
+}
+.consent.warn {
+  background: #fff6e5;
+  border: 1px solid #f1d39a;
+  border-radius: 10px;
+  padding: 0.7rem;
+}
+.stats.terms {
+  margin: 1rem 0;
+}
+.stats.terms strong {
+  font-size: 1.2rem;
+}
+.schedule {
+  margin-top: 0.9rem;
+}
+.schedule summary {
+  cursor: pointer;
+  color: var(--violet);
+  font-weight: 650;
+}
+.tableWrap {
+  overflow-x: auto;
+}
+.schedule table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 0.6rem;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+.schedule th,
+.schedule td {
+  text-align: right;
+  padding: 0.35rem 0.45rem;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.schedule th:first-child,
+.schedule td:first-child,
+.schedule th:nth-child(2),
+.schedule td:nth-child(2) {
+  text-align: left;
+}
+.schedule tr.pagada td {
+  color: var(--muted);
+}
+.schedule tr.vencida td {
+  color: #b3261e;
+}
+.loan.en_mora {
+  border-color: #f3b8b2;
+}
+.loanActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+  margin-top: 0.75rem;
+}
+.loanActions .amount {
+  display: flex;
+  gap: 0.4rem;
+  margin: 0;
+}
+.loanActions .amount input {
+  width: 9.5rem;
+}
+input[type="range"] {
+  width: 100%;
+  accent-color: var(--violet);
+}
+.panel select {
+  font: inherit;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.5rem 0.6rem;
+  background: white;
+}
+.funds {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+.fund.open {
+  grid-column: 1 / -1;
+}
+.fund .stats {
+  margin: 0.75rem 0 0;
+}
+.risk {
+  display: inline-flex;
+  gap: 3px;
+}
+.risk i {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: var(--line);
+}
+.risk i.on {
+  background: var(--violet);
+}
+.orderForm {
+  border-top: 1px solid var(--line);
+  margin-top: 1rem;
+  padding-top: 0.5rem;
+}
+.toggle {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  margin-top: 0.5rem;
+}
+.toggle button {
+  border: none;
+  border-radius: 0;
+  padding: 0.5rem 1rem;
+}
+.toggle button.active {
+  background: var(--violet);
+  color: white;
+}
+.products {
+  margin-top: 1rem;
+}
+.panel.product {
+  display: grid;
+  gap: 0.3rem;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+.panel.product strong {
+  font-size: 1.1rem;
+}
+.panel.product small {
+  color: var(--muted);
+}
+.panel.product.en_mora {
+  border-color: #f3b8b2;
+}
+.line {
+  gap: 0.75rem;
+}
+.line strong {
+  flex: none;
+}
+.consent input[type="checkbox"] {
+  width: 1.1rem;
+  height: 1.1rem;
+  padding: 0;
+  accent-color: var(--violet);
+}
+.consent span {
+  flex: 1;
+}
+input[type="range"] {
+  border: none;
+  padding: 0;
+}

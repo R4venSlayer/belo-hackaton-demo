@@ -17,6 +17,8 @@ import {
   User,
 } from "./api";
 import { Chat } from "./Chat";
+import { Credit, type Loan, type Profile } from "./Credit";
+import { Invest, type Holdings } from "./Invest";
 import { Money } from "./Money";
 import { Safety } from "./Safety";
 import { Settings } from "./Settings";
@@ -261,6 +263,25 @@ function Home({
       nextLock.current = false;
     }
   }
+  // Tarjetas de crédito e inversiones (§13, §14): solo lectura, las cifras vienen del backend
+  const [credit, setCredit] = useState<{ profile?: Profile; loan?: Loan; invest?: Holdings }>({});
+  useEffect(() => {
+    if (all) return;
+    Promise.allSettled([
+      api<Profile>("/credito/perfil"),
+      api<{ creditos: Loan[] }>("/creditos"),
+      api<Holdings>("/me/inversiones"),
+    ]).then(([p, c, i]) =>
+      setCredit({
+        profile: p.status === "fulfilled" ? p.value : undefined,
+        loan:
+          c.status === "fulfilled"
+            ? c.value.creditos.find((x) => x.estado === "vigente" || x.estado === "en_mora")
+            : undefined,
+        invest: i.status === "fulfilled" ? i.value : undefined,
+      }),
+    );
+  }, [user.id, all, retry]);
   const pending = paused.length
     ? null
     : rows.find((x) => x.op.estado === "pendiente");
@@ -297,6 +318,53 @@ function Home({
             ? ": " + money(paused[0].monto_origen, paused[0].moneda_origen) + " a " + paused[0].destinatario.alias
             : ""}
         </button>
+      )}
+      {!all && (credit.profile || credit.loan || credit.invest) && (
+        <div className="cards products">
+          {credit.loan ? (
+            <button className={"panel product " + credit.loan.estado} onClick={() => go("/credito")}>
+              <span className="kicker">Tu crédito</span>
+              {credit.loan.estado === "en_mora" ? (
+                <strong className="down">
+                  Cuota vencida: {money(credit.loan.deuda_vencida, credit.loan.moneda)}
+                </strong>
+              ) : (
+                <strong>
+                  Próxima cuota:{" "}
+                  {credit.loan.proxima_cuota
+                    ? money(credit.loan.proxima_cuota.total, credit.loan.moneda) +
+                      " · " +
+                      date(credit.loan.proxima_cuota.vencimiento + "T12:00:00Z")
+                    : "—"}
+                </strong>
+              )}
+              <small>Saldo {money(credit.loan.saldo_capital, credit.loan.moneda)} ›</small>
+            </button>
+          ) : (
+            credit.profile && (
+              <button className="panel product" onClick={() => go("/credito")}>
+                <span className="kicker">Crédito</span>
+                <strong>
+                  {credit.profile.limite > 0
+                    ? "Te prestamos hasta " + money(credit.profile.limite, credit.profile.moneda)
+                    : "Mira cómo construir tu historial"}
+                </strong>
+                <small>Sin historial bancario: usamos tu actividad en Mándale ›</small>
+              </button>
+            )
+          )}
+          {credit.invest && (
+            <button className="panel product" onClick={() => go("/inversiones")}>
+              <span className="kicker">Inversiones</span>
+              <strong>
+                {credit.invest.total_usd > 0 || credit.invest.ordenes_pendientes.length
+                  ? money(credit.invest.total_usd, "USD") + " invertidos"
+                  : "Invierte desde 1 USD"}
+              </strong>
+              <small>Fondos en dólares, con liquidez desde el mismo día ›</small>
+            </button>
+          )}
+        </div>
       )}
       {pending && (
         <button className="resume" onClick={() => go("/envios/" + pending.id)}>
@@ -422,6 +490,8 @@ export default function App() {
                 ["/enviar", "Enviar"],
                 ["/historial", "Historial"],
                 ["/dinero", "Mi dinero"],
+                ["/credito", "Crédito"],
+                ["/inversiones", "Inversiones"],
                 ["/seguridad", "¿Es estafa?"],
                 ["/ajustes", "Ajustes"],
               ].map(([href, label]) => (
@@ -460,6 +530,10 @@ export default function App() {
           <Send key={path + location.search} user={user} draft={draft} />
         ) : path === "/dinero" ? (
           <Money />
+        ) : path === "/credito" ? (
+          <Credit />
+        ) : path === "/inversiones" ? (
+          <Invest />
         ) : path === "/seguridad" ? (
           <Safety />
         ) : path === "/ajustes" ? (

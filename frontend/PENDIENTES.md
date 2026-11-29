@@ -15,3 +15,16 @@
 - Pantallas nuevas: "Mi dinero" (§5.1–5.7), "¿Es estafa?" (§9.2, con respaldo propio ante `503`) y "Ajustes" (§5.8 y Telegram §8.1, 8.2, 8.4).
 - La cotización muestra el ahorro frente a `referencia_banco_tradicional`, que es un supuesto del prototipo.
 - Pendiente: verificar el registro del service worker en un navegador normal; el navegador integrado de pruebas lo rechaza aunque `/sw.js` responde 200.
+
+## Crédito e inversiones (fase C3)
+
+- **Pantallas nuevas**:
+  - "Crédito" (`/credito`, contrato §13): perfil con factores y cómo mejorar, simulador (monto y plazo, con CFT y cronograma), oferta firme con consentimiento explícito, y mis créditos (pagar cuota, adelantar, cancelar, arrepentimiento, débito automático).
+  - "Inversiones" (`/inversiones`, §14): catálogo con riesgo, rendimiento y compatibilidad con el perfil; gráfico del valor cuota; simulación de cada orden con fechas y comisión; advertencia obligatoria fuera del perfil; posiciones y órdenes en curso.
+- **Tarjetas**: Inicio muestra una de crédito (límite, próxima cuota o cuota vencida) y una de inversiones. "Mi dinero" muestra la deuda y la valorización aparte del saldo.
+- **Cifras**: la PWA no calcula nada. Cada operación usa una `clave_idempotencia` nueva por intento.
+- **Verificado en el navegador** con Valeria:
+  - Inicio, perfil, simulador, oferta firme (el botón de aceptar se habilita solo con el consentimiento), cronograma y vista en celular.
+  - Catálogo, gráfico y simulación de inversiones, con la advertencia de perfil.
+- **Sin verificar en el navegador**: aceptar el crédito y las órdenes reales. Habrían movido el saldo de la demo; los flujos están cubiertos por las pruebas del backend. Tampoco se vieron las vistas de Martín (en mora) y Rosa (constructor): hace falta iniciar sesión con esas cuentas.
+- **Pendiente para C4**: el asistente todavía no conoce las pantallas `credito` e `inversiones`.
