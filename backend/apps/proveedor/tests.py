@@ -49,16 +49,28 @@ class MercadoTest(TestCase):
         self.assertEqual(r["exchanges"], 3)
         self.assertLessEqual(Decimal(r["conversion"]), Decimal(r["referencia"]))
 
+    @override_settings(TASAS_EN_VIVO=True)
     @patch("apps.proveedor.integraciones.mercado.obtener_json", side_effect=red_simulada({"criptoya": CRIPTOYA}))
-    def test_tasa_en_vivo_se_registra_en_tasa_cambio(self, _m):
-        antes = TasaCambio.objects.filter(moneda_id="ARS", fuente="criptoya").count()
+    def test_tasa_en_vivo_no_se_guarda_en_tasa_cambio(self, _m):
+        """A1: la tasa en vivo queda solo en la caché del proveedor; mandale.tasa_cambio no cambia."""
+        antes = TasaCambio.objects.count()
         t = tasas.obtener_tasa("ARS")
         self.assertTrue(t.en_vivo)
         self.assertIn("USDT", t.fuente)
-        self.assertEqual(TasaCambio.objects.filter(moneda_id="ARS", fuente="criptoya").count(), antes + 1)
-        tasas.obtener_tasa("ARS")  # segunda vez: sale de la caché, no se vuelve a registrar
-        self.assertEqual(TasaCambio.objects.filter(moneda_id="ARS", fuente="criptoya").count(), antes + 1)
+        tasas.obtener_tasa("ARS")  # segunda vez: sale de la caché
+        self.assertEqual(TasaCambio.objects.count(), antes)
 
+    @patch("apps.proveedor.integraciones.mercado.obtener_json", side_effect=red_simulada({"criptoya": CRIPTOYA}))
+    def test_sin_tasas_en_vivo_usa_la_ultima_de_la_base(self, red):
+        """A1 y D1: con TASAS_EN_VIVO=false (por defecto) no se consulta el mercado y la tasa es la última de la
+        serie (30-11-2026, 1400 ARS), sin compararla con la fecha actual."""
+        t = tasas.obtener_tasa("ARS")
+        red.assert_not_called()
+        self.assertFalse(t.en_vivo)
+        self.assertEqual(t.referencia, Decimal("1400"))
+        self.assertIn("Última tasa guardada", t.fuente)
+
+    @override_settings(TASAS_EN_VIVO=True)
     @patch("apps.proveedor.integraciones.mercado.obtener_json", side_effect=red_simulada({"open.er-api": ERAPI}))
     def test_si_criptoya_cae_usa_referencia(self, _m):
         t = tasas.obtener_tasa("BRL")
@@ -66,6 +78,7 @@ class MercadoTest(TestCase):
         self.assertEqual(t.conversion, Decimal("5.58") * Decimal("0.99"))
         self.assertIn("ExchangeRate-API", t.fuente)
 
+    @override_settings(TASAS_EN_VIVO=True)
     @patch("apps.proveedor.integraciones.mercado.obtener_json", side_effect=red_simulada({}))
     def test_sin_red_usa_la_tasa_vigente_de_la_base(self, _m):
         t = tasas.obtener_tasa("BOB")  # la semilla trae tasas simuladas de BOB

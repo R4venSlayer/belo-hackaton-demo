@@ -171,6 +171,8 @@ TEST_RUNNER = "config.test_runner.RunnerConEsquemaMandale"
 # Servicios externos (fase 2): tiempo máximo por llamada y vigencia de la caché.
 INTEGRACIONES_TIMEOUT = float(os.environ.get("INTEGRACIONES_TIMEOUT", "6"))
 INTEGRACIONES_OFFLINE = os.environ.get("INTEGRACIONES_OFFLINE", "false").lower() == "true"
+# false (por defecto): cotizar con la tasa de la base (cifras de la demo fijas). true: tasa en vivo, sin guardarla (A1)
+TASAS_EN_VIVO = os.environ.get("TASAS_EN_VIVO", "false").lower() == "true"
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN")
 BOT_USERNAME = os.environ.get("BOT_USERNAME", "MandaleBot")
 

@@ -87,3 +87,26 @@ Suite completa: 54 pruebas, **51 pasan y 3 fallan** (las de A1 y A2, como se esp
   paso 1.2 hay que cambiarla para que verifique que la tasa en vivo **no** se guarda.
 - El mercado se simula parcheando `apps.proveedor.integraciones.mercado.obtener_json`. El resto de las
   integraciones sigue con `INTEGRACIONES_OFFLINE=True`, así que no se llama a internet.
+
+### Paso 1.2: A1 resuelto, tasas de la demo deterministas (29-11-2026)
+
+- `apps/proveedor/tasas.py`: las tasas en vivo **ya no se escriben** en `mandale.tasa_cambio` (se borró `_registrar`);
+  quedan solo en la caché del proveedor. La tasa de la base es la última de la serie, sin `vigente_desde <= ahora`
+  (D1, misma regla que `v_tasa_vigente`).
+- Nueva variable `TASAS_EN_VIVO` (por defecto `false`, en `settings.py` y `infra/env/app.env.example`):
+  - con `false`, la cotización usa la tasa de la base y no consulta el mercado;
+  - con `true`, usa CriptoYa → ExchangeRate-API → base, y lo indica en `fuente_tasa` sin guardarla.
+- Márgenes sin cambios (`SPREAD_SIN_MERCADO`, `MARGEN`): van en M2 de `docs/PLAN_MULTIMONEDA.md`.
+
+| Prueba | Antes | Ahora |
+|---|---|---|
+| `gestion`: `test_a1_cotizar_no_registra_la_tasa_en_vivo_en_tasa_cambio` | ❌ | ✅ |
+| `gestion`: `test_a1_cotizar_en_pesos_no_cambia_saldo_ni_rendimiento` | ❌ | ✅ |
+| `proveedor`: `test_tasa_en_vivo_se_registra_en_tasa_cambio` → `test_tasa_en_vivo_no_se_guarda_en_tasa_cambio` | exigía guardar | ✅ exige no guardar |
+| `proveedor`: `test_sin_tasas_en_vivo_usa_la_ultima_de_la_base` (nueva: sin red y ARS 1400) | — | ✅ |
+| `gestion`: `test_a2_resumen_sin_mes_en_diciembre_devuelve_noviembre` | ❌ | ❌ (paso 1.3) |
+
+- Las dos pruebas de A1 ahora llevan `@override_settings(TASAS_EN_VIVO=True)`: el caso que protegen es cotizar con el
+  mercado en vivo. `test_si_criptoya_cae_usa_referencia` y `test_sin_red_usa_la_tasa_vigente_de_la_base` también,
+  porque prueban la cadena en vivo.
+- Suite: backend 59 pruebas, 58 pasan y 1 falla (A2, esperado); `db/` 186 en verde.

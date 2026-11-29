@@ -1,16 +1,21 @@
-"""Tasas de conversión del dólar digital (USDT) a moneda local, con cadena de respaldo.
+"""Tasas de conversión del dólar digital (USDT) a moneda local.
 
-Orden: CriptoYa (precio real de USDT por exchange) → ExchangeRate-API (referencia de mercado)
-→ tasa vigente en mandale.tasa_cambio → valores fijos. La cotización indica la fuente y si es en vivo.
-Las tasas en vivo se guardan en mandale.tasa_cambio (como mucho una cada 10 minutos por moneda).
+- TASAS_EN_VIVO=false (por defecto): la tasa de la base, la misma de v_tasa_vigente (docs/DECISIONES.md D1: la última
+  de la serie, sin compararla con la fecha actual). Así las cifras de la demo son siempre las mismas.
+- TASAS_EN_VIVO=true: CriptoYa (precio real de USDT por exchange) → ExchangeRate-API (referencia de mercado) → la tasa
+  de la base. La cotización indica la fuente y si es en vivo.
+- Sin ninguna de las anteriores: valores fijos de respaldo.
+
+Las tasas en vivo **no** se escriben en mandale.tasa_cambio (backend/PLAN.md, A1): se quedan en la caché del
+proveedor. Si se guardaran, la última fila de la serie cambiaría el saldo total y el rendimiento de la demo.
 """
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime
 from decimal import Decimal
 
-from django.utils import timezone
+from django.conf import settings
 
 from apps.envios.dominio.cotizacion import Tasa
 from apps.referencia.models import TasaCambio
@@ -31,7 +36,6 @@ RESPALDO = {
     "PEN": (Decimal("3.60"), Decimal("3.55")),
 }
 SPREAD_SIN_MERCADO = Decimal("0.01")  # si solo hay referencia, se asume 1 % de costo de conversión
-GUARDAR_CADA = timedelta(minutes=10)
 
 
 def tasa_respaldo(moneda: str) -> Tasa:
@@ -44,14 +48,6 @@ def _fecha(iso: str | None) -> datetime | None:
         return datetime.fromisoformat(iso) if iso else None
     except ValueError:
         return None
-
-
-def _registrar(t: Tasa, fuente: str) -> None:
-    ahora = timezone.now()
-    ultima = TasaCambio.objects.filter(moneda_id=t.moneda, vigente_desde__lte=ahora).order_by("-vigente_desde").first()
-    if ultima is None or ultima.fuente != fuente or ahora - ultima.vigente_desde >= GUARDAR_CADA:
-        TasaCambio.objects.create(moneda_id=t.moneda, unidades_por_usd=t.referencia.quantize(Decimal("0.000001")),
-                                  vigente_desde=ahora, fuente=fuente)
 
 
 def _desde_criptoya(moneda: str) -> tuple[Tasa, str] | None:
@@ -82,19 +78,20 @@ def _desde_referencia(moneda: str) -> tuple[Tasa, str] | None:
     ), "exchangerate-api"
 
 
+def tasa_de_la_base(moneda: str) -> Tasa | None:
+    """La última tasa de mandale.tasa_cambio para la moneda (misma regla que v_tasa_vigente, D1)."""
+    ultima = TasaCambio.objects.filter(moneda_id=moneda).order_by("-vigente_desde").first()
+    if ultima is None:
+        return None
+    return Tasa(moneda=moneda, referencia=ultima.unidades_por_usd,
+                conversion=ultima.unidades_por_usd * (1 - SPREAD_SIN_MERCADO),
+                fuente=f"Última tasa guardada ({ultima.fuente})", actualizada=ultima.vigente_desde, en_vivo=False)
+
+
 def obtener_tasa(moneda: str) -> Tasa:
-    for fuente in (_desde_criptoya, _desde_referencia):
-        r = fuente(moneda)
-        if r:
-            t, nombre = r
-            if t.en_vivo:
-                try:
-                    _registrar(t, nombre)
-                except Exception:  # guardar el historial nunca debe tumbar una cotización
-                    log.exception("No se pudo registrar la tasa de %s", moneda)
-            return t
-    ultima = TasaCambio.objects.filter(moneda_id=moneda, vigente_desde__lte=timezone.now()).order_by("-vigente_desde").first()
-    if ultima:
-        return Tasa(moneda=moneda, referencia=ultima.unidades_por_usd, conversion=ultima.unidades_por_usd * (1 - SPREAD_SIN_MERCADO),
-                    fuente=f"Última tasa guardada ({ultima.fuente})", actualizada=ultima.vigente_desde, en_vivo=False)
-    return tasa_respaldo(moneda)
+    if settings.TASAS_EN_VIVO:
+        for fuente in (_desde_criptoya, _desde_referencia):
+            r = fuente(moneda)
+            if r:
+                return r[0]  # solo en la caché del proveedor; nunca se guarda en tasa_cambio
+    return tasa_de_la_base(moneda) or tasa_respaldo(moneda)

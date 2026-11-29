@@ -128,6 +128,7 @@ class CifrasValeriaTest(TestCase):
 
     # --- A1: tasas en vivo dentro de tasa_cambio -------------------------------------------
 
+    @override_settings(TASAS_EN_VIVO=True)  # el caso de riesgo: la cotización usa el mercado en vivo
     @patch("apps.proveedor.integraciones.mercado.obtener_json", side_effect=mercado_simulado)
     def test_a1_cotizar_no_registra_la_tasa_en_vivo_en_tasa_cambio(self, _red):
         """Cotizar a Mamá (BOB) con el mercado en vivo no debe escribir en mandale.tasa_cambio."""
@@ -140,6 +141,7 @@ class CifrasValeriaTest(TestCase):
         self.assertEqual(self.get("rendimiento")["diferencia_pct"], D("21.95"))
         self.assertEqual(TasaCambio.objects.count(), antes, "cotizar guardó la tasa en vivo en tasa_cambio")
 
+    @override_settings(TASAS_EN_VIVO=True)  # el caso de riesgo: la cotización usa el mercado en vivo
     @patch("apps.proveedor.integraciones.mercado.obtener_json", side_effect=mercado_simulado)
     def test_a1_cotizar_en_pesos_no_cambia_saldo_ni_rendimiento(self, _red):
         """Cotizar un envío a Argentina (ARS) en diciembre, con USDT en vivo a ~1.745: el saldo y el
