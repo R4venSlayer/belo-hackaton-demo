@@ -603,6 +603,13 @@ Chat del asistente de la app. Recibe la conversación y el borrador en curso; re
 No hay endpoint para reiniciar la demo (`docs/DECISIONES.md` D2). Se reinicia restaurando un respaldo con
 `db/herramientas/reiniciar_demo.sh` en el servidor (sección 11).
 
+Tampoco hay endpoint para mover el tiempo. Son comandos del equipo:
+- **`python manage.py cerrar_dia [--fecha AAAA-MM-DD [--hasta AAAA-MM-DD]]`**: el cierre diario.
+  - Publica el valor cuota, concierta y liquida órdenes, ejecuta los débitos automáticos autorizados, marca la mora y registra el punitorio, vence ofertas y manda los recordatorios de cuota.
+  - Es idempotente. El servicio `scheduler` lo corre cada hora.
+- **`infra/reloj_demo.sh <fecha y hora con zona> | real`**: el reloj de la demo.
+  - Cierra los días hasta esa fecha y arranca `app` y `scheduler` con `RELOJ_DEMO`, así la PWA, el bot y el cierre ven la misma hora.
+
 ---
 
 ## 11. Quién implementa y quién consume

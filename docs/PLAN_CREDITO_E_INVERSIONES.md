@@ -1,7 +1,7 @@
 # Mándale: crédito e inversiones para personas sin historial
 
 > Plan de implementación sobre lo que ya existe (modelo de datos v2, libro mayor, motor de riesgo, asistente, PWA y bot).
-> Estado: implementadas C0 (modelo y semilla), C1 (motor de crédito, `backend/apps/credito`), C2 (motor de inversiones, `backend/apps/inversiones`) C3 (pantallas de la PWA) y C4 (IA, bot y riesgo: R12 en `reglas-v2`). Pendiente C5.
+> Estado: implementadas C0 (modelo y semilla), C1 (motor de crédito, `backend/apps/credito`), C2 (motor de inversiones, `backend/apps/inversiones`) C3 (pantallas de la PWA), C4 (IA, bot y riesgo: R12 en `reglas-v2`) y C5 (cierre diario, servicio `scheduler` y reloj de la demo).
 > Todo es simulado: no hay dinero real, ni datos reales de personas, ni valores negociables reales.
 
 ---
@@ -308,3 +308,14 @@ Cada fase es una rama y un PR, con pruebas.
 4. **Jorge**, sin historial, recibe un primer crédito de 250.000 ARS y ve cómo subir de escalón.
 5. **Rosa** no califica: se le ofrece ahorrar en Liquidez USD y el crédito constructor.
 6. **Valeria** invierte US$ 300 en Renta Fija después del corte. La orden queda pendiente; el equipo avanza el reloj, se concierta al valor cuota del día y se ve la ganancia frente al plazo fijo.
+7. **Martín** está en mora. El equipo avanza el reloj al vencimiento de la cuota siguiente: suben la mora y el punitorio. Si activó el débito automático y tiene saldo, el cierre paga primero la cuota vencida y después la nueva, y el crédito vuelve a estar al día.
+
+**Comandos del equipo para el guion** (desde `infra/`; no son endpoints):
+
+| Paso | Comando |
+|---|---|
+| Antes de empezar | `../db/herramientas/reiniciar_demo.sh` restaura la semilla y `./reloj_demo.sh real` deja el reloj real |
+| Paso 6: después del corte | `./reloj_demo.sh 2026-11-30T16:00:00-03:00` (la orden queda para el día hábil siguiente) |
+| Paso 6: el día siguiente, después del cierre | `./reloj_demo.sh 2026-12-01T19:00:00-03:00` (se publica el valor cuota y se concierta) |
+| Paso 7 | `./reloj_demo.sh 2026-12-19T10:00:00-03:00` (venció la cuota 4 de Martín) |
+| Al terminar | `./reloj_demo.sh real` y `../db/herramientas/reiniciar_demo.sh` |

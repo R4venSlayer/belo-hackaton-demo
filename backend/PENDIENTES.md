@@ -88,3 +88,17 @@ Implementado en `apps/inversiones` (contrato §14) y en el comando `publicar_val
 - **Avisos**: `rescate_disponible` se manda al liquidar un rescate. `cuota_por_vencer` está implementado, pero lo dispara el cierre diario de la fase C5.
 - **Pendiente**: la fricción del motor de riesgo al **aceptar** un crédito (dispositivo nuevo, cuenta tomada) todavía no está. R12 protege el paso siguiente: sacar la plata con un envío.
 - La PWA precarga Crédito (`?monto=&plazo=`) e Inversiones (`?fondo=&tipo=&monto=`) desde los botones del chat, aunque la persona ya esté en esa pantalla.
+
+## Cierre diario y reloj de la demo (fase C5)
+
+- **`cerrar_dia`** (`apps/credito/cierre.py`), idempotente. En orden:
+  1. Valor cuota y órdenes de fondos.
+  2. Débitos automáticos, de la cuota más antigua a la más nueva. Si no hay saldo para la más antigua, no se paga una más nueva.
+  3. Mora, con el punitorio registrado en `cuota.punitorio`.
+  4. Ofertas vencidas.
+  5. Recordatorios `cuota_por_vencer`, uno por cuota.
+- **Servicio `scheduler`**: lo corre cada hora.
+- **Reloj de la demo**: `RELOJ_DEMO` (`apps/operaciones/reloj.py`) corre `timezone.now()` en toda la app. Los valores por defecto de los modelos y `now()` de PostgreSQL siguen con la hora real, así que `creado_en` y `actualizado_en` muestran cuándo se escribió la fila, no la fecha de la demo.
+- **Pendiente**: un débito automático sin saldo solo queda en el log. Falta avisarle a la persona por Telegram, con un tipo de notificación nuevo que hay que documentar primero (D8).
+- **Pendiente**: el contenedor `scheduler` usa el `entrypoint.sh` de `app`, que también aplica los scripts de la base al arrancar. Es idempotente, pero repite el trabajo de `app`.
+- **Pendiente**: avanzar el reloj deja en la base los valores cuota y los estados de esas fechas. Para volver atrás hay que restaurar la semilla con `db/herramientas/reiniciar_demo.sh`.
