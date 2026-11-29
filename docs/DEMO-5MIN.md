@@ -8,6 +8,7 @@
 
 - Abrir la URL en el teléfono, instalarla o dejarla en el navegador a 390 px.
 - Verificar `/api/salud` y que el login muestre la pista de la contraseña.
+- Si el build trae la pista, toca **Entrar a la demo**: entra en un toque sin teclear la contraseña.
 - `sh .worktrees/fase-0-ui/infra/verificar_demo.sh` debe terminar en `DEMO LISTA` (contenedores, API, PWA, túnel).
 - Dejar la app en **Inicio** y el teléfono conectado a corriente.
 - Plan B: `http://localhost:8095` en el Mac y la captura del comprobante ya preparada.
