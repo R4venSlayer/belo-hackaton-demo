@@ -26,11 +26,15 @@ from psycopg import sql
 
 # Orden de carga por claves foráneas
 ORDEN = ["moneda", "pais", "categoria", "comercio", "tasa_cambio", "usuario", "cuenta",
-         "dispositivo", "destinatario", "operacion", "asiento", "reporte_fraude"]
+         "dispositivo", "destinatario", "operacion", "asiento", "reporte_fraude",
+         # Crédito e inversiones (docs/modelo_datos.md §3.8 y §3.9); fondo y tarifas vienen de 085
+         "perfil_financiero", "valor_cuota", "evaluacion_credito", "oferta_credito", "credito", "cuota",
+         "pago_credito"]
 
 # Cómo evitar duplicados en cada tabla
 CLAVE = {"tasa_cambio": ("moneda", "vigente_desde"), "asiento": ("operacion_id", "cuenta_id"),
-         "moneda": ("codigo",), "pais": ("codigo",), "categoria": ("codigo",)}
+         "moneda": ("codigo",), "pais": ("codigo",), "categoria": ("codigo",),
+         "perfil_financiero": ("usuario_id",), "valor_cuota": ("fondo", "fecha"), "pago_credito": ("operacion_id",)}
 
 # Columnas que se fijan al cargar, aunque vengan en el CSV (el saldo lo calcula el trigger)
 FIJAS = {"cuenta": {"saldo": "0", "version": "0"}}

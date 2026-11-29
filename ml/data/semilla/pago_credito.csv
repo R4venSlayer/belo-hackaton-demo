@@ -1,0 +1,3 @@
+operacion_id,credito_id,monto,imputacion,creado_en
+8eb22579-0cdb-4ca4-b6ec-bdd68498e113,3805f907-6cd6-4193-8746-8f591b494e15,124966.090000,"{""punitorio"": ""0"", ""interes"": ""12833.33"", ""iva"": ""0.00"", ""seguro"": ""700.00"", ""capital"": ""111432.76"", ""cuotas"": [1]}",2026-09-17T19:00:00Z
+76f2dbfe-cd29-436f-a222-82e174daaebf,3805f907-6cd6-4193-8746-8f591b494e15,124854.660000,"{""punitorio"": ""0"", ""interes"": ""10790.40"", ""iva"": ""0.00"", ""seguro"": ""588.57"", ""capital"": ""113475.69"", ""cuotas"": [2]}",2026-10-18T13:00:00Z

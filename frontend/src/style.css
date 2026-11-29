@@ -2795,3 +2795,216 @@ textarea {
   font-size: var(--t-label);
   white-space: nowrap;
 }
+
+/* Crédito e inversiones (contrato §13 y §14) con los tokens del sistema de diseño.
+   Mora y riesgo usan --aviso (no rojo: no es una falla del sistema); el acento solo marca la acción. */
+.pill {
+  display: inline-block;
+  padding: 2px var(--e-3);
+  border-radius: var(--r-accion);
+  font-size: var(--t-label);
+  font-weight: 600;
+  background: var(--tinte-neutro);
+  color: var(--tinta-700);
+}
+.pill.vigente {
+  background: var(--tinte-positivo);
+  color: var(--positivo);
+}
+.pill.en_mora {
+  background: var(--tinte-aviso);
+  color: var(--aviso);
+}
+.panel h3 {
+  margin: var(--e-4) 0 var(--e-2);
+  font-size: var(--t-body);
+}
+.tips {
+  margin: 0;
+  padding-left: var(--e-5);
+  color: var(--tinta-700);
+}
+.tips li {
+  margin: var(--e-1) 0;
+}
+.consent {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--e-3);
+  font-weight: 500;
+}
+.consent input[type="checkbox"] {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  padding: 0;
+  accent-color: var(--tinta-900);
+}
+.consent span {
+  flex: 1;
+}
+.consent.warn {
+  background: var(--tinte-aviso);
+  border: 1px solid #e6d2a8;
+  border-radius: var(--r-input);
+  padding: var(--e-3);
+}
+.stats.terms {
+  margin: var(--e-4) 0;
+}
+.stats.terms strong {
+  font-family: var(--fuente-display);
+  font-size: var(--t-h3);
+}
+.schedule {
+  margin-top: var(--e-4);
+}
+.schedule summary {
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  color: var(--tinta-900);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.tableWrap {
+  overflow-x: auto;
+}
+.schedule table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: var(--e-2);
+  font-size: var(--t-body-s);
+  font-variant-numeric: tabular-nums;
+}
+.schedule th,
+.schedule td {
+  text-align: right;
+  padding: var(--e-2);
+  border-bottom: 1px solid var(--linea);
+  white-space: nowrap;
+}
+.schedule th {
+  color: var(--tinta-600);
+  font-size: var(--t-label);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.schedule th:first-child,
+.schedule td:first-child,
+.schedule th:nth-child(2),
+.schedule td:nth-child(2) {
+  text-align: left;
+}
+.schedule tr.pagada td {
+  color: var(--tinta-600);
+}
+.schedule tr.vencida td {
+  color: var(--aviso);
+  font-weight: 600;
+}
+.loan.en_mora {
+  border-color: #e6d2a8;
+}
+.loanActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--e-2);
+  align-items: center;
+  margin-top: var(--e-3);
+}
+.loanActions .amount {
+  display: flex;
+  gap: var(--e-2);
+  margin: 0;
+}
+.loanActions .amount input {
+  width: 10rem;
+}
+input[type="range"] {
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  background: none;
+  accent-color: var(--acento);
+}
+.panel select {
+  font: inherit;
+  min-height: 52px;
+  border: 1px solid var(--linea);
+  border-radius: var(--r-input);
+  padding: 0 var(--e-3);
+  background: var(--superficie);
+  color: var(--tinta-900);
+}
+.funds {
+  display: grid;
+  gap: var(--e-4);
+}
+.fund .stats {
+  margin: var(--e-3) 0 0;
+}
+.risk {
+  display: inline-flex;
+  gap: 3px;
+}
+.risk i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--linea);
+}
+.risk i.on {
+  background: var(--tinta-900);
+}
+.orderForm {
+  border-top: 1px solid var(--linea);
+  margin-top: var(--e-4);
+  padding-top: var(--e-2);
+}
+.toggle {
+  display: inline-flex;
+  gap: var(--e-2);
+  margin-top: var(--e-2);
+}
+.toggle button {
+  min-height: 36px;
+  padding: 0 var(--e-4);
+  border: 1px solid var(--linea);
+  border-radius: var(--r-accion);
+  background: transparent;
+  color: var(--tinta-900);
+}
+.toggle button.active {
+  background: var(--tinta-900);
+  border-color: var(--tinta-900);
+  color: var(--papel);
+}
+.productRow {
+  width: 100%;
+  min-height: 64px;
+  background: none;
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 0;
+  border-radius: 0;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.productRow > svg {
+  flex: none;
+  color: var(--tinta-400);
+}
+.productRow > strong.aviso {
+  color: var(--aviso);
+}
+.panel .banner {
+  margin: var(--e-3) 0 0;
+}

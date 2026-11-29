@@ -38,7 +38,9 @@ INSERT INTO categoria (codigo, nombre) VALUES
     ('compras',       'Compras'),
     ('suscripciones', 'Suscripciones'),
     ('ingresos',      'Ingresos'),
-    ('conversiones',  'Conversiones')
+    ('conversiones',  'Conversiones'),
+    ('credito',       'Crédito'),
+    ('inversiones',   'Inversiones')
 ON CONFLICT (codigo) DO NOTHING;
 
 COMMIT;

@@ -1,7 +1,7 @@
 """Punto de entrada: python -m bot (long polling).
 
 Canal de solo consulta (bot/PLAN.md): nunca mueve plata. Usa solo los contratos de la sección 5.
-Implementado: vinculación (/start <token>, /desvincular), /saldo, /ayuda y /estado.
+Implementado: vinculación (/start <token>, /desvincular), /saldo, /credito, /inversiones, /ayuda y /estado.
 El resto de los hitos del plan (consultas con botones, estafa, preguntas libres, privacidad) queda en bot/PENDIENTES.md.
 """
 import asyncio
@@ -26,6 +26,8 @@ AYUDA = (
     "/saldo – tus saldos\n"
     "/movimientos – últimos movimientos\n"
     "/rendimiento – ¿te sirvió ahorrar en dólares?\n"
+    "/credito – tu próxima cuota\n"
+    "/inversiones – cómo van tus inversiones\n"
     "/estafa – reenvíame un mensaje y te digo si parece estafa\n"
     "Solo consultas: para mover plata, usa la app."
 )
@@ -85,6 +87,71 @@ async def saldo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.effective_message.reply_text(f"Saldo total aproximado: {formato_monto(d['total_usd'], 'USD')}\n" + "\n".join(lineas))
 
 
+async def _consultar(update: Update, ruta: str) -> dict | None:
+    """GET de solo lectura con el chat vinculado; responde el error y devuelve None si algo falla."""
+    try:
+        status, d = await api.llamar("GET", ruta, update.effective_chat.id)
+    except Exception:
+        log.exception("Error consultando %s chat_id=%s", ruta, update.effective_chat.id)
+        await update.effective_message.reply_text(ERROR_SERVICIO)
+        return None
+    if status == 403:
+        await update.effective_message.reply_text(NO_VINCULADO)
+        return None
+    if status != 200:
+        await update.effective_message.reply_text(ERROR_SERVICIO)
+        return None
+    return d
+
+
+def texto_credito(d: dict) -> str:
+    """Próxima cuota y mora de GET /api/creditos (§13)."""
+    activos = [c for c in d["creditos"] if c["estado"] in ("vigente", "en_mora")]
+    if not activos:
+        return "No tienes créditos activos. Mira cuánto te prestamos en la app."
+    lineas = []
+    for c in activos:
+        q = c.get("proxima_cuota")
+        if c["estado"] == "en_mora":
+            lineas.append(f"⚠️ Tienes {formato_monto(c['deuda_vencida'], c['moneda'])} vencidos hace {c['dias_atraso']} "
+                          f"días (incluye {formato_monto(c['punitorio_a_hoy'], c['moneda'])} de interés punitorio).")
+        if q:
+            lineas.append(f"Cuota {q['numero']} de {c['plazo_meses']}: {formato_monto(q['total'], c['moneda'])}, "
+                          f"vence el {q['vencimiento'][8:10]}/{q['vencimiento'][5:7]}.")
+        lineas.append(f"Saldo de capital: {formato_monto(c['saldo_capital'], c['moneda'])}.")
+    lineas.append("Para pagar o adelantar, usa la app.")
+    return "\n".join(lineas)
+
+
+def texto_inversiones(d: dict) -> str:
+    """Posiciones y órdenes en curso de GET /api/me/inversiones (§14)."""
+    if not d["posiciones"] and not d["ordenes_pendientes"]:
+        return "Todavía no tienes inversiones. Puedes ver los fondos en la app."
+    lineas = [f"Tus inversiones: {formato_monto(d['total_usd'], 'USD')}"]
+    for p in d["posiciones"]:
+        signo = "+" if p["ganancia"] >= 0 else ""
+        lineas.append(f"• {p['nombre']}: {formato_monto(p['valorizacion'], 'USD')} "
+                      f"({signo}{formato_monto(p['ganancia'], 'USD')})")
+    if d["ordenes_pendientes"]:
+        lineas.append(f"Órdenes en curso: {len(d['ordenes_pendientes'])}.")
+    if d.get("por_liquidar_usd"):
+        lineas.append(f"Por liquidar: {formato_monto(d['por_liquidar_usd'], 'USD')}.")
+    lineas.append("Los fondos no garantizan rendimiento. Para invertir o rescatar, usa la app.")
+    return "\n".join(lineas)
+
+
+async def credito(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    d = await _consultar(update, "/creditos")
+    if d is not None:
+        await update.effective_message.reply_text(texto_credito(d))
+
+
+async def inversiones(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    d = await _consultar(update, "/me/inversiones")
+    if d is not None:
+        await update.effective_message.reply_text(texto_inversiones(d))
+
+
 async def desvincular(update: Update, context: ContextTypes.DEFAULT_TYPE):
     botones = InlineKeyboardMarkup([[
         InlineKeyboardButton("Sí, desvincular", callback_data="desvincular:si"),
@@ -129,6 +196,8 @@ def main():
     app.add_handler(CommandHandler("start", inicio))
     app.add_handler(CommandHandler("ayuda", ayuda))
     app.add_handler(CommandHandler("saldo", saldo))
+    app.add_handler(CommandHandler("credito", credito))
+    app.add_handler(CommandHandler("inversiones", inversiones))
     app.add_handler(CommandHandler("desvincular", desvincular))
     app.add_handler(CommandHandler("estado", estado))
     app.add_handler(CallbackQueryHandler(desvincular_respuesta, pattern=r"^desvincular:(si|no)$"))

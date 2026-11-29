@@ -11,6 +11,7 @@
 | Servicio | Contenedor | Imagen base | Tecnologías |
 |---|---|---|---|
 | **Backend** (API, riesgo, IA) | `app` | `python:3.12-slim` | Django 5, Django REST Framework, drf-spectacular (OpenAPI y Swagger), Gunicorn, WhiteNoise, ORM de Django + psycopg 3, pandas, NumPy, scikit-learn, XGBoost, joblib, httpx, `google-genai` (Gemini) |
+| **Cierre diario** | `scheduler` | La misma imagen que `app` | `python manage.py cerrar_dia` cada hora (idempotente): valor cuota, órdenes de fondos, débitos automáticos, mora, ofertas vencidas y recordatorios |
 | **Base de datos** | `db` | `postgres:16-alpine` | PostgreSQL 16 (esquema `mandale` para el negocio, `public` para Django) |
 | **Bot de Telegram** | `bot` | `python:3.12-slim` | python-telegram-bot (v21+), httpx, Pydantic v2, python-dotenv |
 | **Frontend + HTTPS** | `web` | `node:22-alpine` (compilar) → `caddy:2-alpine` (servir) | React, Vite, vite-plugin-pwa; Caddy 2 como servidor web, proxy al backend y certificados HTTPS automáticos |
@@ -33,6 +34,7 @@ bot ──long polling──▶ Telegram
 bot ──HTTP interno──▶ app:8000/api/...
 
 app ──▶ db:5432 (PostgreSQL, volumen "pgdata")
+scheduler ──▶ db:5432 (cerrar_dia cada hora; misma imagen y variables que app)
 app ──▶ ml/artefactos (solo lectura) (riesgo.joblib)
 app ──▶ ml/data/semilla (solo lectura) (set mínimo de datos)
 ```
@@ -42,7 +44,8 @@ app ──▶ ml/data/semilla (solo lectura) (set mínimo de datos)
 - **Sin barra final en las rutas**, para respetar los contratos: `path("me/resumen", ...)` y, si se usan routers, `DefaultRouter(trailing_slash=False)`.
 - **Documentación de contratos:** drf-spectacular genera el OpenAPI en `/api/schema` y Swagger en `/api/docs`. Es la fuente de verdad para frontend y bot.
 - **Admin de Django** en `/admin`: útil para revisar datos de la demo. WhiteNoise sirve sus archivos estáticos.
-- Solo el contenedor `web` expone puertos (80 y 443). `app` y `bot` quedan en la red interna de Docker.
+- Solo el contenedor `web` expone puertos (80 y 443). `app`, `scheduler` y `bot` quedan en la red interna de Docker.
+- **Reloj de la demo:** `app` y `scheduler` reciben `RELOJ_DEMO` desde el entorno del shell o `infra/.env`. Vacío significa reloj real. Para moverlo: `infra/reloj_demo.sh AAAA-MM-DDTHH:MM:SS-03:00` (y `infra/reloj_demo.sh real` para volver).
 
 ---
 

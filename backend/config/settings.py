@@ -25,6 +25,7 @@ INSTALLED_APPS = [
     "drf_spectacular_sidecar",  # Swagger UI servido localmente (la CSP de Caddy no permite CDN)
     # Modelos del esquema mandale (managed = False), según docs/modelo_datos.md §5
     "apps.referencia", "apps.cuentas", "apps.operaciones", "apps.riesgo", "apps.telegram",
+    "apps.credito", "apps.inversiones",
     # Casos de uso y API
     "apps.gestion", "apps.envios", "apps.ia", "apps.proveedor",
 ]
@@ -174,6 +175,8 @@ TEST_RUNNER = "config.test_runner.RunnerConEsquemaMandale"
 # Servicios externos (fase 2): tiempo máximo por llamada y vigencia de la caché.
 INTEGRACIONES_TIMEOUT = float(os.environ.get("INTEGRACIONES_TIMEOUT", "6"))
 INTEGRACIONES_OFFLINE = os.environ.get("INTEGRACIONES_OFFLINE", "false").lower() == "true"
+# Reloj de la demo (apps/operaciones/reloj.py): fecha y hora ISO con zona, o vacío para el reloj real
+RELOJ_DEMO = os.environ.get("RELOJ_DEMO") or None
 # false (por defecto): cotizar con la tasa de la base (cifras de la demo fijas). true: tasa en vivo, sin guardarla (A1)
 TASAS_EN_VIVO = os.environ.get("TASAS_EN_VIVO", "false").lower() == "true"
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN")

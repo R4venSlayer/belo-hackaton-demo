@@ -15,6 +15,8 @@ import {
 } from "./api";
 import { Chat } from "./Chat";
 import { Contacts } from "./Contacts";
+import { Credit, type Loan, type Profile } from "./Credit";
+import { Invest, type Holdings } from "./Invest";
 import { dateTime, month as mesLabel, percent, rate, setPais, time } from "./formato";
 import { Icon, type IconName } from "./iconos";
 import { Money } from "./Money";
@@ -52,6 +54,8 @@ function tabActiva(path: string): string {
   if (path.startsWith("/actividad") || path.startsWith("/analisis")) return "/actividad";
   if (path.startsWith("/radar")) return "/radar";
   if (path.startsWith("/destinatarios")) return "/";
+  // Crédito e inversiones son pantallas push desde Inicio (no son tabs nuevas).
+  if (path.startsWith("/credito") || path.startsWith("/inversiones")) return "/";
   return "";
 }
 function TabBar({ path }: { path: string }) {
@@ -346,6 +350,26 @@ function Home({
   const [destinos, setDestinos] = useState<Destino[]>([]);
   const [rendimiento, setRendimiento] = useState<Rendimiento | null>(null);
   const [alertas, setAlertas] = useState<Alerta[]>([]);
+  // Crédito e inversiones (§13, §14): solo lectura; cada tarjeta carga aparte y si falla no se muestra.
+  const [credito, setCredito] = useState<{ perfil?: Profile; activo?: Loan; inversiones?: Holdings }>({});
+  useEffect(() => {
+    let live = true;
+    Promise.all([
+      api<Profile>("/credito/perfil").catch(() => undefined),
+      api<{ creditos: Loan[] }>("/creditos").catch(() => undefined),
+      api<Holdings>("/me/inversiones").catch(() => undefined),
+    ]).then(([perfil, c, inversiones]) => {
+      if (!live) return;
+      setCredito({
+        perfil,
+        activo: c?.creditos.find((x) => x.estado === "vigente" || x.estado === "en_mora"),
+        inversiones,
+      });
+    });
+    return () => {
+      live = false;
+    };
+  }, [user.id, retry]);
 
   useEffect(() => {
     api<{ resultados: EnvioCurso[] }>("/envios?estado=pausada")
@@ -507,6 +531,73 @@ function Home({
           )}
         </section>
       )}
+      {(credito.perfil || credito.activo || credito.inversiones) && (
+        <section className="panel homeSection">
+          <div className="sectionTitle">
+            <h2>Crédito e inversiones</h2>
+          </div>
+          {credito.activo ? (
+            <button className="miniRow productRow" onClick={() => go("/credito")}>
+              <span className="avatar">
+                <Icon name={credito.activo.estado === "en_mora" ? "reloj" : "billete"} size={20} />
+              </span>
+              <span className="recipient">
+                <strong>
+                  {credito.activo.estado === "en_mora" ? "Tienes una cuota vencida" : "Próxima cuota"}
+                </strong>
+                <small>
+                  {credito.activo.estado === "en_mora"
+                    ? "Págala para no sumar interés punitorio"
+                    : credito.activo.proxima_cuota
+                      ? "Vence el " + date(credito.activo.proxima_cuota.vencimiento)
+                      : "Crédito al día"}
+                </small>
+              </span>
+              <strong className={credito.activo.estado === "en_mora" ? "aviso" : ""}>
+                {credito.activo.estado === "en_mora"
+                  ? money(credito.activo.deuda_vencida, credito.activo.moneda)
+                  : money(credito.activo.proxima_cuota?.total, credito.activo.moneda)}
+              </strong>
+              <Icon name="chevron" size={18} />
+            </button>
+          ) : (
+            credito.perfil && (
+              <button className="miniRow productRow" onClick={() => go("/credito")}>
+                <span className="avatar">
+                  <Icon name="billete" size={20} />
+                </span>
+                <span className="recipient">
+                  <strong>{credito.perfil.limite > 0 ? "Te prestamos hasta" : "Crédito"}</strong>
+                  <small>Sin historial bancario: usamos tu actividad en Mándale</small>
+                </span>
+                <strong>
+                  {credito.perfil.limite > 0 ? money(credito.perfil.limite, credito.perfil.moneda) : "Ver cómo"}
+                </strong>
+                <Icon name="chevron" size={18} />
+              </button>
+            )
+          )}
+          {credito.inversiones && (
+            <button className="miniRow productRow" onClick={() => go("/inversiones")}>
+              <span className="avatar">
+                <Icon name="tendencia" size={20} />
+              </span>
+              <span className="recipient">
+                <strong>Inversiones</strong>
+                <small>
+                  {credito.inversiones.total_usd > 0 || credito.inversiones.ordenes_pendientes.length
+                    ? "Fondos en dólares"
+                    : "Fondos en dólares desde 1 USD"}
+                </small>
+              </span>
+              <strong>
+                {credito.inversiones.total_usd > 0 ? money(credito.inversiones.total_usd, "USD") : "Ver fondos"}
+              </strong>
+              <Icon name="chevron" size={18} />
+            </button>
+          )}
+        </section>
+      )}
       {destinos.length > 0 && (
         <section className="panel homeSection">
           <div className="sectionTitle">
@@ -649,6 +740,7 @@ export default function App() {
       history.replaceState({}, "", inicial + location.search);
     return inicial;
   }),
+    [search, setSearch] = useState(location.search),
     [user, setUser] = useState<User | null>(null),
     [ready, setReady] = useState(false),
     [error, setError] = useState("");
@@ -682,6 +774,7 @@ export default function App() {
           history.replaceState({}, "", siguiente + location.search);
         if (siguiente !== "/enviar/mensaje") setDraft(null);
         setPath(siguiente);
+        setSearch(location.search);
       },
       expired = () => {
         setDraft(null);
@@ -836,6 +929,10 @@ export default function App() {
           <Activity />
         ) : path === "/analisis" ? (
           <Money />
+        ) : path === "/credito" ? (
+          <Credit key={search} />
+        ) : path === "/inversiones" ? (
+          <Invest key={search} />
         ) : path === "/radar" ? (
           <Safety />
         ) : path === "/perfil" ? (

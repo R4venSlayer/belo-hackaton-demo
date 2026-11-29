@@ -132,6 +132,10 @@ Set-Cookie: __Host-mandale_refresh=<refresh nuevo>; HttpOnly; Secure; SameSite=S
 | `/api/ia/asistente` | Sí | No | No |
 | `/api/ia/interpretar` | Sí | Sí | No |
 | `/api/ia/analizar-estafa` | Sí | Sí | Sí |
+| `GET /api/credito/perfil`, `GET /api/creditos`, `GET /api/creditos/{id}` | Sí | Sí | No |
+| `/api/credito/*` y `/api/creditos/*` (simular, ofertas, aceptar, pagar, arrepentimiento, PATCH) | Sí | **No** | No |
+| `GET /api/fondos`, `GET /api/fondos/{codigo}/serie`, `GET /api/me/inversiones` | Sí | Sí | No |
+| `POST /api/inversiones/simular`, `POST /api/inversiones/ordenes` | Sí | **No** | No |
 | `/api/salud`, `/api/catalogos` | Sin autenticación | | |
 
 **El bot nunca puede crear, confirmar ni cancelar envíos.**
@@ -566,7 +570,15 @@ Una persona tiene como máximo un chat activo: **vincular un chat nuevo desactiv
 ```
 
 ### 8.5 Avisos (interno, no es endpoint)
-El backend llama a la API de Telegram (`sendMessage`) cuando un envío se completa, si hay vínculo activo. Se registra en `notificacion`. Plantilla: *"Tu envío a {destinatario} fue entregado: recibió {monto_destino} {moneda}."* Respeta `ocultar_montos_telegram`.
+El backend llama a la API de Telegram (`sendMessage`) si hay vínculo activo. Cada aviso se registra en `notificacion` y respeta `ocultar_montos_telegram`.
+
+| `tipo` | Cuándo | Plantilla |
+|---|---|---|
+| `envio_entregado` | Un envío se completa | *"Tu envío a {destinatario} fue entregado: recibió {monto_destino} {moneda}."* |
+| `cuota_por_vencer` | El día anterior al vencimiento de una cuota (lo dispara el cierre diario, fase C5) | *"Tu cuota {n} de {plazo} ({monto}) vence mañana."*, más "Se debita sola de tu cuenta." o "Págala desde la app." |
+| `rescate_disponible` | Un rescate se liquida | *"Tu rescate de {fondo} ya está disponible: {monto} en tu cuenta."* |
+
+El bot también consulta, solo lectura: `/credito` (próxima cuota, mora y saldo de capital, con `GET /api/creditos`) e `/inversiones` (posiciones y órdenes en curso, con `GET /api/me/inversiones`). Para pagar, invertir o rescatar remite a la app.
 
 ---
 
@@ -589,6 +601,11 @@ El LLM **solo** elige herramienta y parámetros. No calcula cifras.
 | `movimientos` | `GET /api/me/movimientos` | `limite`, `categoria` |
 | `rendimiento` | `GET /api/me/rendimiento` | — |
 | `por_destinatario` | `GET /api/me/por-destinatario` | `destinatario`, `anio` |
+| `credito_perfil` | `GET /api/credito/perfil` (§13) | — |
+| `simular_credito` | `POST /api/credito/simular` (§13; solo la PWA) | `monto`, `plazo_meses` (solo si los dijo la persona) |
+| `mis_creditos` | `GET /api/creditos` (§13) | — |
+| `fondos` | `GET /api/fondos` (§14) | — |
+| `mis_inversiones` | `GET /api/me/inversiones` (§14) | — |
 
 Error `503 servicio_no_disponible` si el LLM falla; el bot responde con la sugerencia de comandos.
 La PWA lo usa en el chat del asistente con el mismo formato: después llama al endpoint de la tabla y arma la respuesta con esas cifras.
@@ -629,7 +646,9 @@ Los campos desconocidos son nulos. `fuente` es `gemini` o `local` (respaldo de r
 
 ### 9.4 `POST /api/ia/asistente` (PWA con JWT)
 
-Chat del asistente de la app. Recibe la conversación y el borrador en curso; responde y propone **una** acción. El backend agrega el contexto de la cuenta **sin cifras** (nombre, contactos, Telegram) y los datos del producto (países, rutas, comisiones, pausas).
+Chat del asistente de la app. Recibe la conversación y el borrador en curso; responde y propone **una** acción.
+- **Contexto de la cuenta**, que agrega el backend **sin cifras**: nombre, contactos, Telegram, si tiene perfil verificado, el perfil inversor, si el crédito está al día, en mora o no existe, y si tiene inversiones.
+- **Datos del producto**: países, rutas, comisiones, pausas, conceptos de crédito y fondos con su riesgo y costos.
 ```json
 // entrada (hasta 40 mensajes; se usan los últimos 12; el último es de la persona)
 {"mensajes": [{"rol": "persona", "texto": "quiero enviar 200 mil a mama"},
@@ -646,9 +665,14 @@ Chat del asistente de la app. Recibe la conversación y el borrador en curso; re
  "faltan": [], "opciones": [], "senal": null, "fuente": "gemini"}
 ```
 - `accion.tipo`:
-  - `consulta`: lleva `herramienta` y `parametros` de §9.1. La app pide las cifras al endpoint correspondiente y las muestra.
+  - `consulta`: lleva `herramienta` y `parametros` de §9.1. La app pide las cifras al endpoint correspondiente y las muestra. En `simular_credito`, la app muestra la simulación y ofrece "Revisar en Crédito" (`/credito?monto=&plazo=`, precargado); no se pide nada.
   - `envio`: lleva `borrador`, `faltan` y `opciones`.
-  - `pantalla`: lleva `pantalla`, que es `inicio | enviar | historial | dinero | seguridad | ajustes`.
+  - `pantalla`: lleva `pantalla`, que es `inicio | enviar | historial | dinero | seguridad | ajustes | credito | inversiones`.
+  - `inversion`: borrador de orden en `accion.inversion` = `{fondo, nombre, tipo: "suscripcion" | "rescate", monto, fuera_de_perfil}`.
+    - El fondo tiene que existir y `monto` va solo si la persona lo escribió; si no, es `null`.
+    - Con `fuera_de_perfil: true`, la respuesta advierte el riesgo.
+    - La app abre Inversiones precargada (`/inversiones?fondo=&tipo=&monto=`) y la persona confirma ahí, con la advertencia de perfil de §14.
+    - Si el fondo no existe, la acción pasa a `pantalla: inversiones`.
   - `estafa`: lleva `texto`, que es el mensaje pegado o `null`. La app lo analiza con §9.2.
   - `ninguna`.
 - `borrador`: lo valida el backend, nunca la IA.
@@ -666,6 +690,7 @@ Chat del asistente de la app. Recibe la conversación y el borrador en curso; re
 - La IA no cita cifras de la cuenta. Si `respuesta` trae un número que no dijo la persona ni sale de los datos del producto, se descarta.
 - Con un borrador completo (`faltan: []`), la app muestra un resumen. Si la persona lo acepta, abre el formulario de §7, donde ella cotiza y confirma.
 - **El asistente nunca cotiza, evalúa ni confirma envíos.** Tampoco guarda la conversación.
+- **Tampoco solicita, acepta ni paga créditos, ni suscribe ni rescata fondos.** No recomienda fondos más riesgosos que el perfil inversor ni promete rendimientos.
 - Si Gemini no responde, contesta un asistente local de reglas con el mismo formato (`fuente: "local"`).
 - Solo la PWA: el bot recibe `403 prohibido`.
 
@@ -673,6 +698,13 @@ Chat del asistente de la app. Recibe la conversación y el borrador en curso; re
 
 No hay endpoint para reiniciar la demo (`docs/DECISIONES.md` D2). Se reinicia restaurando un respaldo con
 `db/herramientas/reiniciar_demo.sh` en el servidor (sección 11).
+
+Tampoco hay endpoint para mover el tiempo. Son comandos del equipo:
+- **`python manage.py cerrar_dia [--fecha AAAA-MM-DD [--hasta AAAA-MM-DD]]`**: el cierre diario.
+  - Publica el valor cuota, concierta y liquida órdenes, ejecuta los débitos automáticos autorizados, marca la mora y registra el punitorio, vence ofertas y manda los recordatorios de cuota.
+  - Es idempotente. El servicio `scheduler` lo corre cada hora.
+- **`infra/reloj_demo.sh <fecha y hora con zona> | real`**: el reloj de la demo.
+  - Cierra los días hasta esa fecha y arranca `app` y `scheduler` con `RELOJ_DEMO`, así la PWA, el bot y el cierre ven la misma hora.
 
 ---
 
@@ -703,3 +735,97 @@ El reinicio de la demo es una tarea de administración (`db/herramientas/reinici
 | Evaluar 800 USD a un destinatario nuevo, pegado, 3 cambios de pestaña | nivel `alto` |
 
 Estas cifras son las mismas que verifica `db/tests/test_semilla_valeria.py`, así que backend, bot y frontend se pueden probar contra ellas.
+
+---
+
+## 13. Crédito (fase C1; modelo en `docs/modelo_datos.md` §3.8)
+
+> Diseño acordado en `docs/PLAN_CREDITO_E_INVERSIONES.md`. Implementado en la fase C1 (`backend/apps/credito`).
+> Con JWT. Las operaciones son **solo de la PWA**. El bot (con chat vinculado) solo consulta: `GET /api/credito/perfil`, `GET /api/creditos` y `GET /api/creditos/{id}`. **La IA nunca solicita, acepta ni paga.**
+
+| Método y ruta | Entrada | Salida |
+|---|---|---|
+| `GET /api/credito/perfil` | — | `{categoria, puntaje, moneda, limite, producto, factores: [{factor, puntos, explicacion}], como_mejorar: [..], motivo, cuota_maxima, tarifa, garantia_disponible}`. `limite` 0 = sin oferta; entonces `motivo` = `{codigo, mensaje}` (`mora_vigente`, `sin_capacidad_pago`, `perfil_vencido`, `cuenta_bloqueada`, `sin_ahorro`, `sin_oferta`), si no, `null`. `tarifa` = `{tna, comision_otorgamiento, seguro_mensual, monto_min, plazo_min_meses, plazo_max_meses, garantia}` o `null`. `garantia_disponible` solo en el crédito constructor (saldo USD) |
+| `POST /api/credito/simular` | `{monto, plazo_meses}` | `{producto, moneda, monto, plazo_meses, tna, tea, cft, cuota, total_a_pagar, otorgamiento, impuestos, monto_neto, cronograma: [{numero, vencimiento, capital, interes, iva, seguro, total}]}`. No guarda nada |
+| `POST /api/credito/ofertas` | `{monto, plazo_meses, clave_idempotencia}` | `201` oferta firme, la misma de `simular` más `{id, estado, vence_en}` (48 h). Misma clave y datos → la misma oferta; otros datos → `409 clave_repetida_otros_datos` |
+| `POST /api/credito/ofertas/{id}/aceptar` | `{acepta_terminos: true, clave_idempotencia}` | `201 {credito_id, operacion_id, monto_neto, monto_garantia, saldos}`. Desembolso a la cuenta de la moneda del crédito. Repetir la clave devuelve lo mismo; otra clave sobre una oferta aceptada → `409 estado_invalido` |
+| `GET /api/creditos` y `GET /api/creditos/{id}` | — | `{creditos: [..]}` o un crédito: `{id, producto, moneda, monto, plazo_meses, tna, tea, cft, cuota, saldo_capital, estado, debito_automatico, otorgado_en, cancelado_en, monto_garantia, arrepentimiento_hasta, deuda_vencida, punitorio_a_hoy, dias_atraso, tramo_mora, total_para_cancelar, proxima_cuota, cuotas: [{numero, vencimiento, capital, interes, iva, seguro, punitorio, total, pagado, estado, dias_atraso, pagada_en}]}`. `tramo_mora`: `1-30`, `31-60`, `61-90`, `90+` o `null` |
+| `POST /api/creditos/{id}/pagar` | `{tipo: "cuota" \| "adelanto" \| "total", monto?, clave_idempotencia}` | `{operacion_id, monto, imputacion: {punitorio, interes, iva, seguro, capital, cuotas, tipo, ..}, saldo_capital, estado, saldos}`. `monto` solo para `adelanto` |
+| `POST /api/creditos/{id}/arrepentimiento` | `{clave_idempotencia}` | Igual que `pagar`. Dentro de `dias_arrepentimiento` corridos desde el desembolso y sin pagos: devuelve lo recibido (monto − otorgamiento) y lo cierra sin intereses (`estado: "arrepentido"`) |
+| `PATCH /api/creditos/{id}` | `{debito_automatico}` | El crédito actualizado (mismo formato que el detalle) |
+
+**Reglas:**
+- **Moneda del crédito**: la de `perfil_financiero.moneda_ingreso`. Es USD solo con ingresos verificados en USD.
+- **Categoría**: sale del puntaje (A ≥ 800, B ≥ 650, C ≥ 500, D ≥ 350, E). El comportamiento en la app puede bajarla. Para quedar por encima de la del asesor hacen falta 3 cuotas pagadas a tiempo en Mándale, y sube como mucho un escalón.
+- **Límite** = mín(tope de la tarifa, capacidad de pago, escalón).
+  - **Ingreso considerado**: mín(ingreso verificado, ingreso observado en la app × 1,1).
+  - **Capacidad de pago**: la cuota no puede superar el 30 % del ingreso considerado, descontadas las obligaciones declaradas y las cuotas de otros créditos de Mándale. El límite se calcula al plazo máximo; con un plazo menor, `simular` puede responder `sin_capacidad_pago`.
+  - **Escalón**: en la categoría C, o con menos de 6 meses en la app, el primer crédito es el 25 % del tope. Sube un 25 % cada 3 cuotas a tiempo; un atraso de más de 5 días lo reinicia.
+- **Sin crédito personal** (categoría D, o sin tarifa en la moneda del ingreso): **crédito constructor** en USD hasta el 90 % del saldo USD. Al aceptar, la garantía (monto ÷ 0,9) pasa a la cuenta USD de `ahorro` y vuelve a la principal cuando se cancela.
+- **Imputación de cada pago**, en este orden: punitorio → interés → IVA → seguro → capital.
+  - `cuota`: la cuota impaga más antigua, completa.
+  - `adelanto`: primero lo vencido y el resto a capital. Las cuotas que quedan se recalculan, con el mismo plazo y una cuota menor.
+  - `total`: lo vencido completo, la cuota en curso con el interés de los días transcurridos y del resto solo el capital, sin penalidad.
+- **Punitorio**: capital vencido × TNA × `factor_punitorio` ÷ 365 por día de atraso. Una cuota está vencida desde el día siguiente a su vencimiento.
+- **Tope de tasa** (`parametro_pais_credito.tope_tea`): se compara con la TEA más las comisiones. El seguro y los impuestos no cuentan.
+
+**Errores** (formato de §3):
+- `409 sin_capacidad_pago`, `409 supera_limite` (`detalles.limite`), `409 tope_tasa_pais`
+- `409 mora_vigente`, `409 oferta_vencida`, `409 fuera_de_plazo`, `409 estado_invalido`, `409 clave_repetida_otros_datos`, `409 saldo_insuficiente`
+- `400 debe_aceptar_terminos`, `400 datos_invalidos` (plazo o monto fuera de la tarifa; adelanto que no cubre lo vencido o que cancela todo)
+- `404 no_encontrado`: sin perfil verificado, o el crédito o la oferta son de otra persona
+
+## 14. Inversiones (fase C2; modelo en `docs/modelo_datos.md` §3.9)
+
+> Implementado en la fase C2 (`backend/apps/inversiones`). Con JWT. Las órdenes son **solo de la PWA**. El bot (con chat vinculado) solo consulta: `GET /api/fondos`, `GET /api/fondos/{codigo}/serie` y `GET /api/me/inversiones`. **La IA nunca suscribe ni rescata.**
+
+| Método y ruta | Entrada | Salida |
+|---|---|---|
+| `GET /api/fondos` | — | `{perfil_inversor, fondos: [{codigo, nombre, tipo, moneda, riesgo, perfil_minimo, descripcion, honorarios_anual, comision_suscripcion, comision_rescate, dias_rescate_penalizado, dias_liquidacion, hora_corte, zona_horaria, minimo, valor_cuota, fecha, fuente, rendimiento_30d, rendimiento_1a, compatible_con_perfil}]}`. `valor_cuota` y `fecha` son los del último valor publicado. Rendimientos como fracción (`0.0098` = 0,98 %). `compatible_con_perfil` es `null` sin perfil verificado |
+| `GET /api/fondos/{codigo}/serie?desde=AAAA-MM-DD` | — | `{fondo, serie: [{fecha, valor}]}`. Por defecto, el último año |
+| `POST /api/inversiones/simular` | `{fondo, tipo, monto? \| cuotapartes? \| total?}` | `{fondo, tipo, monto_estimado, comision, fecha_concertacion, fecha_liquidacion, cuotapartes_estimadas, valor_cuota_referencia, fecha_valor_referencia, aviso}`. No guarda nada |
+| `POST /api/inversiones/ordenes` | `{fondo, tipo: "suscripcion" \| "rescate", monto? \| cuotapartes? \| total?, acepta_riesgo?, clave_idempotencia}` | `201 {orden_id, fondo, tipo, estado, monto, cuotapartes, valor_cuota, comision, solicitada_en, fecha_concertacion, fecha_liquidacion, operacion_id}`. Al crearla, `estado` es `pendiente` y `valor_cuota` es `null` |
+| `GET /api/me/inversiones` | — | `{posiciones: [{fondo, nombre, cuotapartes, valor_cuota, fecha_valor, valorizacion, costo, ganancia, ganancia_pct, disponible}], ordenes_pendientes: [orden], total_usd, por_liquidar_usd, aviso}`. `ordenes_pendientes` incluye las `pendiente` y las `concertada` |
+
+**Entrada:** la suscripción va con `monto` en USD. El rescate va con **uno solo** de `monto` (se pasa a cuotapartes con el último valor publicado), `cuotapartes` o `total: true`.
+
+**Reglas:**
+- **Calendario**: los fondos operan con los días hábiles de Argentina (feriados de Nager.Date) y en la hora de Buenos Aires.
+- **Horario de corte**: una orden pedida antes del corte en un día hábil se concierta ese día. Si no, se concierta el siguiente día hábil. La liquidación es T+`dias_liquidacion` días hábiles después de la concertación.
+- **Precio**: la persona no conoce el valor cuota al pedir. El del día se publica al cierre (18:00 de Buenos Aires) y recién entonces se asigna a la orden.
+  - Sigue la mediana de la variación de los fondos reales de su categoría en ArgentinaDatos, con `fuente: "argentinadatos"`.
+  - Sin red o sin datos nuevos, usa un modelo determinista, con `fuente: "modelo"`.
+- **Suscripción**:
+  - El efectivo (monto + comisión de suscripción) sale de la cuenta USD al pedir.
+  - Las cuotapartes = monto ÷ valor cuota, fijadas al concertar.
+  - Las cuotapartes pasan a la posición al liquidar.
+- **Rescate**:
+  - Las cuotapartes se reservan al pedir y se restan de la posición al concertar.
+  - El valor bruto = cuotapartes × valor cuota.
+  - El efectivo (bruto − comisión) entra a la cuenta USD al liquidar. Mientras tanto se informa en `por_liquidar_usd`.
+- **Comisión de rescate**: `comision_rescate` × el valor de las cuotapartes con menos de `dias_rescate_penalizado` días. Se rescatan primero las más antiguas (FIFO).
+- **Costo y ganancia**: costo promedio ponderado. `ganancia` = valorización − costo. Los honorarios ya están descontados del valor cuota.
+- **Fondo fuera del perfil inversor**: la suscripción exige `acepta_riesgo: true`. El asistente no recomienda fondos fuera del perfil.
+- **Procesamiento**:
+  - Concertar y liquidar no son decisiones: es el calendario del fondo.
+  - Se procesa al consultar `GET /api/me/inversiones`, al crear una orden y con `python manage.py publicar_valores_cuota` (que usará el cierre diario de la fase C5).
+
+**Errores** (formato de §3):
+- `409 perfil_no_compatible`, `409 posicion_insuficiente` (`detalles.disponible`), `409 saldo_insuficiente`, `409 clave_repetida_otros_datos`
+- `400 bajo_minimo` (`detalles.minimo`), `400 datos_invalidos`
+- `404 no_encontrado` (fondo inexistente)
+
+## 15. Datos de prueba esperados: personas de crédito e inversiones
+
+Semilla de `ml/personas_credito.py` (contraseña común: `DEMO_PASSWORD`). Valeria conserva las cifras de §12.
+
+| Persona | Perfil del asesor | Esperado |
+|---|---|---|
+| `valeria@demo.mandale.test` | B · USD 2.400 · moderado | Límite **US$ 2.000** (tope B; la capacidad da ≈ US$ 7.300) |
+| `jorge@demo.mandale.test` | C · ARS 550.000 · conservador · 4 meses en la app | Límite **250.000 ARS** (escalón: 25 % de 1.000.000) |
+| `rosa@demo.mandale.test` | D · BOB 1.250 (remesas) · conservador | Sin crédito personal. Crédito constructor en USD: límite **US$ 216** (90 % de su saldo de 240 USD). Al desembolso se descuenta el ITF de Bolivia (0,30 %) |
+| `martin@demo.mandale.test` | C · COP 3.000.000 · moderado | Crédito de 700.000 COP a 6 meses. TEA 24,3597 % y CFT 27,6049 %. Cuota 1: 124.966,09. Cuotas 1–2 pagadas, cuota 3 vencida desde el 18 de noviembre de 2026. Saldo de capital 475.091,55. Estado `en_mora`: no puede pedir otro crédito |
+
+**Valores cuota**: 262 o 263 días hábiles por fondo, entre el 26–27 de noviembre de 2025 y el 27 de noviembre de 2026, con base 1,000000.
+- **Fuente**: más del 60 % de los días sigue la variación real de su categoría (`fuente = 'argentinadatos'`).
+- **Variación en el año**: Liquidez ≈ +1,0 %, Renta Fija ≈ +2,5 %, Acciones ≈ −29 %.

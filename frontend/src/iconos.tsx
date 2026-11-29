@@ -25,7 +25,9 @@ export type IconName =
   | "telegram"
   | "mas"
   | "menos"
-  | "candado";
+  | "candado"
+  | "billete"
+  | "tendencia";
 
 const TRAZOS: Record<IconName, ReactNode> = {
   inicio: (
@@ -129,6 +131,19 @@ const TRAZOS: Record<IconName, ReactNode> = {
     <>
       <rect x="4" y="11" width="16" height="10" rx="2" />
       <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+    </>
+  ),
+  billete: (
+    <>
+      <rect x="2" y="6" width="20" height="12" rx="2" />
+      <circle cx="12" cy="12" r="2" />
+      <path d="M6 12h.01M18 12h.01" />
+    </>
+  ),
+  tendencia: (
+    <>
+      <path d="m22 7-8.5 8.5-5-5L2 17" />
+      <path d="M16 7h6v6" />
     </>
   ),
 };

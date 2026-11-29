@@ -350,6 +350,7 @@ def responder_proposito(op: Operacion, proposito: str) -> dict:
         umbral_usd=Decimal(str(s.get("umbral_usd", 300))), paises_conocidos=s.get("paises_conocidos", []),
         destinatario_conocido=s.get("destinatario_conocido", False), minutos_desde_alta=s.get("minutos_desde_alta"),
         total_24h_destinatario_usd=Decimal(str(s.get("total_24h_destinatario_usd", 0))), dispositivo_conocido=s.get("dispositivo_conocido"),
+        horas_desde_desembolso=s.get("horas_desde_desembolso"),
     )
     c = ultima.senales_comportamiento
     ev = evaluar_riesgo(monto_usd=op.monto_usd, pais=op.destinatario.pais_id, perfil=perfil, comportamiento=c,
