@@ -171,6 +171,11 @@ class ConversionesTest(TestCase):
         r = self.post(url + "confirmar", {"clave_idempotencia": "con-recarga-margen"})
         self.assertEqual((r["recarga"]["usd"], r["recarga"]["monto_local"]), (D("59"), D("83857.87")))
         self.assertEqual(self.saldos(), {"USD": D("0"), "ARS": D("1545542.13")})
+        # tasa_aplicada con la convención del contrato: USD por 1 ARS = 1/1400 × 0,985 (no 1400 ni 1421,32)
+        from apps.operaciones.models import Operacion
+        recarga = Operacion.objects.get(pk=r["recarga"]["operacion_id"])
+        self.assertEqual((recarga.tipo, recarga.moneda_origen_id, recarga.moneda_destino_id, recarga.tasa_aplicada),
+                         ("conversion", "ARS", "USD", D("0.000704")))
 
     def test_el_bot_no_puede_convertir(self):
         bot = APIClient()

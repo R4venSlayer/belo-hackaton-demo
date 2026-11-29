@@ -35,7 +35,7 @@ from apps.riesgo.reglas import PARCIAL_MAXIMO_USD, VERSION_REGLAS, Evaluacion, P
 from apps.telegram import avisos
 
 from .dominio.cotizacion import (BANCO_FIJO_USD, BANCO_SPREAD, DECIMALES, MARGEN_CAMBIO, Cotizacion,
-                                 cotizar as cotizar_rutas, q)
+                                 cotizar as cotizar_rutas, q, tasa_cruzada)
 from .dominio.paises import PAISES
 
 VIGENCIA_PENDIENTE = timedelta(minutes=30)
@@ -396,7 +396,9 @@ def _ejecutar(op: Operacion, recargar: bool) -> Operacion | None:
         ahora = timezone.now()
         conversion = Operacion.objects.create(
             usuario=usuario, tipo="conversion", estado="completada", monto_origen=plan["monto_local"], moneda_origen_id=moneda,
-            monto_destino=plan["usd"], moneda_destino_id="USD", monto_usd=plan["usd"], tasa_aplicada=plan["tasa"],
+            monto_destino=plan["usd"], moneda_destino_id="USD", monto_usd=plan["usd"],
+            # Convención del contrato: unidades de destino (USD) por 1 de origen, con el margen (DM5)
+            tasa_aplicada=q(tasa_cruzada(plan["tasa"], Decimal("1"), True)[1], 6),
             categoria_id="conversiones", descripcion=f"Conversión {moneda} → USD", operacion_padre=op,
             dispositivo_id=op.dispositivo_id, clave_idempotencia=f"recarga-{op.id}"[:64], fecha=ahora, completada_en=ahora,
         )

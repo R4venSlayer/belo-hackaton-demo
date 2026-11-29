@@ -182,7 +182,7 @@ En las tablas de abajo las columnas `creado_en` y `actualizado_en` se omiten cua
 | monto_destino | DECIMAL(20,6) | Sí | Lo que llega (envíos y conversiones) |
 | moneda_destino | FK → MONEDA | Sí | |
 | monto_usd | DECIMAL(20,6) | No | Equivalente en USD al momento: base para reportes y riesgo |
-| tasa_aplicada | DECIMAL(20,6) | Sí | Tasa usada (copia, no FK: la tasa histórica no cambia) |
+| tasa_aplicada | DECIMAL(20,6) | Sí | Tasa usada (copia, no FK: la tasa histórica no cambia). **Convención: destino por unidad de origen.** Las conversiones de la semilla (anteriores al 29-11-2026) usan la inversa (pesos por dólar); ningún cálculo usa este campo |
 | comision_usd | DECIMAL(20,6) | No | 0 si no aplica |
 | ruta | VARCHAR(30) | Sí | `dolar_digital_qr`, `transferencia_bancaria` |
 | destinatario | FK → DESTINATARIO | Sí | Solo envíos |
@@ -313,7 +313,7 @@ Ejemplo: "Recargar 80,10 USD desde pesos y enviar 200,50 USD a Mamá" son 2 oper
 |---|---|---|
 | `ingreso` (pago recibido) | `monto_origen` en la moneda recibida; `monto_usd` equivalente | `+monto_origen` en la cuenta de esa moneda |
 | `recarga` (depósito de fondos desde fuera, p. ej. banco local) | `monto_origen` en moneda local | `+monto_origen` en la cuenta local |
-| `conversion` (entre cuentas propias) | `monto_origen` + `moneda_origen` (sale), `monto_destino` + `moneda_destino` (entra), `tasa_aplicada` = unidades de origen por unidad de destino | `−monto_origen` en la cuenta origen y `+monto_destino` en la cuenta destino |
+| `conversion` (entre cuentas propias) | `monto_origen` + `moneda_origen` (sale), `monto_destino` + `moneda_destino` (entra), `tasa_aplicada` = unidades de destino por unidad de origen (la semilla, anterior al 29-11-2026, usa la inversa) | `−monto_origen` en la cuenta origen y `+monto_destino` en la cuenta destino |
 | `envio` | `monto_origen` = lo enviado **sin** comisión; `comision_usd` aparte; `monto_destino` en la moneda del destinatario | `−(monto_origen + comision_usd)` en la cuenta USD |
 | `gasto` (cobro con tarjeta) | `monto_origen` y `monto_usd` | `−monto_origen` en la cuenta de esa moneda |
 

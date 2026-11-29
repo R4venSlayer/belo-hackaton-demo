@@ -307,9 +307,9 @@ se aplica?
     `apps/operaciones/servicios.asentar`. La cuenta de destino se crea si no existe (`Usuario.cuenta`).
 - **Recarga con margen (DM5):** `plan_recarga` calcula `monto_local = falta × tasa / 0,985`, hacia arriba. 59 USD
   cuestan 83857,87 ARS (antes 82600). La §12 no cambia.
-- **Diferencia anotada (no bloquea):** la semilla guarda `tasa_aplicada` de las conversiones como pesos por USD (990,66),
-  y las recargas dentro de un envío también (1400). Las conversiones nuevas siguen el contrato: unidades de destino por
-  unidad de origen (ARS → USD: 0,000704). Nada lee ese campo para calcular, pero conviene unificarlo.
+- **`tasa_aplicada`, una sola convención (resuelto el 29-11-2026):** unidades de destino por 1 de origen, como en el
+  contrato. La recarga dentro de un envío ahora guarda ARS → USD = 0,000704 (antes 1400). Las conversiones de la
+  semilla quedan con la inversa (pesos por dólar), anotado en `docs/modelo_datos.md`; ningún cálculo usa el campo.
 - **Pruebas** (`apps/envios/tests/test_conversiones.py`, 16):
   - los 4 casos de referencia, en el dominio y por la API (5000 COP → 1723,75 ARS; 140000 ARS → 98,50 USD;
     100 USD → 137900 ARS; 3000 COP → 400 con mínimo 4000 COP);
