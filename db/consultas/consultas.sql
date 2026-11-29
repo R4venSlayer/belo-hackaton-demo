@@ -117,8 +117,8 @@ WHERE usuario_id = %(usuario_id)s
 -- name: movimientos_pagina
 -- Backend (contrato §5.3 completo): filtros tipo/desde/hasta y cursor (fecha, id), el cursor es la última fila de
 -- la página anterior. La consulta "movimientos" de arriba queda como la versión simple que usan las pruebas de db/.
-SELECT m.id, m.fecha, m.tipo, m.estado, m.categoria, m.descripcion, m.contraparte, m.monto_usd, m.moneda, m.monto,
-       m.alerta
+SELECT m.id, m.fecha, m.tipo, m.estado, m.categoria, m.descripcion, m.contraparte, m.contraparte_id,
+       m.monto_usd, m.moneda, m.monto, m.monto_destino, m.moneda_destino, m.ruta, m.operacion_padre_id, m.alerta
 FROM mandale.v_movimiento m
 WHERE m.usuario_id = %(usuario_id)s
   AND m.estado = 'completada'

@@ -67,6 +67,10 @@ services:
   web:
     build:
       context: ../frontend
+      args:
+        # Pista de acceso para el jurado; infra/desplegar.sh la toma de env/app.env.
+        VITE_DEMO_PASSWORD: ${VITE_DEMO_PASSWORD:-}
+        VITE_DISPOSITIVO_DEMO: ${VITE_DISPOSITIVO_DEMO:-}
     environment:
       - DOMINIO=${DOMINIO:-:80}   # sin secretos; se toma de infra/.env
     ports:
@@ -78,6 +82,20 @@ services:
       - caddy_config:/config
     depends_on:
       - app
+    restart: unless-stopped
+
+  # Túnel de Cloudflare para la demo temporal. No arranca con "up": usar
+  # "docker compose --profile tunnel up -d tunnel". Requiere TUNNEL_TOKEN en infra/.env y
+  # el hostname público configurado en el panel (Zero Trust → Networks → Tunnels).
+  # Detalle y límites en infra/DESPLIEGUE_TUNEL.md.
+  tunnel:
+    profiles: ["tunnel"]
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN:-}
+    depends_on:
+      - web
     restart: unless-stopped
 
 volumes:

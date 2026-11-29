@@ -4,6 +4,9 @@ let renewal: Promise<boolean> | undefined;
 let early: ReturnType<typeof setTimeout> | undefined;
 // Huella aleatoria del navegador para la regla R4 (dispositivo nuevo). No identifica a la persona.
 function device() {
+  // Build de demo: un identificador fijo ya sembrado como confiable en la base.
+  const fijo = import.meta.env.VITE_DISPOSITIVO_DEMO as string | undefined;
+  if (fijo) return fijo;
   try {
     let id = localStorage.getItem("mandale.dispositivo");
     if (!id) {
@@ -48,7 +51,7 @@ async function request<T>(
   const headers: Record<string, string> = { Accept: "application/json" };
   if (path.startsWith("/auth/")) headers["X-Requested-With"] = "mandale-pwa";
   else if (access) headers.Authorization = "Bearer " + access;
-  if (path.startsWith("/envios/")) {
+  if (path.startsWith("/envios/") || path.startsWith("/me/dispositivos")) {
     const id = device();
     if (id) headers["X-Dispositivo"] = id;
   }
@@ -118,7 +121,13 @@ export const message = (e: unknown) =>
   e instanceof ApiError
     ? e.message
     : "No pudimos conectar. Comprueba tu conexión y vuelve a intentar.";
-export type User = { id: string; nombre: string };
+export type User = {
+  id: string;
+  nombre: string;
+  pais?: string;
+  email?: string;
+  segmento?: string;
+};
 export type Dest = {
   id: string;
   nombre: string;
@@ -126,6 +135,9 @@ export type Dest = {
   moneda: string;
   metodo: string;
   identificador: string;
+  relacion?: string;
+  conocido?: boolean;
+  fecha_alta?: string;
 };
 export type Country = { codigo: string; nombre: string; moneda_local: string };
 export type Route = {
@@ -135,6 +147,7 @@ export type Route = {
   llega_en: string;
   disponible?: boolean;
   recomendada: boolean;
+  total_debitado_usd?: number;
   avisos?: { texto: string }[];
 };
 export type Quote = {
@@ -152,6 +165,7 @@ export type Quote = {
 export type Op = {
   operacion_id: string;
   estado: string;
+  clave_idempotencia?: string;
   disponible_desde?: string;
   completada_en?: string;
   riesgo: null | {
@@ -166,6 +180,8 @@ export type Op = {
     destinatario_id: string;
     monto_usd: number;
     comision_usd: number;
+    total_debitado_usd?: number;
+    ahorro_banco_usd?: number | null;
     monto_destino: number;
     moneda_destino: string;
     ruta: string;
@@ -198,16 +214,9 @@ export function remember(user: string, rec: RecordInfo) {
     ),
   );
 }
-export const money = (n: number, c: string) =>
-  new Intl.NumberFormat("es-CO", { maximumFractionDigits: 6 }).format(n) +
-  " " +
-  c;
-export const date = (s: string) =>
-  new Intl.DateTimeFormat("es-CO", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(new Date(s));
+// Formato regional en un solo módulo (montos, tasas, fechas). Se reexporta para no cambiar
+// los imports existentes.
+export { money, date } from "./formato";
 export const states: Record<string, string> = {
   completada: "Dinero acreditado",
   pendiente: "Envío solicitado",
@@ -224,8 +233,10 @@ export const paths: Record<string, string> = {
   dolar_digital_qr: "Dólar digital",
   transferencia_bancaria: "Transferencia bancaria",
 };
-export function go(path: string) {
-  history.pushState({}, "", path);
+export function go(path: string, replace = false) {
+  // Después de confirmar, el formulario se reemplaza: atrás no vuelve a los datos cargados.
+  if (replace) history.replaceState({}, "", path);
+  else history.pushState({}, "", path);
   window.dispatchEvent(new Event("popstate"));
   window.scrollTo(0, 0);
 }

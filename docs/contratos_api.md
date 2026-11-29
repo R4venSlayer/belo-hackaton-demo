@@ -123,6 +123,7 @@ Set-Cookie: __Host-mandale_refresh=<refresh nuevo>; HttpOnly; Secure; SameSite=S
 | `/api/auth/token`, `/api/auth/token/renovar`, `/api/auth/salir` | Sin token (credenciales o cookie) | No | No |
 | `/api/me`, `/api/me/*` (consultas) | Sí | Sí | No |
 | `/api/destinatarios`, `/api/envios/*`, `/api/me/preferencias` | Sí | **No** | No |
+| `/api/me/dispositivos`, `/api/me/dispositivos/{id}/revocar` | Sí | **No** | No |
 | `GET /api/envios?estado=pausada` (solo lectura, 7.10) | Sí | Sí | No |
 | `/api/telegram/vincular`, `/api/telegram/estado` | Sí | No | No |
 | `/api/telegram/confirmar` | No | — | Sí |
@@ -203,9 +204,12 @@ Todos cuentan **solo operaciones `completada`**, salvo que se indique.
 ```json
 {"mes": "2026-11", "recibido": 2400.0, "n_recibidos": 2,
  "enviado": 400.0, "n_envios": 2, "gastado": 610.0, "n_gastos": 9,
- "comisiones": 1.0}
+ "comisiones": 1.0, "ahorro_banco_usd": 41.0}
 ```
 - `recibido` = ingresos; `enviado` = envíos **sin** comisión; `gastado` = gastos; `comisiones` = comisiones de envíos (sección 3.7 del modelo).
+- `ahorro_banco_usd` = suma de lo que la persona habría pagado de más usando la referencia bancaria
+  (15 USD + 3 % del monto) menos la comisión de Mándale, solo para envíos completados del mes.
+  Es una cifra calculada por el backend; el cliente no suma dinero.
 
 ### 5.3 `GET /api/me/movimientos`
 Parámetros: `desde`, `hasta` (fechas ISO), `tipo`, `categoria`, `limite`, `cursor`. Orden: más reciente primero.
@@ -220,10 +224,15 @@ Parámetros: `desde`, `hasta` (fechas ISO), `tipo`, `categoria`, `limite`, `curs
    "monto_usd": -11.99, "moneda": "USD", "monto": -11.99, "alerta": "cobro_duplicado"},
   {"id": "…", "fecha": "2026-11-05T15:00:00Z", "tipo": "envio", "estado": "completada",
    "categoria": "envios", "descripcion": "Envío a Mamá", "contraparte": "Mamá",
-   "monto_usd": -200.5, "moneda": "USD", "monto": -200.5, "alerta": null}
+   "contraparte_id": "…", "monto_usd": -200.5, "moneda": "USD", "monto": -200.5,
+   "monto_destino": 1392.0, "moneda_destino": "BOB", "ruta": "dolar_digital_qr",
+   "operacion_padre_id": null, "alerta": null}
  ],
  "siguiente_cursor": "eyJmZWNoYSI6…"}
 ```
+- `contraparte_id`, `monto_destino`, `moneda_destino` y `ruta` son opcionales para el cliente y solo
+  vienen para envíos; el resto de movimientos los devuelve en `null`. `operacion_padre_id` agrupa
+  una recarga o conversión con su operación principal. Esta ampliación es aditiva (§0).
 - `monto_usd` y `monto` **con signo**: positivo entra, negativo sale. En envíos incluye la comisión (lo que salió del saldo).
 - `alerta`: `cobro_duplicado` o `null`.
 - Un envío pagado desde otra cuenta (7.0) aparece con `monto` y `moneda` de esa cuenta (por ejemplo, −200700 ARS); `monto_usd` sigue siendo el equivalente en USD.
@@ -277,6 +286,25 @@ Alertas de gestión que no son de envíos.
 {"ocultar_montos_telegram": false, "umbral_alerta_usd": null, "idioma": "es"}
 ```
 `umbral_alerta_usd` es el umbral que configura la persona (sección 7.4).
+
+### 5.9 Dispositivos: `GET /api/me/dispositivos` y `POST /api/me/dispositivos/{id}/revocar`
+
+La PWA envía `X-Dispositivo` (UUID del navegador); el backend guarda su SHA-256 y si es confiable.
+La lista solo se expone a la persona, nunca el hash.
+
+```json
+{"dispositivos": [
+  {"id": "…", "etiqueta": "Chrome en Android", "confiable": true, "actual": true,
+   "primer_uso": "2025-10-15T15:00:00Z", "ultimo_uso": "2026-11-28T19:30:00Z"},
+  {"id": "…", "etiqueta": "Dispositivo sin nombre", "confiable": false, "actual": false,
+   "primer_uso": "2026-11-20T10:00:00Z", "ultimo_uso": "2026-11-20T10:00:00Z"}]}
+```
+
+`actual` es `true` cuando el hash de `X-Dispositivo` coincide con esa fila. Revocar no borra el
+dispositivo ni sus operaciones: pone `confiable=false`, así que el próximo envío desde ese equipo
+suma R4 y pide la confirmación extra. Respuesta: `{"id": "…", "confiable": false}`.
+- Solo PWA (`SoloPersona`); el bot no lista ni revoca dispositivos.
+- Un `id` de otra persona o inexistente: `404 no_encontrado`.
 
 ---
 
@@ -376,14 +404,16 @@ No crea nada. Calcula rutas, costos y si hace falta recargar.
  "costo_total_usd": {"total": 3.5, "comision_usd": 0.5, "cambio_usd": 3.0},
  "rutas": [
    {"ruta": "dolar_digital_qr", "comision_usd": 0.5, "monto_destino": 1371.12, "llega_en": "minutos", "recomendada": true,
-    "comision_origen": 0.5, "debito_origen": 200.5},
+    "total_debitado_usd": 200.5, "comision_origen": 0.5, "debito_origen": 200.5, "costo_total_usd": 3.5},
    {"ruta": "transferencia_bancaria", "comision_usd": 4.0, "monto_destino": 1371.12, "llega_en": "1 día", "recomendada": false,
-    "comision_origen": 4.0, "debito_origen": 204.0}],
+    "total_debitado_usd": 204.0, "comision_origen": 4.0, "debito_origen": 204.0, "costo_total_usd": 7.0}],
  "saldo_usd": 120.4, "saldo_origen": 120.4,
  "recarga": {"necesaria": true, "usd": 80.1, "desde_moneda": "ARS", "monto_local": 112140.0, "tasa": 1400.0},
  "referencia_banco_tradicional": {"costo_usd": 21.0, "llega_en": "2 a 3 días", "supuesto": true}}
 ```
 - Rutas y comisiones salen del proveedor simulado (capa adaptadora). `referencia_banco_tradicional` es un supuesto del prototipo.
+- `total_debitado_usd` (por ruta) = `monto_usd + comision_usd`, el débito expresado en USD. Con origen USD es igual a
+  `debito_origen`; con otro origen, `debito_origen` es lo que sale de la cuenta (en su moneda).
 - `tasa` (campo existente) = `tasa_aplicada`: unidades de la moneda destino por cada unidad de la moneda de origen, ya con el margen.
 - **Campos nuevos, todos opcionales** (7.0): `moneda_origen`, `tasa_mercado`, `tasa_aplicada`, `costo_total_usd` (con su
   desglose `comision_usd` y `cambio_usd`, para la ruta recomendada), `saldo_origen` (saldo de la cuenta de origen) y, por
@@ -411,8 +441,9 @@ Crea la operación en estado `pendiente` y su `evaluacion_riesgo`. No mueve plat
    "pedir_proposito": false,
    "opciones": ["cancelar", "esperar", "parcial"],
    "monto_parcial_max_usd": 100.0},
- "resumen": {"monto_usd": 800.0, "comision_usd": 0.5, "monto_destino": 2960.0, "moneda_destino": "PEN",
-             "recarga_usd": 0.0}}
+ "resumen": {"monto_usd": 800.0, "comision_usd": 0.5, "total_debitado_usd": 800.5,
+             "monto_destino": 2960.0, "moneda_destino": "PEN", "recarga_usd": 0.0},
+ "clave_idempotencia": "5b6f…"}
 ```
 - **Campos nuevos opcionales** (7.0). Entrada: `moneda_origen` y `monto_origen` (monto en esa moneda); si llega solo
   `monto_usd`, el origen es USD, como antes. La idempotencia compara también `moneda_origen`. En `resumen`:
@@ -441,7 +472,8 @@ Ejecuta el envío (y la recarga, si se pidió) en **una sola transacción**.
 {"clave_idempotencia": "5b6f…"}
 // salida 200
 {"operacion_id": "…", "estado": "completada", "completada_en": "2026-11-05T15:00:04Z",
- "monto_usd": 200.0, "comision_usd": 0.5, "monto_destino": 1392.0, "moneda_destino": "BOB",
+ "monto_usd": 200.0, "comision_usd": 0.5, "total_debitado_usd": 200.5,
+ "monto_destino": 1392.0, "moneda_destino": "BOB",
  "recarga": {"operacion_id": "…", "usd": 80.1, "monto_local": 112140.0},
  "saldos": {"USD": 0.0, "ARS": 1629400.0}}
 ```
@@ -483,6 +515,8 @@ Solo en nivel alto. Ejecuta ya una parte y deja el resto en pausa.
 ### 7.9 `GET /api/envios/{id}`
 Estado actual, resumen y última evaluación (mismo formato que 7.3 con `estado` actualizado). Sirve para retomar una pausa.
 Incluye en `resumen` los campos opcionales de 7.3 (`moneda_origen`, `monto_origen`, `debito_origen`, `costo_total_usd`).
+Incluye `clave_idempotencia` para que la persona pueda confirmar la operación desde otro dispositivo
+sin depender del `localStorage` del navegador donde la creó.
 
 ### 7.10 `GET /api/envios?estado=pausada` (PWA o bot)
 Autenticación: JWT de la persona (PWA) o clave de servicio + `X-Chat-Id` vinculado (bot). Solo lectura.
@@ -562,7 +596,7 @@ La PWA lo usa en el chat del asistente con el mismo formato: después llama al e
 // entrada
 {"texto": "¡Felicitaciones! Quedaste seleccionada… paga hoy 200 USD…"}
 // salida 200
-{"veredicto": "probable_estafa", "tipo": "falso_reclutador",
+{"veredicto": "probable_estafa", "tipo": "falso_reclutador", "fuente": "local",
  "senales": ["Piden un pago para seguir en el proceso",
              "Presión: 'hoy' y 'más candidatos esperando'",
              "Te seleccionan sin una entrevista formal"],
@@ -571,7 +605,9 @@ La PWA lo usa en el chat del asistente con el mismo formato: después llama al e
 - `veredicto`: `probable_estafa | dudoso | sin_senales`.
 - `tipo`: valores de `reporte_fraude.tipo_estafa` o `null`.
 - El texto analizado **no se guarda**.
-- Error `503 servicio_no_disponible`; el cliente muestra su mensaje de respaldo.
+- `fuente`: `gemini` o `local`. Si el LLM no responde, se devuelve la regla local con las mismas
+  señales en vez de un 503; la UI no necesita un mensaje de respaldo para este caso.
+- El texto analizado **no se guarda**.
 
 ---
 

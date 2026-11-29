@@ -18,6 +18,11 @@ import {
   User,
 } from "./api";
 import type { MessageDraft } from "./ClipboardAction";
+import { Icon } from "./iconos";
+import { Countdown, RiskPanel } from "./Risk";
+import { decisiones } from "./envio";
+import { useOnline } from "./useOnline";
+import { amountInput, countryName, dateTime, rate, time } from "./formato";
 import { Notice, Status } from "./App";
 
 const available: Record<string, string[]> = {
@@ -35,6 +40,11 @@ const hints: Record<string, string> = {
   BR: "Clave Pix",
   AR: "CBU, CVU o alias",
   BO: "Celular de billetera o número de cuenta",
+};
+const metodosCortos: Record<string, string> = {
+  billetera: "Billetera",
+  cuenta_bancaria: "Cuenta",
+  qr: "QR",
 };
 const purposes: Record<string, string> = {
   familia: "Apoyo familiar",
@@ -66,19 +76,24 @@ export function Send({
   user: User;
   draft: MessageDraft | null;
 }) {
+  const online = useOnline();
   const oldId = new URLSearchParams(location.search).get("revisar"),
     prev = records(user.id).find((x) => x.id === oldId);
   const [countries, setCountries] = useState<Country[]>([]),
     [book, setBook] = useState<Dest[]>([]),
-    [country, setCountry] = useState(draft ? draft.datos.pais || "" : "CO"),
+    [country, setCountry] = useState(draft ? draft.datos.pais || "" : ""),
     [dest, setDest] = useState<Dest | null>(null);
+  // Fase 1 (¿a quién?) y fase 2 (¿cuánto?) de la misma pantalla. La fase 3 es `quote`.
+  const [phase, setPhase] = useState<"quien" | "cuanto">(
+    draft || prev || new URLSearchParams(location.search).get("destinatario")
+      ? "cuanto"
+      : "quien",
+  );
+  const [q, setQ] = useState("");
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [balance, setBalance] = useState<number | null>(null);
   const [amount, setAmount] = useState(
-      draft
-        ? (draft.datos.monto?.toLocaleString("es-CO", {
-            useGrouping: false,
-            maximumFractionDigits: 6,
-          }) ?? "")
-        : prev?.amount || "450.000",
+      draft ? amountInput(draft.datos.monto) : prev?.amount || "",
     ),
     [name, setName] = useState(draft?.datos.nombre || ""),
     [account, setAccount] = useState(draft?.datos.clave || ""),
@@ -91,14 +106,14 @@ export function Send({
       Boolean(draft?.datos.clave) && draft?.origen !== "chat",
     ),
     [note, setNote] = useState(draft?.datos.proposito || "");
-  const [mode, setMode] = useState(
+  const [mode, setMode] = useState<"envia" | "recibe">(
     draft
-      ? draft.datos.moneda === "USD"
+      ? draft.datos.moneda === "USD" || !draft.datos.moneda
         ? "envia"
-        : draft.datos.moneda && draft.datos.pais
-          ? "recibe"
-          : ""
-      : prev?.modo || "recibe",
+        : "recibe"
+      : prev?.modo === "recibe"
+        ? "recibe"
+        : "envia",
   );
   const [quote, setQuote] = useState<Quote | null>(null),
     [route, setRoute] = useState(""),
@@ -127,21 +142,46 @@ export function Send({
   }, []);
   useEffect(() => {
     let live = true;
+    const sinHistorial: {
+      destinatarios: { destinatario_id: string; n_envios: number }[];
+    } = { destinatarios: [] };
+    const sinSaldo: { cuentas: { moneda: string; saldo: number }[] } = {
+      cuentas: [],
+    };
     Promise.all([
       api<{ paises: Country[] }>("/catalogos"),
       api<{ destinatarios: Dest[] }>("/destinatarios"),
+      api<{
+        destinatarios: { destinatario_id: string; n_envios: number }[];
+      }>(
+        "/me/por-destinatario?anio=" + new Date().getFullYear(),
+      ).catch(() => sinHistorial),
+      api<{ cuentas: { moneda: string; saldo: number }[] }>("/me/saldo").catch(
+        () => sinSaldo,
+      ),
     ])
-      .then(([c, d]) => {
+      .then(([c, d, h, s]) => {
         if (!live) return;
         setCountries(c.paises);
         setBook(d.destinatarios);
-        const initial = d.destinatarios.find(
-          (x) => x.id === (draft?.destinatario_id || prev?.dest),
+        setCounts(
+          Object.fromEntries(
+            h.destinatarios.map((x) => [x.destinatario_id, x.n_envios]),
+          ),
         );
+        setBalance(
+          s.cuentas.find((x) => x.moneda === "USD")?.saldo ?? null,
+        );
+        const wanted =
+          draft?.destinatario_id ||
+          prev?.dest ||
+          new URLSearchParams(location.search).get("destinatario");
+        const initial = d.destinatarios.find((x) => x.id === wanted);
         if (initial) {
           setCountry(initial.pais);
           setSelected(initial.id);
           setMethod(initial.metodo);
+          setPhase("cuanto");
         }
         setError("");
       })
@@ -246,7 +286,7 @@ export function Send({
         old: quote.monto_usd,
         oldFee: quote.rutas.find((r) => r.ruta === route)?.comision_usd,
       });
-      go("/envios/" + op.operacion_id);
+      go("/envios/" + op.operacion_id, true);
     } catch (e) {
       setError(message(e));
     } finally {
@@ -255,21 +295,123 @@ export function Send({
     }
   }
   const chosen = quote?.rutas.find((r) => r.ruta === route);
+  function back() {
+    if (quote) {
+      setQuote(null);
+      setError("");
+      return;
+    }
+    if (phase === "cuanto" && !draft && !prev) {
+      setPhase("quien");
+      return;
+    }
+    go("/");
+  }
+  // Fase 1: elegir a quién. La libreta con historial y búsqueda reemplaza al <select>.
+  if (!quote && phase === "quien") {
+    const filtro = q.trim().toLowerCase();
+    const lista = book.filter((c) => c.nombre.toLowerCase().includes(filtro));
+    return (
+      <>
+        <Back onClick={() => go("/")} />
+        <div className="heading">
+          <div className="kicker">Nuevo envío · Destinatario</div>
+          <h1>¿A quién le envías?</h1>
+        </div>
+        <section className="panel">
+          <label>
+            Buscar destinatario
+            <input
+              type="search"
+              value={q}
+              placeholder="Nombre"
+              onChange={(e) => setQ(e.target.value)}
+            />
+          </label>
+          {!online && (
+            <p className="info">
+              Sin conexión: no podemos cargar tus contactos. Reintenta cuando
+              vuelvas.
+            </p>
+          )}
+          <Notice text={online ? error : ""} />
+          {!book.length && !error && online && (
+            <p role="status">Cargando tus contactos…</p>
+          )}
+          {book.length > 0 && !lista.length && (
+            <p className="emptyNote">No tienes contactos con ese nombre.</p>
+          )}
+          <div className="contactList">
+            {lista.map((c) => {
+              const n = counts[c.id] || 0;
+              return (
+                <button
+                  type="button"
+                  className="contactRow"
+                  key={c.id}
+                  onClick={() => {
+                    setCountry(c.pais);
+                    setSelected(c.id);
+                    setMethod(c.metodo);
+                    setDest(null);
+                    setPhase("cuanto");
+                  }}
+                >
+                  <span className="avatar">
+                    {c.nombre.charAt(0).toUpperCase()}
+                  </span>
+                  <span className="recipient">
+                    <strong>{c.nombre}</strong>
+                    <small>
+                      {countryName(c.pais)} · {metodosCortos[c.metodo] || methods[c.metodo]}
+                      {n > 0
+                        ? ` · ${n} envío${n === 1 ? "" : "s"}`
+                        : c.conocido
+                          ? " · ya le enviaste"
+                          : " · primera vez"}
+                    </small>
+                  </span>
+                  <Icon name="chevron" size={18} />
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            className="primary"
+            disabled={!online}
+            onClick={() => {
+              setSelected("");
+              setDest(null);
+              setName("");
+              setAccount("");
+              setCountry("");
+              setPhase("cuanto");
+            }}
+          >
+            Nuevo destinatario
+          </button>
+        </section>
+      </>
+    );
+  }
   return (
     <>
-      <Back
-        onClick={() => (quote ? (setQuote(null), setError("")) : go("/"))}
-      />
+      <Back onClick={back} />
       <div className="heading">
         <div className="kicker">
-          Nuevo envío · {quote ? "Cotización" : "Destino"}
+          Nuevo envío · {quote ? "Cotización" : "Monto"}
         </div>
         <h1>
           {quote
             ? "Revisa tu cotización."
-            : draft
-              ? "Revisa los datos del mensaje."
-              : "¿Cuánto quieres que reciba?"}
+            : draft?.origen === "chat"
+              ? "Revisa los datos del envío."
+              : draft
+                ? "Revisa los datos del mensaje."
+                : mode === "envia"
+                  ? "¿Cuánto quieres enviar?"
+                  : "¿Cuánto quieres que reciba?"}
         </h1>
       </div>
       <div className="grid">
@@ -279,9 +421,11 @@ export function Send({
               {draft && (
                 <>
                   <p className="info">
-                    {draft.fuente === "local"
-                      ? "El lector local preparó este borrador."
-                      : "El agente preparó este borrador."}{" "}
+                    {draft.origen === "chat"
+                      ? "El asistente preparó este borrador."
+                      : draft.fuente === "local"
+                        ? "El lector local preparó este borrador."
+                        : "El agente preparó este borrador."}{" "}
                     Revisa el monto y la cuenta, y completa los datos que
                     falten.
                   </p>
@@ -292,91 +436,56 @@ export function Send({
                       {draft.senal.pregunta}
                     </div>
                   )}
-                  <label>
-                    Moneda del monto indicado
-                    <select
-                      value={mode}
-                      required
-                      onChange={(e) => setMode(e.target.value)}
-                    >
-                      <option value="">Elige la moneda</option>
-                      <option value="recibe">
-                        Moneda del destino{country ? " · " + currency : ""}
-                      </option>
-                      <option value="envia">Dólares · USD</option>
-                    </select>
-                  </label>
                 </>
               )}
-              <label>
-                {mode === "envia" ? "Monto que envías" : "Monto de destino"}
-                <span className="amount">
-                  <input
-                    required
-                    inputMode="decimal"
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                  />
-                  <b>
-                    {mode === "envia"
-                      ? "USD"
-                      : mode === "recibe"
-                        ? currency
-                        : "—"}
-                  </b>
-                </span>
-              </label>
-              <label>
-                País de destino
-                <select
-                  required
-                  value={country}
-                  disabled={busy}
-                  onChange={(e) => {
-                    const c = e.target.value;
-                    if (draft && country && c !== country && mode === "recibe")
-                      setMode("");
-                    setCountry(c);
-                    setSelected("");
-                    setMethod((available[c] || ["cuenta_bancaria"])[0]);
-                    setField("");
-                  }}
-                >
-                  {!country && <option value="">Elige un país</option>}
-                  {countries.map((p) => (
-                    <option key={p.codigo} value={p.codigo}>
-                      {p.nombre}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <h2>Quién recibe</h2>
-              <label>
-                Destinatario
-                <select
-                  value={selected}
-                  onChange={(e) => {
-                    setSelected(e.target.value);
-                    setField("");
-                  }}
-                >
-                  <option value="">Nuevo destinatario</option>
-                  {book
-                    .filter((d) => d.pais === country)
-                    .map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.nombre} · {d.identificador}
-                      </option>
-                    ))}
-                </select>
-              </label>
               {selectedDest ? (
-                <Line
-                  name={methods[selectedDest.metodo]}
-                  value={selectedDest.identificador}
-                />
+                <div className="recipientCard">
+                  <span className="avatar">
+                    {selectedDest.nombre.charAt(0).toUpperCase()}
+                  </span>
+                  <span className="recipient">
+                    <strong>{selectedDest.nombre}</strong>
+                    <small>
+                      {countryName(selectedDest.pais)} ·{" "}
+                      {metodosCortos[selectedDest.metodo] || methods[selectedDest.metodo]} ·{" "}
+                      {selectedDest.identificador}
+                    </small>
+                  </span>
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => setPhase("quien")}
+                  >
+                    Cambiar
+                  </button>
+                </div>
               ) : (
                 <>
+                  <label>
+                    País de destino
+                    <select
+                      required
+                      value={country}
+                      disabled={busy}
+                      onChange={(e) => {
+                        const c = e.target.value;
+                        setCountry(c);
+                        setSelected("");
+                        setMethod(
+                          (available[c] || ["cuenta_bancaria"])[0],
+                        );
+                        setField("");
+                      }}
+                    >
+                      {!country && <option value="">Elige un país</option>}
+                      {countries.map((p) => (
+                        <option key={p.codigo} value={p.codigo}>
+                          {p.nombre}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <h2>Quién recibe</h2>
                   <label>
                     Nombre del destinatario
                     <input
@@ -407,7 +516,9 @@ export function Send({
                     />
                   )}
                   <label>
-                    {method === "qr" ? "Identificador QR" : hints[country]}
+                    {method === "qr"
+                      ? "Identificador QR"
+                      : hints[country] || "Cuenta o llave"}
                     <input
                       required
                       ref={input}
@@ -438,6 +549,58 @@ export function Send({
                   )}
                 </>
               )}
+              {country ? (
+                <div
+                  className="segmented"
+                  role="group"
+                  aria-label="Elige la moneda del monto"
+                >
+                  <button
+                    type="button"
+                    className={mode === "envia" ? "on" : ""}
+                    aria-pressed={mode === "envia"}
+                    onClick={() => {
+                      setMode("envia");
+                      key.current = crypto.randomUUID();
+                    }}
+                  >
+                    Envía USD
+                  </button>
+                  <button
+                    type="button"
+                    className={mode === "recibe" ? "on" : ""}
+                    aria-pressed={mode === "recibe"}
+                    onClick={() => {
+                      setMode("recibe");
+                      key.current = crypto.randomUUID();
+                    }}
+                  >
+                    Recibe {currency}
+                  </button>
+                </div>
+              ) : (
+                <p className="info">
+                  Elige el país de destino para ver la moneda.
+                </p>
+              )}
+              <label>
+                {mode === "envia" ? "Monto que envías" : "Monto de destino"}
+                <span className="amount">
+                  <input
+                    required
+                    inputMode="decimal"
+                    value={amount}
+                    placeholder="0"
+                    onChange={(e) => setAmount(e.target.value)}
+                  />
+                  <b>{mode === "envia" ? "USD" : currency}</b>
+                </span>
+              </label>
+              {mode === "envia" && balance !== null && (
+                <small className="fieldHelp">
+                  Saldo disponible: {money(balance, "USD")}
+                </small>
+              )}
               <label>
                 Mensaje para quien recibe (opcional)
                 <input
@@ -456,8 +619,17 @@ export function Send({
                   Reintentar
                 </button>
               )}
-              <button className="primary" disabled={busy || !countries.length}>
-                {busy ? "Consultando…" : "Revisar envío"}
+              {!online && (
+                <p className="info">
+                  Sin conexión: puedes revisar los datos, pero para continuar
+                  necesitas internet.
+                </p>
+              )}
+              <button
+                className="primary"
+                disabled={busy || !countries.length || !country || !online}
+              >
+                {busy ? "Consultando…" : "Continuar"}
               </button>
             </form>
           ) : (
@@ -498,7 +670,7 @@ export function Send({
               ))}
               <Line
                 name="Tipo de cambio"
-                value={"1 USD = " + money(quote.tasa, currency)}
+                value={"1 USD = " + rate(quote.tasa) + " " + currency}
               />
               {chosen && quote.referencia_banco_tradicional && (
                 <p className="savings">
@@ -578,14 +750,30 @@ export function Send({
           />
           {quote && (
             <>
-              <Line
-                name="Cuánto pagas"
-                value={money(quote.monto_usd, "USD") + " + comisión"}
-              />
-              <Line
-                name="Comisión"
-                value={chosen ? money(chosen.comision_usd, "USD") : "—"}
-              />
+              {chosen?.total_debitado_usd != null ? (
+                <>
+                  <Line
+                    name="Te descontamos"
+                    value={money(chosen.total_debitado_usd, "USD")}
+                  />
+                  <Line name="Monto" value={money(quote.monto_usd, "USD")} />
+                  <Line
+                    name="Comisión"
+                    value={money(chosen.comision_usd, "USD")}
+                  />
+                </>
+              ) : (
+                <>
+                  <Line
+                    name="Cuánto pagas"
+                    value={money(quote.monto_usd, "USD") + " + comisión"}
+                  />
+                  <Line
+                    name="Comisión"
+                    value={chosen ? money(chosen.comision_usd, "USD") : "—"}
+                  />
+                </>
+              )}
             </>
           )}
           {selectedDest && (
@@ -602,17 +790,19 @@ export function Send({
 }
 
 export function Tracking({ id, user }: { id: string; user: User }) {
+  const online = useOnline();
   const [op, setOp] = useState<Op>(),
     [dest, setDest] = useState<Dest>(),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [expired, setExpired] = useState(false),
-    [purpose, setPurpose] = useState("familia"),
+    [purpose, setPurpose] = useState(""),
     [uncertain, setUncertain] = useState(false),
     [part, setPart] = useState(""),
     [outcome, setOutcome] = useState("");
   const lock = useRef(false),
     partKey = useRef(crypto.randomUUID()),
+    confirmKey = useRef(crypto.randomUUID()),
     rec = records(user.id).find((x) => x.id === id);
   async function refresh() {
     const [o, d] = await Promise.all([
@@ -636,7 +826,10 @@ export function Tracking({ id, user }: { id: string; user: User }) {
         }>(
           "/envios/" + id + "/" + action,
           action === "confirmar"
-            ? { clave_idempotencia: rec?.key }
+            ? {
+                clave_idempotencia:
+                  rec?.key || op?.clave_idempotencia || confirmKey.current,
+              }
             : action === "proposito"
               ? { proposito: purpose }
               : {},
@@ -649,6 +842,7 @@ export function Tracking({ id, user }: { id: string; user: User }) {
           );
       }
       await refresh();
+      window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (e) {
       setError(message(e));
       if (action === "confirmar") {
@@ -669,19 +863,56 @@ export function Tracking({ id, user }: { id: string; user: User }) {
     void act();
   }, [id]);
   const [now, setNow] = useState(Date.now());
+  const [copied, setCopied] = useState("");
+  const shortRef = "MND-" + id.replace(/-/g, "").slice(0, 6).toUpperCase();
   useEffect(() => {
     if (!op || !["pendiente", "pausada"].includes(op.estado)) return;
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, [op?.estado]);
+  async function copyRef() {
+    try {
+      await navigator.clipboard.writeText(shortRef);
+      setCopied("Referencia copiada");
+      window.setTimeout(() => setCopied(""), 2500);
+    } catch {
+      setError("No pudimos copiar la referencia. Selecciónala y cópiala a mano.");
+    }
+  }
+  async function shareReceipt() {
+    if (!op) return;
+    const texto = `${dest?.nombre || "Tu destinatario"} recibió ${money(
+      op.resumen.monto_destino,
+      op.resumen.moneda_destino,
+    )}. Comprobante ${shortRef} · Mándale.`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: "Comprobante de Mándale", text: texto });
+        return;
+      }
+      await navigator.clipboard.writeText(texto);
+      setCopied("Comprobante copiado para compartir");
+      window.setTimeout(() => setCopied(""), 2500);
+    } catch (e) {
+      if ((e as Error).name === "AbortError") return;
+      try {
+        await navigator.clipboard.writeText(texto);
+        setCopied("Comprobante copiado para compartir");
+        window.setTimeout(() => setCopied(""), 2500);
+      } catch {
+        setError("No pudimos compartir el comprobante.");
+      }
+    }
+  }
   const stale =
     expired ||
     (rec &&
       op?.estado === "pendiente" &&
       now - Date.parse(rec.date) >= 30 * 60 * 1000);
-  async function partial() {
+  async function partial(amount?: number) {
     if (lock.current || !op?.riesgo) return;
-    const value = Number(part.replace(",", "."));
+    const value =
+      amount !== undefined ? amount : Number(part.replace(",", "."));
     const max = op.riesgo.monto_parcial_max_usd ?? 0;
     if (!(value > 0) || value > max) {
       setError("Ingresa un monto entre 0 y " + money(max, "USD") + ".");
@@ -706,13 +937,10 @@ export function Tracking({ id, user }: { id: string; user: User }) {
           " ahora. El resto (" +
           money(r.resto.monto_usd, "USD") +
           ") queda en pausa hasta " +
-          new Date(r.resto.disponible_desde).toLocaleString("es-CO", {
-            dateStyle: "short",
-            timeStyle: "short",
-            hourCycle: "h23",
-          }),
+          dateTime(r.resto.disponible_desde),
       );
       await refresh();
+      window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (e) {
       setError(message(e));
     } finally {
@@ -737,11 +965,12 @@ export function Tracking({ id, user }: { id: string; user: User }) {
   }
   const pending = op?.estado === "pendiente",
     paused = op?.estado === "pausada",
-    canConfirm =
-      op?.riesgo?.opciones.includes("confirmar") ||
-      (paused &&
-        op?.disponible_desde &&
-        now >= Date.parse(op.disponible_desde));
+    acciones = decisiones(op, now),
+    parcialMax = op?.riesgo?.monto_parcial_max_usd ?? 0,
+    canConfirm = acciones.includes("confirmar"),
+    canWait = acciones.includes("esperar"),
+    canPartial = acciones.includes("parcial"),
+    needsPurpose = acciones.includes("proposito");
   return (
     <>
       <Back onClick={() => go("/")} />
@@ -749,16 +978,24 @@ export function Tracking({ id, user }: { id: string; user: User }) {
         <div className="kicker">
           {op?.estado === "completada"
             ? "Comprobante de envío"
-            : "Seguimiento del envío"}
+            : paused
+              ? "Pausa de seguridad"
+              : op?.estado === "cancelada"
+                ? "Envío cancelado"
+                : "Seguimiento del envío"}
         </div>
         <h1>
           {op?.estado === "completada"
             ? "El dinero llegó."
-            : pending
-              ? "Revisa tu envío."
-              : op
-                ? states[op.estado]
-                : "Consultando envío…"}
+            : paused
+              ? "Tu envío está en pausa."
+              : op?.estado === "cancelada"
+                ? "Cancelaste el envío."
+                : pending
+                  ? "Revisa tu envío."
+                  : op
+                    ? states[op.estado]
+                    : "Consultando envío…"}
         </h1>
       </div>
       <section className="receipt">
@@ -774,7 +1011,8 @@ export function Tracking({ id, user }: { id: string; user: User }) {
             </h2>
             {pending &&
               rec?.requested !== undefined &&
-              rec.requested !== op.resumen.monto_destino && (
+              Math.abs(rec.requested - op.resumen.monto_destino) >
+                Math.max(0.25, Math.abs(rec.requested) * 0.005) && (
                 <p className="info">
                   Pediste {money(rec.requested, op.resumen.moneda_destino)}. Al
                   evaluar el envío, el proveedor actualizó el monto que recibirá{" "}
@@ -783,69 +1021,17 @@ export function Tracking({ id, user }: { id: string; user: User }) {
                   Revisa este importe antes de confirmar.
                 </p>
               )}
-            <Line
-              name="Cuánto pagas"
-              value={
-                money(op.resumen.monto_usd, "USD") +
-                " + " +
-                money(op.resumen.comision_usd, "USD") +
-                " de comisión"
-              }
-            />
-            {dest && (
-              <Line name={methods[dest.metodo]} value={dest.identificador} />
-            )}
-            <Line
-              name="Ruta"
-              value={paths[op.resumen.ruta] || op.resumen.ruta}
-            />
-            {op.resumen.recarga_usd > 0 && (
-              <Line
-                name="Recarga autorizada"
-                value={money(op.resumen.recarga_usd, "USD")}
-              />
-            )}
-            {op.completada_en && (
-              <Line
-                name="Fecha de acreditación"
-                value={date(op.completada_en)}
-              />
-            )}
-            <Line name="Referencia" value={id} />
-            {pending && rec && (
-              <Line
-                name="Confirmar antes de"
-                value={new Date(
-                  Date.parse(rec.date) + 1800000,
-                ).toLocaleTimeString("es-CO", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
-              />
-            )}
-            {paused && op.disponible_desde && (
-              <p className="info">
-                Puedes confirmar desde el{" "}
-                {new Date(op.disponible_desde).toLocaleString("es-CO", {
-                  dateStyle: "short",
-                  timeStyle: "short",
-            hourCycle: "h23",
-                })}
-                . El envío requiere tu confirmación.
-              </p>
-            )}
-            {(pending || paused) &&
-              !stale &&
-              op.riesgo?.senales.map((x) => (
-                <p className="info" key={x}>
-                  {x}
+
+            {op.estado === "cancelada" && (
+              <div className="protected">
+                <Icon name="escudo" size={28} />
+                <strong>No se movió nada.</strong>
+                <p>
+                  {op.riesgo?.nivel === "alto"
+                    ? `Protegiste ${money(op.resumen.monto_usd, "USD")} de un envío con señales de riesgo.`
+                    : "Cancelaste el envío y no se cobró comisión."}
                 </p>
-              ))}
-            {uncertain && (
-              <p className="info">
-                Consulta el estado de esta referencia antes de volver a
-                confirmar.
-              </p>
+              </div>
             )}
             {stale ? (
               <>
@@ -858,91 +1044,187 @@ export function Tracking({ id, user }: { id: string; user: User }) {
                 </button>
               </>
             ) : (
-              !uncertain && (
-                <>
-                  {pending && op.riesgo?.pedir_proposito && (
+              op.riesgo &&
+              (pending || paused) && (
+                <RiskPanel riesgo={op.riesgo} paused={paused}>
+                  {paused && op.disponible_desde && (
+                    <Countdown
+                      until={op.disponible_desde}
+                      now={now}
+                      label={"Disponible a las " + time(op.disponible_desde)}
+                    />
+                  )}
+                  {!online && (
+                    <p className="info">
+                      Sin conexión: puedes revisar el envío, pero para decidir
+                      necesitas internet.
+                    </p>
+                  )}
+                  {uncertain && (
+                    <p className="info">
+                      Consulta el estado de esta referencia antes de volver a
+                      confirmar.
+                    </p>
+                  )}
+                  {!uncertain && needsPurpose && (
                     <>
-                      <label>
-                        ¿Para qué es el envío?
-                        <select
-                          value={purpose}
-                          onChange={(e) => setPurpose(e.target.value)}
-                        >
-                          {Object.entries(purposes).map(([k, v]) => (
-                            <option key={k} value={k}>
-                              {v}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
+                      <div
+                        className="purposeChips"
+                        role="group"
+                        aria-label="Propósito del envío"
+                      >
+                        {Object.entries(purposes).map(([k, v]) => (
+                          <button
+                            type="button"
+                            key={k}
+                            className={purpose === k ? "on" : ""}
+                            aria-pressed={purpose === k}
+                            onClick={() => setPurpose(k)}
+                          >
+                            {v}
+                          </button>
+                        ))}
+                      </div>
                       <button
-                        disabled={busy}
                         className="primary"
+                        disabled={busy || !purpose || !online}
                         onClick={() => act("proposito")}
                       >
                         Guardar propósito
                       </button>
                     </>
                   )}
-                  {pending &&
-                    op.riesgo?.opciones.includes("parcial") &&
-                    (op.riesgo.monto_parcial_max_usd ?? 0) > 0 && (
-                      <div className="partial">
-                        <label>
-                          Enviar solo una parte ahora (máximo{" "}
-                          {money(op.riesgo.monto_parcial_max_usd!, "USD")})
-                          <span className="amount">
-                            <input
-                              inputMode="decimal"
-                              value={part}
-                              placeholder={String(
-                                op.riesgo.monto_parcial_max_usd,
-                              )}
-                              onChange={(e) => setPart(e.target.value)}
-                            />
-                            <b>USD</b>
-                          </span>
-                        </label>
-                        <button disabled={busy || !part} onClick={partial}>
-                          Enviar parte y pausar el resto
-                        </button>
-                      </div>
-                    )}
-                  {pending && op.riesgo?.opciones.includes("esperar") && (
+                  {!uncertain && canWait && (
                     <button
-                      disabled={busy}
                       className="primary"
+                      disabled={busy || !online}
                       onClick={() => act("esperar")}
                     >
-                      Iniciar pausa de seguridad
+                      Esperar 15 minutos
                     </button>
                   )}
-                  {(pending || paused) && canConfirm && rec && (
+                  {!uncertain && canPartial && (
+                    <div className="partial">
+                      <label>
+                        Enviar solo una parte ahora (máximo{" "}
+                        {money(parcialMax, "USD")})
+                        <span className="amount">
+                          <input
+                            inputMode="decimal"
+                            value={part}
+                            placeholder={String(parcialMax)}
+                            onChange={(e) => setPart(e.target.value)}
+                          />
+                          <b>USD</b>
+                        </span>
+                      </label>
+                      <button
+                        disabled={busy || !online}
+                        onClick={() =>
+                          part.trim() ? partial() : partial(parcialMax)
+                        }
+                      >
+                        {part.trim()
+                          ? `Enviar ${part} USD ahora`
+                          : `Enviar solo ${money(parcialMax, "USD")} ahora`}
+                      </button>
+                    </div>
+                  )}
+                  {!uncertain && !needsPurpose && canConfirm && (
                     <button
-                      disabled={busy}
                       className="primary"
+                      disabled={busy || !online}
                       onClick={() => act("confirmar")}
                     >
                       {busy ? "Consultando…" : "Confirmar envío simulado"}
                     </button>
                   )}
-                  {pending && rec && (
-                    <button className="link" disabled={busy} onClick={requote}>
-                      Editar y volver a cotizar
-                    </button>
-                  )}
-                  {(pending || paused) && (
+                  {!uncertain && (pending || paused) && (
                     <button
-                      className="link"
-                      disabled={busy}
+                      className="riskCancel"
+                      disabled={busy || !online}
                       onClick={() => act("cancelar")}
                     >
                       Cancelar envío
                     </button>
                   )}
-                </>
+                </RiskPanel>
               )
             )}
+
+            <div className="receiptDetails">
+              {op.resumen.total_debitado_usd != null ? (
+                <>
+                  <Line
+                    name="Te descontamos"
+                    value={money(op.resumen.total_debitado_usd, "USD")}
+                  />
+                  <Line name="Monto" value={money(op.resumen.monto_usd, "USD")} />
+                  <Line
+                    name="Comisión"
+                    value={money(op.resumen.comision_usd, "USD")}
+                  />
+                </>
+              ) : (
+                <Line
+                  name="Cuánto pagas"
+                  value={
+                    money(op.resumen.monto_usd, "USD") +
+                    " + " +
+                    money(op.resumen.comision_usd, "USD") +
+                    " de comisión"
+                  }
+                />
+              )}
+              {op.resumen.ahorro_banco_usd != null &&
+                op.resumen.ahorro_banco_usd > 0 && (
+                  <div className="line">
+                    <span>Ahorraste vs banco</span>
+                    <strong className="up">
+                      {money(op.resumen.ahorro_banco_usd, "USD")}
+                    </strong>
+                  </div>
+                )}
+              {dest && (
+                <Line name={methods[dest.metodo]} value={dest.identificador} />
+              )}
+              <Line
+                name="Ruta"
+                value={paths[op.resumen.ruta] || op.resumen.ruta}
+              />
+              {op.resumen.recarga_usd > 0 && (
+                <Line
+                  name="Recarga autorizada"
+                  value={money(op.resumen.recarga_usd, "USD")}
+                />
+              )}
+              {op.completada_en && (
+                <Line
+                  name="Fecha de acreditación"
+                  value={dateTime(op.completada_en)}
+                />
+              )}
+              <div className="line">
+                <span>Referencia</span>
+                <strong className="refValue">{shortRef}</strong>
+                <button
+                  type="button"
+                  className="copyMini"
+                  aria-label="Copiar referencia"
+                  onClick={() => void copyRef()}
+                >
+                  <Icon name="copiar" size={18} />
+                </button>
+              </div>
+              {pending && rec && (
+                <Line
+                  name="Confirmar antes de"
+                  value={time(
+                    new Date(Date.parse(rec.date) + 1800000).toISOString(),
+                  )}
+                />
+              )}
+            </div>
             {op.estado === "fallida" && (
               <p className="notice">
                 El envío falló. Consulta el estado antes de intentar otro envío.
@@ -956,9 +1238,51 @@ export function Tracking({ id, user }: { id: string; user: User }) {
           </p>
         )}
         <Notice text={error} />
-        <button disabled={busy} onClick={() => act()}>
-          {busy ? "Consultando…" : "Consultar estado"}
-        </button>
+        <div className="receiptActions">
+          {op?.estado === "completada" && (
+            <>
+              <button
+                className="primary"
+                disabled={busy}
+                onClick={() => void shareReceipt()}
+              >
+                <Icon name="compartir" size={18} />
+                Compartir comprobante
+              </button>
+              <button className="ghost" onClick={() => go("/enviar")}>
+                Enviar otro
+              </button>
+              <button className="ghost" onClick={() => go("/")}>
+                Volver al inicio
+              </button>
+            </>
+          )}
+          {op?.estado === "cancelada" && (
+            <>
+              <button className="primary" onClick={() => go("/radar")}>
+                Analizar el mensaje
+              </button>
+              <button className="ghost" onClick={() => go("/")}>
+                Volver al inicio
+              </button>
+            </>
+          )}
+          {(pending || paused || op?.estado === "fallida") && (
+            <button
+              className="ghost"
+              disabled={busy || !online}
+              onClick={() => act()}
+            >
+              <Icon name="reloj" size={16} />
+              {busy ? "Consultando…" : "Consultar estado"}
+            </button>
+          )}
+          {copied && (
+            <p className="info" role="status">
+              {copied}
+            </p>
+          )}
+        </div>
       </section>
     </>
   );

@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Mándale — deck de demo</title>
+<style>
+  @font-face {
+    font-family: "Fraunces";
+    src: url("../../frontend/public/fuentes/fraunces-latin.woff2") format("woff2");
+    font-weight: 100 900;
+    font-style: normal;
+  }
+  :root {
+    --mandarina: #ff5a1f;
+    --mandarina-oscura: #c63a0c;
+    --tinta: #14120e;
+    --tinta-600: #5c574d;
+    --papel: #f7f3ec;
+    --superficie: #fffdf9;
+    --linea: #e6ded1;
+    --positivo: #0e6b4f;
+    --tinte-positivo: #e6f4ed;
+    --tinte-mandarina: #fbe9e5;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #d8d1c5; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--tinta); }
+  .slide {
+    width: 1280px;
+    height: 720px;
+    padding: 58px 68px 48px;
+    position: relative;
+    overflow: hidden;
+    background: var(--papel);
+    page-break-after: always;
+    break-after: page;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .slide:last-child { page-break-after: auto; }
+  .slide.dark { background: var(--tinta); color: var(--papel); }
+  .slide.orange { background: var(--mandarina); color: var(--tinta); }
+  .kicker {
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    color: var(--mandarina-oscura);
+  }
+  .dark .kicker { color: #ff9d7e; }
+  h1, h2, h3 { font-family: "Fraunces", Georgia, serif; font-weight: 600; margin: 0; letter-spacing: -.035em; }
+  h1 { font-size: 68px; line-height: .98; }
+  h2 { font-size: 46px; line-height: 1.02; }
+  h3 { font-size: 24px; }
+  p { margin: 0; line-height: 1.42; }
+  .muted { color: var(--tinta-600); }
+  .dark .muted { color: #b9b1a4; }
+  .foot {
+    position: absolute;
+    left: 68px; right: 68px; bottom: 22px;
+    display: flex; justify-content: space-between;
+    font-size: 10px; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--tinta-600);
+  }
+  .dark .foot { color: #8f877b; }
+  .num { color: var(--mandarina-oscura); font-weight: 800; }
+
+  /* Portada */
+  .cover { padding: 66px 76px; display: grid; grid-template-columns: 1.35fr .65fr; gap: 30px; }
+  .cover .brand { display: flex; align-items: center; gap: 12px; font-weight: 800; font-size: 26px; letter-spacing: -.06em; }
+  .brandmark { display: inline-flex; gap: 5px; align-items: flex-end; height: 34px; }
+  .brandmark i { display: block; width: 10px; background: var(--mandarina); border-radius: 4px; transform: skew(-10deg); }
+  .brandmark i:nth-child(1) { height: 22px; }
+  .brandmark i:nth-child(2) { height: 30px; }
+  .brandmark i:nth-child(3) { height: 26px; }
+  .cover h1 { font-size: 126px; line-height: .84; margin: 36px 0 18px; letter-spacing: -.065em; }
+  .cover h1 em { color: var(--mandarina); font-style: normal; }
+  .cover .lead { font-size: 26px; line-height: 1.25; max-width: 620px; color: #e8dfd2; }
+  .cover .meta { margin-top: 30px; display: flex; gap: 26px; font-size: 12px; color: #a79e91; letter-spacing: .04em; }
+  .coverRight { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; }
+  .qrCard { background: var(--papel); padding: 18px 18px 14px; border-radius: 22px; width: 258px; color: var(--tinta); }
+  .qrCard img { width: 222px; height: 222px; display: block; border-radius: 8px; }
+  .qrCard b { display: block; font-size: 13px; margin-top: 10px; }
+  .qrCard small { display: block; font-size: 10px; color: var(--tinta-600); margin-top: 2px; word-break: break-all; }
+  .cover .thread { width: 180px; height: 180px; border: 1px dashed #5b5144; border-radius: 50%; position: relative; }
+  .cover .thread::after { content: ""; position: absolute; inset: 34px; border: 1px solid #3b352d; border-radius: 50%; }
+
+  /* Problema */
+  .problem { display: grid; grid-template-columns: 1fr 1fr; gap: 44px; align-items: center; }
+  .bigStat { display: grid; gap: 4px; padding: 24px 0; border-top: 1px solid var(--linea); }
+  .bigStat:first-of-type { border-top: 0; padding-top: 0; }
+  .bigStat strong { font-family: "Fraunces", Georgia, serif; font-size: 80px; line-height: .95; letter-spacing: -.05em; }
+  .bigStat span { font-size: 15px; color: var(--tinta-600); }
+  .versus { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 26px; }
+  .versus > div { padding: 22px; border-radius: 18px; background: var(--superficie); border: 1px solid var(--linea); }
+  .versus .mine { background: var(--tinte-positivo); border-color: #cbe3d7; }
+  .versus b { display: block; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; margin-bottom: 8px; color: var(--tinta-600); }
+  .versus strong { display: block; font-family: "Fraunces", Georgia, serif; font-size: 38px; line-height: 1; }
+  .versus small { display: block; margin-top: 6px; font-size: 12px; color: var(--tinta-600); }
+  .pull { font-family: "Fraunces", Georgia, serif; font-size: 34px; line-height: 1.08; letter-spacing: -.03em; margin-top: 28px; }
+  .pull em { color: var(--mandarina-oscura); font-style: normal; }
+
+  /* Flujo */
+  .flowGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; margin-top: 26px; }
+  .step { background: var(--superficie); border: 1px solid var(--linea); border-radius: 20px; padding: 16px; }
+  .step .ph { height: 330px; overflow: hidden; border-radius: 14px; border: 1px solid var(--linea); background: #efe8dc; }
+  .step .ph img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
+  .step .tag { display: flex; align-items: baseline; gap: 8px; margin: 14px 2px 4px; }
+  .step .tag b { font-family: "Fraunces", Georgia, serif; font-size: 30px; color: var(--mandarina-oscura); }
+  .step .tag span { font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+  .step p { font-size: 12px; color: var(--tinta-600); }
+  .flowNote { margin-top: 18px; font-size: 15px; }
+  .flowNote b { color: var(--positivo); }
+
+  /* IA */
+  .iaGrid { display: grid; grid-template-columns: 1.05fr .95fr; gap: 36px; margin-top: 24px; align-items: start; }
+  .iaPhones { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .iaPhones .ph { height: 350px; border-radius: 18px; overflow: hidden; border: 5px solid var(--tinta); background: #222; }
+  .iaPhones img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
+  .iaPoints { display: grid; gap: 14px; }
+  .iaPoint { display: grid; grid-template-columns: 46px 1fr; gap: 12px; align-items: start; }
+  .iaPoint .n { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: var(--mandarina); color: var(--tinta); font-weight: 900; }
+  .iaPoint b { display: block; font-size: 16px; }
+  .iaPoint p { font-size: 13px; color: var(--tinta-600); }
+  .iaQuote { margin-top: 18px; padding: 16px 18px; border-left: 4px solid var(--mandarina); background: var(--tinte-mandarina); font-family: "Fraunces", Georgia, serif; font-size: 22px; line-height: 1.15; }
+
+  /* Prueba */
+  .proofGrid { display: grid; grid-template-columns: 1.15fr .85fr; gap: 34px; margin-top: 22px; }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .stat { background: var(--superficie); border: 1px solid var(--linea); border-radius: 18px; padding: 18px; }
+  .stat b { display: block; font-family: "Fraunces", Georgia, serif; font-size: 42px; line-height: 1; color: var(--mandarina-oscura); }
+  .stat span { display: block; margin-top: 7px; font-size: 12px; color: var(--tinta-600); line-height: 1.3; }
+  .stat.positive b { color: var(--positivo); }
+  .techLine { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--linea); font-size: 12px; color: var(--tinta-600); line-height: 1.6; }
+  .proofImgs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .proofImgs .ph { height: 172px; overflow: hidden; border-radius: 14px; border: 1px solid var(--linea); background: #efe8dc; }
+  .proofImgs .ph.tall { grid-row: span 2; height: 356px; }
+  .proofImgs img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
+
+  /* Cierre */
+  .closeGrid { display: grid; grid-template-columns: 1.2fr .8fr; gap: 40px; margin-top: 32px; align-items: start; }
+  .route { display: grid; gap: 0; }
+  .route > div { display: grid; grid-template-columns: 44px 1fr; gap: 14px; padding: 13px 0; border-top: 1px solid rgba(20,18,14,.22); }
+  .route > div:first-child { border-top: 0; }
+  .route b { font-family: "Fraunces", Georgia, serif; font-size: 26px; line-height: 1; }
+  .route strong { display: block; font-size: 15px; }
+  .route small { display: block; font-size: 11px; margin-top: 2px; color: rgba(20,18,14,.68); }
+  .closeCard { background: var(--tinta); color: var(--papel); border-radius: 24px; padding: 22px; justify-self: end; width: 300px; }
+  .closeCard img { width: 256px; height: 256px; display: block; background: var(--papel); border-radius: 12px; }
+  .closeCard b { display: block; margin-top: 12px; font-size: 13px; }
+  .closeCard small { display: block; font-size: 10px; color: #b9b1a4; word-break: break-all; }
+  .closeLine { font-family: "Fraunces", Georgia, serif; font-size: 54px; line-height: .98; letter-spacing: -.045em; margin-top: 28px; }
+  .closeLine em { font-style: normal; color: var(--tinta); background: var(--papel); padding: 0 8px; }
+
+  @media print {
+    html, body { background: #fff; }
+    .slide { margin: 0; }
+  }
+</style>
+</head>
+<body>
+
+<!-- 1 · Portada -->
+<section class="slide dark cover">
+  <div>
+    <div class="brand">
+      <span class="brandmark"><i></i><i></i><i></i></span>
+      Mándale<span style="color:var(--mandarina)">.</span>
+    </div>
+    <div class="kicker" style="margin-top:44px">Hackathon Belo · remesas + seguridad</div>
+    <h1>La billetera que te <em>frena</em> antes de enviar.</h1>
+    <p class="lead">Envía dinero entre países en segundos y detecta la estafa antes de que la confirmes.</p>
+    <div class="meta"><span>PWA · IA que aconseja, no ejecuta</span><span>Datos simulados</span></div>
+  </div>
+  <div class="coverRight">
+    <div class="qrCard">
+      <img src="qr-demo.png" alt="QR de la demo">
+      <b>Probar la demo</b>
+      <small>mandale.trebollabs.com</small>
+    </div>
+    <div class="thread"></div>
+  </div>
+  <div class="foot"><span>Mándale · 2026</span><span>01 / 06</span></div>
+</section>
+
+<!-- 2 · Problema -->
+<section class="slide">
+  <div class="kicker">El problema</div>
+  <h2 style="margin-top:10px">Enviar plata a casa<br>todavía duele dos veces.</h2>
+  <div class="problem" style="margin-top:26px">
+    <div>
+      <div class="bigStat"><strong>21 USD</strong><span>es lo que cuesta una referencia bancaria para mandar 200 USD.</span></div>
+      <div class="bigStat"><strong>2–3 días</strong><span>tarda en llegar. La necesidad de la otra punta no espera.</span></div>
+      <div class="pull">Y si el mensaje es falso, la <em>prisa</em> hace el resto.</div>
+    </div>
+    <div>
+      <div class="versus">
+        <div><b>Banco tradicional</b><strong>≈21 USD</strong><small>2 a 3 días · referencia del prototipo</small></div>
+        <div class="mine"><b>Mándale</b><strong>0,50 USD</strong><small>segundos · billetera digital</small></div>
+      </div>
+      <div class="versus" style="margin-top:12px">
+        <div style="grid-column:span 2; background:var(--tinte-mandarina); border-color:#efc7bd">
+          <b>El otro costo</b>
+          <strong style="font-size:26px">La estafa no avisa.</strong>
+          <small>Un falso reclutador, un “soporte” del banco o un familiar con número nuevo: la decisión se toma con prisa y sin contexto.</small>
+        </div>
+      </div>
+      <p class="muted" style="margin-top:18px;font-size:12px">Referencia del prototipo para 200 USD; no es una oferta real. La demo usa datos simulados.</p>
+    </div>
+  </div>
+  <div class="foot"><span>Impacto · el costo y la confianza</span><span>02 / 06</span></div>
+</section>
+
+<!-- 3 · Producto -->
+<section class="slide">
+  <div class="kicker">El producto</div>
+  <h2 style="margin-top:10px">Cuatro decisiones.<br>Ninguna automática.</h2>
+  <div class="flowGrid">
+    <div class="step">
+      <div class="ph"><img src="../diseno/evidencia/rediseno-2026-11-28/01-inicio.png" alt="Inicio"></div>
+      <div class="tag"><b>01</b><span>A quién</span></div>
+      <p>Tu gente, tu historial y tu saldo en una sola pantalla.</p>
+    </div>
+    <div class="step">
+      <div class="ph"><img src="live-quote.png" alt="Cotización"></div>
+      <div class="tag"><b>02</b><span>Cuánto</span></div>
+      <p>Total único, tasa y ahorro frente al banco antes de seguir.</p>
+    </div>
+    <div class="step">
+      <div class="ph"><img src="live-risk.png" alt="Riesgo alto"></div>
+      <div class="tag"><b>03</b><span>Qué riesgo</span></div>
+      <p>Once señales explican por qué este envío pide una pausa.</p>
+    </div>
+  </div>
+  <p class="flowNote"><b>04 · Confirmar:</b> el dinero solo se mueve cuando la persona lo decide. La IA prepara, señala y explica; nunca ejecuta.</p>
+  <div class="foot"><span>Producto · envío seguro</span><span>03 / 06</span></div>
+</section>
+
+<!-- 4 · IA -->
+<section class="slide">
+  <div class="kicker">La innovación</div>
+  <h2 style="margin-top:10px">La IA que se anima<br>a decir que no.</h2>
+  <div class="iaGrid">
+    <div class="iaPhones">
+      <div class="ph"><img src="live-pause.png" alt="Pausa de seguridad"></div>
+      <div class="ph"><img src="live-radar.png" alt="Radar"></div>
+    </div>
+    <div>
+      <div class="iaPoints">
+        <div class="iaPoint"><span class="n">1</span><div><b>Radar entiende el mensaje</b><p>Detecta falso soporte, falso reclutador y falso familiar. Devuelve señales concretas y qué hacer, no un semáforo opaco.</p></div></div>
+        <div class="iaPoint"><span class="n">2</span><div><b>La pausa es una decisión</b><p>Ante riesgo alto: esperar 15 minutos, mandar solo una parte o cancelar. Sin bloquear la cuenta.</p></div></div>
+        <div class="iaPoint"><span class="n">3</span><div><b>Funciona sin Gemini</b><p>Reglas locales y LLM opcional. La app nunca queda muda y el veredicto muestra su fuente.</p></div></div>
+      </div>
+      <div class="iaQuote">“Mándale no mueve tu dinero sin ti.”</div>
+    </div>
+  </div>
+  <div class="foot"><span>Innovación · Radar + pausa</span><span>04 / 06</span></div>
+</section>
+
+<!-- 5 · Prueba -->
+<section class="slide">
+  <div class="kicker">La prueba</div>
+  <h2 style="margin-top:10px">Impacto que se puede medir.</h2>
+  <div class="proofGrid">
+    <div>
+      <div class="stats">
+        <div class="stat positive"><b>41 USD</b><span>ahorro frente al banco en el mes de la semilla.</span></div>
+        <div class="stat"><b>20,50</b><span>USD ahorrados en un envío de 200.</span></div>
+        <div class="stat"><b>85</b><span>puntos de riesgo detectados antes de mover plata.</span></div>
+        <div class="stat"><b>0</b><span>llamadas N+1 al abrir Inicio.</span></div>
+      </div>
+      <div class="techLine">
+        Django · PostgreSQL con libro mayor · PWA offline con último saldo sellado ·<br>
+        <b>49 pruebas backend + 17 frontend</b> · CI en main · demo en un toque.
+      </div>
+    </div>
+    <div class="proofImgs">
+      <div class="ph tall"><img src="live-receipt.png" alt="Comprobante"></div>
+      <div class="ph"><img src="live-offline.png" alt="Sin conexión"></div>
+      <div class="ph"><img src="live-devices.png" alt="Aplicación"></div>
+    </div>
+  </div>
+  <div class="foot"><span>Viabilidad · producto y operación</span><span>05 / 06</span></div>
+</section>
+
+<!-- 6 · Cierre -->
+<section class="slide orange">
+  <div class="kicker" style="color:var(--tinta)">La demo</div>
+  <h2 style="margin-top:8px">5 minutos. Cuatro pantallas.</h2>
+  <div class="closeGrid">
+    <div>
+      <div class="route">
+        <div><b>01</b><div><strong>Inicio</strong><small>Saldo, ahorro del mes y Radar a un toque.</small></div></div>
+        <div><b>02</b><div><strong>200 USD a Mamá</strong><small>Total 200,50 · ahorro 20,50 · riesgo bajo 0.</small></div></div>
+        <div><b>03</b><div><strong>800 USD a un contacto nuevo</strong><small>Cuenta pegada y 3 cambios de pestaña → riesgo 85 → pausa → cancelar.</small></div></div>
+        <div><b>04</b><div><strong>Radar</strong><small>Compartir el mensaje del falso reclutador → señales y qué hacer.</small></div></div>
+      </div>
+      <div class="closeLine">Mándale no mueve tu dinero <em>sin ti.</em></div>
+    </div>
+    <div class="closeCard">
+      <img src="qr-demo.png" alt="QR de la demo">
+      <b>Entrar a la demo</b>
+      <small>mandale.trebollabs.com · acceso en un toque</small>
+    </div>
+  </div>
+  <div class="foot" style="color:rgba(20,18,14,.7)"><span>Mándale · remesas + seguridad</span><span>06 / 06</span></div>
+</section>
+
+</body>
+</html>
