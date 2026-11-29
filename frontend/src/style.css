@@ -1388,7 +1388,7 @@ footer {
   width: min(480px, calc(100% - 40px));
   margin: 0 auto;
   padding: 18px 0 calc(64px + env(safe-area-inset-bottom) + 16px);
-  color: var(--tinta-400);
+  color: var(--tinta-600);
 }
 footer span {
   color: var(--tinta-900);
@@ -2577,4 +2577,9 @@ textarea {
 [data-tema="oscuro"] .sheet::backdrop,
 [data-tema="oscuro"] .paste-dialog::backdrop {
   background: rgb(0 0 0 / 0.6);
+}
+
+/* Kicker informativo de Radar: el acento no llega a AA sobre el tinte neutro */
+.summary.safetyNote > .kicker {
+  color: var(--tinta-600);
 }
