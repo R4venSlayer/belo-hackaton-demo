@@ -284,3 +284,37 @@ se aplica?
 - `cuenta_existente()` en lugar de cambiar `cuenta()` (ver arriba): la prueba de crédito de Rosa fallaba con
   "No tienes cuenta en USD".
 - Suite: backend 124 de 124 (incluye crédito e inversiones); `db/` 214 de 214.
+
+## Mejoras anotadas (no bloquean)
+
+- **Ahorro frente al banco en envíos de la semilla:** hoy resta solo la comisión; para unificar la regla, calcular el
+  cambio como `monto_usd × 1,5 %`. Mejora, no bloquea.
+
+## M7a de docs/PLAN_MULTIMONEDA.md: convertir entre mis cuentas (29-11-2026)
+
+- **Contrato §7.11** (commit aparte `39db203`): `POST /api/conversiones/cotizar` y `POST /api/conversiones`, solo PWA
+  (§2.4). La recarga con margen está en §7.2 y §7.5. DM5 y DM6 están en `docs/DECISIONES.md`.
+- **Dominio** (`dominio/cotizacion.py`):
+  - `tasa_cruzada()` es el único lugar del margen (DM4); la usan `cotizar` (envíos, M2) y `convertir`.
+  - `convertir()` calcula sin comisión fija: el costo es solo `cambio_usd`. El mínimo (DM6) es 1 USD en la moneda de
+    origen, redondeado hacia arriba.
+- **Servicio** (`apps/envios/conversiones.py`):
+  - Valida monedas del catálogo, distintas entre sí, y que la cuenta de origen exista (`cuenta_existente`: 400 sin
+    crear filas).
+  - Bloquea al usuario, aplica la idempotencia (misma clave: mismos `desde`, `hacia` y `monto`) y revisa el saldo
+    (`409` con `faltan`, `moneda` y `faltan_usd`).
+  - Crea la operación `conversion` (categoría `conversiones`, comisión 0) con dos asientos por
+    `apps/operaciones/servicios.asentar`. La cuenta de destino se crea si no existe (`Usuario.cuenta`).
+- **Recarga con margen (DM5):** `plan_recarga` calcula `monto_local = falta × tasa / 0,985`, hacia arriba. 59 USD
+  cuestan 83857,87 ARS (antes 82600). La §12 no cambia.
+- **Diferencia anotada (no bloquea):** la semilla guarda `tasa_aplicada` de las conversiones como pesos por USD (990,66),
+  y las recargas dentro de un envío también (1400). Las conversiones nuevas siguen el contrato: unidades de destino por
+  unidad de origen (ARS → USD: 0,000704). Nada lee ese campo para calcular, pero conviene unificarlo.
+- **Pruebas** (`apps/envios/tests/test_conversiones.py`, 16):
+  - los 4 casos de referencia, en el dominio y por la API (5000 COP → 1723,75 ARS; 140000 ARS → 98,50 USD;
+    100 USD → 137900 ARS; 3000 COP → 400 con mínimo 4000 COP);
+  - saldo insuficiente; misma moneda; moneda sin cuenta (sin crear filas); cuenta de destino creada (ARS → PEN 36,45);
+  - idempotencia (una sola operación; otros datos → 409);
+  - rendimiento después de 140000 ARS → USD (guardado 598,5; pesos 714000);
+  - recarga de un envío con margen; el bot recibe 403.
+- Suite: backend 142 de 142 (con crédito, inversiones y las 9 de la §12); `db/` 214; frontend 24; `verificar.py` 6/6.

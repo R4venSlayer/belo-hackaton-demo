@@ -57,3 +57,14 @@ class ClaveEntrada(serializers.Serializer):
 class ParcialEntrada(serializers.Serializer):
     monto_usd = serializers.DecimalField(max_digits=20, decimal_places=6, min_value=Decimal("0.01"), coerce_to_string=False)
     clave_idempotencia = serializers.CharField(max_length=64)
+
+
+class ConversionEntrada(serializers.Serializer):
+    """§7.11: monto en la moneda "desde"."""
+    desde = serializers.CharField(max_length=4)
+    hacia = serializers.CharField(max_length=4)
+    monto = serializers.DecimalField(max_digits=20, decimal_places=6, min_value=Decimal("0.01"), coerce_to_string=False)
+
+
+class ConversionConfirmarEntrada(ConversionEntrada):
+    clave_idempotencia = serializers.CharField(max_length=64)

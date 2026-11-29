@@ -14,8 +14,9 @@ from apps.cuentas.permisos import PersonaOBotVinculado, SoloPersona
 from apps.operaciones.models import Operacion
 from apps.riesgo.models import EvaluacionRiesgo
 
-from . import servicios
-from .serializers import ClaveEntrada, CotizarEntrada, EvaluarEntrada, ParcialEntrada, PropositoEntrada
+from . import conversiones, servicios
+from .serializers import (ClaveEntrada, ConversionConfirmarEntrada, ConversionEntrada, CotizarEntrada,
+                          EvaluarEntrada, ParcialEntrada, PropositoEntrada)
 
 
 class EnvioBase(APIView):
@@ -123,3 +124,18 @@ class CancelarView(EnvioBase):
     @transaction.atomic
     def post(self, request, pk):
         return Response(servicios.cancelar(self.envio(request, pk)))
+
+
+# ---------- §7.11 Convertir entre mis cuentas (solo PWA) ----------
+class ConversionCotizarView(EnvioBase):
+    @extend_schema(summary="Cotizar una conversión entre mis cuentas (no guarda nada)", request=ConversionEntrada)
+    def post(self, request):
+        d = self.validar(ConversionEntrada, request)
+        return Response(conversiones.cotizar(perfil_de(request.user), **d))
+
+
+class ConversionView(EnvioBase):
+    @extend_schema(summary="Convertir entre mis cuentas", request=ConversionConfirmarEntrada)
+    def post(self, request):
+        d = self.validar(ConversionConfirmarEntrada, request)
+        return Response(conversiones.convertir_cuentas(perfil_de(request.user), **d), status=status.HTTP_201_CREATED)

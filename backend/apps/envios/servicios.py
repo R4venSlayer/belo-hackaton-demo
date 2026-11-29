@@ -114,8 +114,9 @@ def plan_recarga(usuario: Usuario, necesario_usd: Decimal) -> dict:
     falta = max(Decimal("0"), q(Decimal(necesario_usd) - saldo, 2, ROUND_CEILING))
     moneda = usuario.pais_residencia.moneda_local_id
     tasa = tasa_vigente(moneda)
-    return {"necesaria": falta > 0, "usd": falta, "desde_moneda": moneda,
-            "monto_local": q(falta * tasa, 2, ROUND_CEILING), "tasa": tasa}
+    # DM5: la recarga lleva el mismo margen que una conversión (7.11); se redondea hacia arriba.
+    monto_local = q(falta * tasa / (1 - MARGEN_CAMBIO), DECIMALES.get(moneda, 2), ROUND_CEILING)
+    return {"necesaria": falta > 0, "usd": falta, "desde_moneda": moneda, "monto_local": monto_local, "tasa": tasa}
 
 
 def _recarga_dict(r: dict) -> dict:

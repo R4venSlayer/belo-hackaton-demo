@@ -12,4 +12,6 @@ urlpatterns = [
     path("envios/<uuid:pk>/esperar", views.EsperarView.as_view(), name="envio-esperar"),
     path("envios/<uuid:pk>/parcial", views.ParcialView.as_view(), name="envio-parcial"),
     path("envios/<uuid:pk>/cancelar", views.CancelarView.as_view(), name="envio-cancelar"),
+    path("conversiones/cotizar", views.ConversionCotizarView.as_view(), name="conversiones-cotizar"),
+    path("conversiones", views.ConversionView.as_view(), name="conversiones"),
 ]

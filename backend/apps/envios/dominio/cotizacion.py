@@ -83,6 +83,49 @@ def q(valor: Decimal, decimales: int = 2, modo=ROUND_HALF_UP) -> Decimal:
     return valor.quantize(Decimal(1).scaleb(-decimales), rounding=modo)
 
 
+def tasa_cruzada(tasa_origen: Decimal, tasa_destino: Decimal, distintas: bool) -> tuple[Decimal, Decimal, Decimal]:
+    """(tasa_mercado, tasa_aplicada sin redondear, margen). Un solo margen, solo entre monedas distintas (DM4)."""
+    tasa_mercado = Decimal(tasa_destino) / Decimal(tasa_origen)
+    margen = MARGEN_CAMBIO if distintas else Decimal("0")
+    return tasa_mercado, tasa_mercado * (1 - margen), margen
+
+
+@dataclass
+class Conversion:
+    desde: str
+    hacia: str
+    monto_origen: Decimal
+    monto_destino: Decimal
+    tasa_mercado: Decimal
+    tasa_aplicada: Decimal  # sin redondear
+    monto_usd: Decimal
+    cambio_usd: Decimal
+    minimo_origen: Decimal  # 1 USD en la moneda de origen (DM6)
+
+    @property
+    def tasa_aplicada_ref(self) -> Decimal:
+        return q(self.tasa_aplicada, 6)
+
+    @property
+    def alcanza_minimo(self) -> bool:
+        return self.monto_origen >= self.minimo_origen
+
+
+def convertir(*, monto: Decimal, desde: str, hacia: str, tasa_desde: Decimal, tasa_hacia: Decimal) -> Conversion:
+    """Conversión entre cuentas propias (M7 de docs/PLAN_MULTIMONEDA.md): la tasa cruzada de M2, sin comisión fija;
+    el costo es solo el margen (cambio_usd)."""
+    tasa_desde, tasa_hacia = Decimal(tasa_desde), Decimal(tasa_hacia)
+    dec_desde, dec_hacia = DECIMALES[desde], DECIMALES[hacia]
+    tasa_mercado, tasa_aplicada, margen = tasa_cruzada(tasa_desde, tasa_hacia, desde != hacia)
+    monto_origen = q(Decimal(monto), dec_desde)
+    monto_usd = q(monto_origen / tasa_desde, 6)
+    return Conversion(
+        desde=desde, hacia=hacia, monto_origen=monto_origen, monto_destino=q(monto_origen * tasa_aplicada, dec_hacia),
+        tasa_mercado=tasa_mercado, tasa_aplicada=tasa_aplicada, monto_usd=monto_usd, cambio_usd=q(monto_usd * margen, 2),
+        minimo_origen=q(tasa_desde, dec_desde, ROUND_CEILING),
+    )
+
+
 def es_noche_pix(hora: int) -> bool:
     return hora >= 20 or hora < 6
 
@@ -94,9 +137,7 @@ def cotizar(
     p = PAISES[pais]
     dec, dec_origen = p["decimales"], DECIMALES[moneda_origen]
     tasa_origen, tasa_destino = Decimal(tasa_origen), Decimal(tasa_destino)
-    tasa_mercado = tasa_destino / tasa_origen
-    margen = MARGEN_CAMBIO if moneda_origen != p["moneda"] else Decimal("0")
-    tasa_aplicada = tasa_mercado * (1 - margen)
+    tasa_mercado, tasa_aplicada, margen = tasa_cruzada(tasa_origen, tasa_destino, moneda_origen != p["moneda"])
     if modo == "recibe":
         monto_destino = q(monto, dec)
         monto_origen = q(monto_destino / tasa_aplicada, dec_origen, ROUND_CEILING)  # que llegue al menos lo pedido
