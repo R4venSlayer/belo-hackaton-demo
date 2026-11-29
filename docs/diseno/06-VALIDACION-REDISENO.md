@@ -112,11 +112,22 @@ El mismo ciclo incluyó los cambios de backend que impedían la demo (commit `c0
 | N+1 en Inicio y Actividad | `/me/movimientos` trae `monto_destino`, `moneda_destino`, `ruta`, `contraparte_id`; Inicio ya no pide `/envios/{id}` por fila |
 | Confirmar dependía del `localStorage` | `GET /envios/{id}` devuelve `clave_idempotencia`; confirmación cruzada verificada |
 | Todo envío marcaba "dispositivo nuevo" | Dispositivo de demo fijo sembrado como confiable (R4 ya no suma) |
+| El ahorro solo se veía en la cotización | El comprobante muestra **"Ahorraste vs banco"** (20,50 USD en el envío de 200) |
 
 Pruebas: **48 de backend** y **9 de frontend** en verde. El despliegue público es
-**https://mandale.trebollabs.com** (túnel de Cloudflare a Caddy en 8095).
+**https://mandale.trebollabs.com** (túnel de Cloudflare a Caddy en 8095, persistido con
+LaunchAgent y contenedor `--restart unless-stopped`). El acceso del jurado muestra la
+contraseña en el login porque el build se hizo con `VITE_DEMO_PASSWORD`.
 
-## 6. Pendientes (no son de frontend)
+## 6. Demo
+
+El guion completo, con tiempos, fallbacks y las reglas para que el caso de 800 USD llegue a
+riesgo alto en vivo, está en [`DEMO-5MIN.md`](../DEMO-5MIN.md). Se ejecutó dos veces seguidas
+sobre la URL pública: el flujo de interacción toma ~17 s, con 200 USD → bajo (0) → comprobante
+con ahorro; 800 USD a contacto nuevo con cuenta pegada y 3 cambios de pestaña → **85 puntos**;
+pausa → cancelar → **“Protegiste 800,00 USD”**; Radar con **veredicto local** y fuente visible.
+
+## 7. Pendientes (no son de frontend)
 
 | Tarjeta | Qué falta | Dueño |
 |---|---|---|
@@ -130,7 +141,7 @@ login y el resto de la UI.
 
 ---
 
-## 7. Cómo reproducir
+## 8. Cómo reproducir
 
 ```bash
 cd frontend
