@@ -407,6 +407,7 @@ function Home({
         <ClipboardAction onDraft={onDraft} />
         <button onClick={() => go("/destinatarios")}>Destinatarios</button>
       </div>
+
       {resumen && (
         <section className="panel homeSection">
           <div className="sectionTitle">
@@ -501,6 +502,21 @@ function Home({
           </button>
         </div>
       ))}
+      <section className="securityCard">
+        <span className="securityIcon">
+          <Icon name="escudo" size={22} />
+        </span>
+        <div>
+          <strong>¿Te llegó algo raro?</strong>
+          <p>
+            Pega el mensaje y Mándale te dice si tiene señales de estafa. No lo
+            guardamos.
+          </p>
+        </div>
+        <button className="link" onClick={() => go("/radar")}>
+          Analizar mensaje
+        </button>
+      </section>
       <section className="history" aria-busy={loading}>
         <div className="sectionTitle">
           <h2>Últimos envíos</h2>

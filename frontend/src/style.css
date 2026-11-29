@@ -2644,3 +2644,40 @@ textarea {
   color: var(--positivo);
   font-variant-numeric: tabular-nums;
 }
+
+/* Tarjeta de Radar en Inicio: la seguridad se ve antes de enviar */
+.securityCard {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--e-3);
+  align-items: start;
+  margin-top: var(--e-3);
+  padding: var(--e-4);
+  border: 1px solid #cbe3d7;
+  border-radius: var(--r-tarjeta);
+  background: var(--tinte-positivo);
+}
+.securityIcon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--superficie);
+  color: var(--positivo);
+}
+.securityCard strong {
+  display: block;
+  color: var(--tinta-900);
+  font-size: var(--t-body);
+}
+.securityCard p {
+  margin: 2px 0 var(--e-2);
+  color: var(--tinta-600);
+  font-size: var(--t-body-s);
+}
+.securityCard .link {
+  justify-self: start;
+  min-height: 44px;
+  color: var(--tinta-900);
+}
