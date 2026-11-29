@@ -37,6 +37,11 @@ export default defineConfig({
           { name: "Enviar dinero", url: "/enviar?atajo=1" },
           { name: "Analizar un mensaje", url: "/radar?pegar=1" },
         ],
+        share_target: {
+          action: "/radar",
+          method: "GET",
+          params: { title: "titulo", text: "texto", url: "url" },
+        },
       },
       workbox: {
         // La API, el admin y los estáticos de Django nunca salen del caché de la PWA

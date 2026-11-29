@@ -2464,3 +2464,79 @@ textarea {
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;
 }
+
+/* Radar */
+.radarActions {
+  display: flex;
+  gap: var(--e-2);
+  margin-top: var(--e-3);
+}
+.radarActions .primary {
+  flex: 1;
+}
+.radarActions .ghost {
+  flex: 0 0 auto;
+  padding: 0 var(--e-4);
+  border: 1px solid var(--linea);
+  border-radius: var(--r-accion);
+}
+.radarPrivacy {
+  margin: var(--e-3) 0 0;
+  color: var(--tinta-600);
+  font-size: var(--t-body-s);
+}
+.radarExamples {
+  margin-top: var(--e-5);
+  padding-top: var(--e-4);
+  border-top: 1px solid var(--linea);
+}
+.radarExamples .chips {
+  margin-top: var(--e-2);
+}
+.whatToDo {
+  display: flex;
+  gap: var(--e-3);
+  margin: var(--e-4) 0;
+  padding: var(--e-4);
+  border: 1px solid var(--linea);
+  border-radius: var(--r-input);
+  background: var(--superficie);
+}
+.whatToDo > svg {
+  flex-shrink: 0;
+  color: var(--tinta-600);
+}
+.whatToDo strong {
+  display: block;
+  color: var(--tinta-900);
+  font-size: var(--t-body-s);
+}
+.whatToDo p {
+  margin: 2px 0 0;
+  color: var(--tinta-600);
+  font-size: var(--t-body-s);
+}
+.verdict .ghost {
+  width: 100%;
+  margin-top: var(--e-2);
+  border: 1px solid var(--linea);
+  border-radius: var(--r-accion);
+}
+.verdict.probable_estafa h2 {
+  color: var(--negativo);
+}
+.verdict.dudoso h2 {
+  color: var(--aviso);
+}
+.verdict.sin_senales h2 {
+  color: var(--positivo);
+}
+.verdict.probable_estafa .riskDot {
+  background: var(--negativo);
+}
+.verdict.dudoso .riskDot {
+  background: var(--aviso);
+}
+.verdict.sin_senales .riskDot {
+  background: var(--positivo);
+}
