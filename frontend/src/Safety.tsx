@@ -9,6 +9,7 @@ type Analysis = {
   tipo: string | null;
   senales: string[];
   que_hacer: string;
+  fuente?: "gemini" | "local";
 };
 const TITULO: Record<string, string> = {
   probable_estafa: "Esto parece una estafa.",
@@ -219,6 +220,11 @@ export function Safety() {
                   <p>{result.que_hacer}</p>
                 </div>
               </div>
+              <p className="radarSource">
+                {result.fuente === "local"
+                  ? "Analizado con reglas locales, sin enviar tus datos."
+                  : "Analizado con IA, sin guardar el mensaje."}
+              </p>
               <button className="ghost" onClick={otro}>
                 Analizar otro mensaje
               </button>

@@ -14,6 +14,7 @@ import {
   User,
 } from "./api";
 import { Chat } from "./Chat";
+import { Contacts } from "./Contacts";
 import { month as mesLabel, percent, rate, setPais, time } from "./formato";
 import { Icon, type IconName } from "./iconos";
 import { Money } from "./Money";
@@ -49,6 +50,7 @@ function tabActiva(path: string): string {
   if (path.startsWith("/enviar") || path.startsWith("/envio")) return "/enviar";
   if (path.startsWith("/actividad") || path.startsWith("/analisis")) return "/actividad";
   if (path.startsWith("/radar")) return "/radar";
+  if (path.startsWith("/destinatarios")) return "/";
   return "";
 }
 function TabBar({ path }: { path: string }) {
@@ -402,7 +404,7 @@ function Home({
       )}
       <div className="homeActions">
         <ClipboardAction onDraft={onDraft} />
-        <button onClick={() => go("/enviar")}>Destinatarios</button>
+        <button onClick={() => go("/destinatarios")}>Destinatarios</button>
       </div>
       {resumen && (
         <section className="panel homeSection">
@@ -724,6 +726,8 @@ export default function App() {
           <Entry done={identify} />
         ) : path === "/enviar" || (path === "/enviar/mensaje" && draft) ? (
           <Send key={path + location.search} user={user} draft={draft} />
+        ) : path === "/destinatarios" ? (
+          <Contacts />
         ) : path === "/actividad" ? (
           <Activity />
         ) : path === "/analisis" ? (
