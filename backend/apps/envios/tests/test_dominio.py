@@ -106,6 +106,13 @@ class GeminiTest(SimpleTestCase):
         self.assertEqual(r["veredicto"], "dudoso")
         self.assertEqual([c.kwargs["model"] for c in cliente.return_value.models.generate_content.call_args_list], ["a", "b"])
 
+    def test_estafa_sin_llm_devuelve_la_regla_local(self):
+        with patch("apps.ia.gemini_cliente.generar_json", return_value=None):
+            r = servicio.analizar_estafa("Soy del banco, comparte el código de verificación y transfiere a la cuenta segura")
+        self.assertEqual(r["veredicto"], "probable_estafa")
+        self.assertEqual(r["fuente"], "local")
+        self.assertTrue(r["senales"])
+
     def test_estafa_la_ia_no_baja_el_veredicto(self):
         crudo = {"veredicto": "sin_senales", "tipo": None, "senales": [], "que_hacer": "Nada"}
         with patch("apps.ia.gemini_cliente.generar_json", return_value=crudo):

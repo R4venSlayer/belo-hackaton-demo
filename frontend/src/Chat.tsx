@@ -1,5 +1,8 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { api, ApiError, go, message, money } from "./api";
+import { api, ApiError, date, go, message, money } from "./api";
+import { month, percent } from "./formato";
+import { Icon } from "./iconos";
+import { useOnline } from "./useOnline";
 import type { MessageDraft } from "./ClipboardAction";
 
 /*
@@ -54,12 +57,20 @@ const SCREENS: Record<string, [string, string]> = {
   ajustes: ["/ajustes", "Ajustes"],
 };
 const HELLO = "Hola, soy tu asistente de Mándale. Te ayudo con tu dinero, tus envíos y la app. ¿En qué te ayudo?";
-const fmtMonth = (m: string) =>
-  new Intl.DateTimeFormat("es-CO", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(m + "-01T12:00:00Z"));
 
-export function Chat({ onDraft, onClose }: { onDraft: (d: MessageDraft) => void; onClose?: () => void }) {
-  const [open, setOpen] = useState(false),
-    [msgs, setMsgs] = useState<Msg[]>([{ from: "bot", text: HELLO }]),
+export function Chat({
+  open,
+  onOpenChange,
+  onDraft,
+  onClose,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onDraft: (d: MessageDraft) => void;
+  onClose?: () => void;
+}) {
+  const online = useOnline();
+  const [msgs, setMsgs] = useState<Msg[]>([{ from: "bot", text: HELLO }]),
     [text, setText] = useState(""),
     [busy, setBusy] = useState(false),
     [mode, setMode] = useState<"" | "estafa">("");
@@ -75,9 +86,35 @@ export function Chat({ onDraft, onClose }: { onDraft: (d: MessageDraft) => void;
   useEffect(() => {
     if (!open) return;
     input.current?.focus();
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && onOpenChange(false);
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
+  }, [open, onOpenChange]);
+  // Diálogo modal: el foco no sale del panel mientras está abierto.
+  useEffect(() => {
+    if (!open) return;
+    const panel = document.getElementById("asistente");
+    if (!panel) return;
+    const onTab = (e: KeyboardEvent) => {
+      if (e.key !== "Tab") return;
+      const lista = [
+        ...panel.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), textarea:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ].filter((el) => el.offsetParent !== null);
+      if (!lista.length) return;
+      const primero = lista[0];
+      const ultimo = lista[lista.length - 1];
+      if (e.shiftKey && document.activeElement === primero) {
+        e.preventDefault();
+        ultimo.focus();
+      } else if (!e.shiftKey && document.activeElement === ultimo) {
+        e.preventDefault();
+        primero.focus();
+      }
+    };
+    panel.addEventListener("keydown", onTab);
+    return () => panel.removeEventListener("keydown", onTab);
   }, [open]);
 
   // Lo que dice el asistente también va al historial que recibe el backend (solo texto visible, sin cifras de la app).
@@ -114,7 +151,7 @@ export function Chat({ onDraft, onClose }: { onDraft: (d: MessageDraft) => void;
           comisiones: number;
         }>("/me/resumen" + (p.mes ? "?mes=" + p.mes : ""));
         say({
-          text: `En ${fmtMonth(r.mes)}:`,
+          text: `En ${month(r.mes)}:`,
           lines: [
             `Recibiste ${money(r.recibido, "USD")} (${r.n_recibidos})`,
             `Enviaste ${money(r.enviado, "USD")} en ${r.n_envios} envíos, con ${money(r.comisiones, "USD")} de comisiones`,
@@ -135,7 +172,7 @@ export function Chat({ onDraft, onClose }: { onDraft: (d: MessageDraft) => void;
                 text: "Tus últimos movimientos:",
                 lines: r.movimientos.map(
                   (m) =>
-                    `${new Date(m.fecha).toLocaleDateString("es-CO", { day: "numeric", month: "short" })} · ${m.descripcion}: ${m.monto > 0 ? "+" : ""}${money(m.monto, m.moneda)}`,
+                    `${date(m.fecha)} · ${m.descripcion}: ${m.monto > 0 ? "+" : ""}${money(m.monto, m.moneda)}`,
                 ),
               }
             : { text: "No encontré movimientos con ese filtro." },
@@ -154,7 +191,7 @@ export function Chat({ onDraft, onClose }: { onDraft: (d: MessageDraft) => void;
         say(
           r.guardado_usd > 0
             ? {
-                text: `Guardaste ${money(r.guardado_usd, "USD")} usando ${money(r.pesos_usados, r.moneda_local)}. Hoy valen ${money(r.valor_hoy_local, r.moneda_local)}: ${r.diferencia_pct >= 0 ? "+" : ""}${r.diferencia_pct}%.`,
+                text: `Guardaste ${money(r.guardado_usd, "USD")} usando ${money(r.pesos_usados, r.moneda_local)}. Hoy valen ${money(r.valor_hoy_local, r.moneda_local)}: ${r.diferencia_pct >= 0 ? "+" : ""}${percent(r.diferencia_pct)}.`,
                 lines: [`Supuesto: ${r.supuesto}.`],
               }
             : { text: "Todavía no tienes ahorros en dólares para comparar." },
@@ -233,7 +270,7 @@ export function Chat({ onDraft, onClose }: { onDraft: (d: MessageDraft) => void;
               fuente: "gemini",
               origen: "chat",
             });
-            setOpen(false);
+            onOpenChange(false);
             onClose?.();
           },
         },
@@ -275,7 +312,7 @@ export function Chat({ onDraft, onClose }: { onDraft: (d: MessageDraft) => void;
 
   async function send(raw: string) {
     const t = raw.trim();
-    if (!t || busy) return;
+    if (!t || busy || !online) return;
     setMsgs((old) => [...old, { from: "me", text: t }]);
     setText("");
     setBusy(true);
@@ -355,21 +392,36 @@ export function Chat({ onDraft, onClose }: { onDraft: (d: MessageDraft) => void;
 
   return (
     <>
-      <button
-        className={"chatFab" + (open ? " open" : "")}
-        aria-label={open ? "Cerrar asistente" : "Abrir asistente"}
-        aria-expanded={open}
-        aria-controls="asistente"
-        onClick={() => setOpen(!open)}
-      >
-        {open ? "✕" : "💬"}
-      </button>
       {open && (
-        <section id="asistente" className="chatPanel" role="dialog" aria-label="Asistente de Mándale">
-          <header>
-            <strong>Asistente</strong>
-            <small>Consultas y ayuda con envíos · no mueve dinero</small>
-          </header>
+        <>
+          <div
+            className="chatBackdrop"
+            onClick={() => onOpenChange(false)}
+            aria-hidden="true"
+          />
+          <section
+            id="asistente"
+            className="chatPanel"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Asistente de Mándale"
+          >
+            <header>
+              <div>
+                <strong>Asistente</strong>
+                <small>
+                  Consultas y ayuda con envíos · no mueve dinero
+                </small>
+              </div>
+              <button
+                type="button"
+                className="copyMini"
+                aria-label="Cerrar asistente"
+                onClick={() => onOpenChange(false)}
+              >
+                <Icon name="equis" size={20} />
+              </button>
+            </header>
           <div className="chatLog" ref={list} aria-live="polite">
             {msgs.map((m, i) => (
               <div key={i} className={"bubble " + m.from + (m.tone ? " " + m.tone : "")}>
@@ -384,7 +436,7 @@ export function Chat({ onDraft, onClose }: { onDraft: (d: MessageDraft) => void;
                 {m.actions && i === msgs.length - 1 && (
                   <div className="chips">
                     {m.actions.map((a) => (
-                      <button key={a.label} disabled={busy} onClick={a.run}>
+                      <button key={a.label} disabled={busy || !online} onClick={a.run}>
                         {a.label}
                       </button>
                     ))}
@@ -413,9 +465,15 @@ export function Chat({ onDraft, onClose }: { onDraft: (d: MessageDraft) => void;
               rows={1}
               maxLength={4000}
               value={text}
-              disabled={busy}
+              disabled={busy || !online}
               aria-label="Mensaje para el asistente"
-              placeholder={mode === "estafa" ? "Pega aquí el mensaje sospechoso" : "Escribe tu consulta o tu envío"}
+              placeholder={
+                !online
+                  ? "Sin conexión"
+                  : mode === "estafa"
+                    ? "Pega aquí el mensaje sospechoso"
+                    : "Escribe tu consulta o tu envío"
+              }
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
@@ -424,11 +482,18 @@ export function Chat({ onDraft, onClose }: { onDraft: (d: MessageDraft) => void;
                 }
               }}
             />
-            <button className="primary" disabled={busy || !text.trim()} aria-label="Enviar mensaje">
-              ➤
+            <button
+              className="primary"
+              disabled={busy || !text.trim() || !online}
+              aria-label="Enviar mensaje"
+            >
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                <path d="M4 12l16-8-6 8 6 8-16-8Z" fill="currentColor" />
+              </svg>
             </button>
           </form>
-        </section>
+          </section>
+        </>
       )}
     </>
   );

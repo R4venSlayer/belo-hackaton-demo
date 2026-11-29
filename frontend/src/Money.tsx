@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
-import { api, date, message, money } from "./api";
+import { api, date, go, message, money } from "./api";
+import { month as monthLabel, percent, rate } from "./formato";
 import { Notice } from "./App";
+import { Empty } from "./Empty";
+import { MoneySkeleton } from "./Skeleton";
 import { Line } from "./Transfer";
 
 // §5: gestión del dinero. Solo lectura; todas las cifras vienen calculadas del backend.
@@ -77,10 +80,10 @@ function Rate({ serie, currency }: { serie: Yield["serie_tasa"]; currency: strin
       </svg>
       <figcaption>
         <span>
-          {serie[0].mes}: {money(Math.round(serie[0].tasa), currency)}
+          {monthLabel(serie[0].mes, "short")}: {rate(serie[0].tasa)} {currency}
         </span>
         <span>
-          {serie[serie.length - 1].mes}: {money(Math.round(values[values.length - 1]), currency)}
+          {monthLabel(serie[serie.length - 1].mes, "short")}: {rate(values[values.length - 1])} {currency}
         </span>
       </figcaption>
     </figure>
@@ -142,6 +145,18 @@ export function Money() {
     }
   }
   const top = Math.max(...(spend?.categorias.map((c) => c.total) || [1]));
+  // Esqueleto con la forma final mientras llega la primera carga.
+  if (!balance && !error) {
+    return (
+      <>
+        <div className="heading">
+          <div className="kicker">Gestión del dinero</div>
+          <h1>Tu dinero, en claro.</h1>
+        </div>
+        <MoneySkeleton />
+      </>
+    );
+  }
   return (
     <>
       <div className="heading">
@@ -167,7 +182,7 @@ export function Money() {
           {balance &&
             Object.entries(balance.tasa_usada).map(([m, t]) => (
               <small key={m}>
-                Tasa usada: 1 USD = {money(t, m)}
+                Tasa usada: 1 USD = {rate(t)} {m}
               </small>
             ))}
         </section>
@@ -177,7 +192,7 @@ export function Money() {
             {alerts.map((a) => (
               <p key={a.comercio + a.mes} className="notice">
                 {a.tipo === "cobro_duplicado"
-                  ? `${a.comercio} te cobró ${a.veces} veces ${money(a.monto, "USD")} en ${a.mes}. Revisa si es un cobro duplicado.`
+                  ? `${a.comercio} te cobró ${a.veces} veces ${money(a.monto, "USD")} en ${monthLabel(a.mes)}. Revisa si es un cobro duplicado.`
                   : a.comercio}
               </p>
             ))}
@@ -216,7 +231,15 @@ export function Money() {
       <div className="cards">
         <section className="panel">
           <h2>En qué se fue</h2>
-          {spend && !spend.categorias.length && <p>Sin movimientos este mes.</p>}
+          {spend && !spend.categorias.length && (
+            <Empty
+              icon="actividad"
+              title="Todavía no hay datos"
+              text="Necesitas al menos un envío o un gasto este mes."
+              action={() => go("/actividad")}
+              actionLabel="Ver movimientos"
+            />
+          )}
           {spend?.categorias.map((c) => (
             <div className="barRow" key={c.categoria}>
               <span>{label(c.categoria)}</span>
@@ -228,7 +251,15 @@ export function Money() {
         </section>
         <section className="panel">
           <h2>A quién enviaste en {people?.anio ?? month.slice(0, 4)}</h2>
-          {people && !people.destinatarios.length && <p>Aún no hay envíos este año.</p>}
+          {people && !people.destinatarios.length && (
+            <Empty
+              icon="enviar"
+              title="Todavía no hay envíos este año"
+              text="Cuando envíes a alguien, lo ves acá."
+              action={() => go("/enviar")}
+              actionLabel="Enviar dinero"
+            />
+          )}
           {people?.destinatarios.map((d) => (
             <Line
               key={d.destinatario_id}
@@ -247,7 +278,7 @@ export function Money() {
             {money(gain.valor_hoy_local, gain.moneda_local)}:{" "}
             <strong className={gain.diferencia_pct >= 0 ? "up" : "down"}>
               {gain.diferencia_pct >= 0 ? "+" : ""}
-              {gain.diferencia_pct}% ({money(gain.diferencia_local, gain.moneda_local)})
+              {percent(gain.diferencia_pct)} ({money(gain.diferencia_local, gain.moneda_local)})
             </strong>
             .
           </p>
@@ -257,7 +288,7 @@ export function Money() {
       )}
       <section className="history">
         <div className="sectionTitle">
-          <h2>Movimientos desde {month}</h2>
+          <h2>Movimientos desde {monthLabel(month)}</h2>
         </div>
         {moves.map((m) => (
           <div className="row static" key={m.id}>
@@ -277,7 +308,15 @@ export function Money() {
             </span>
           </div>
         ))}
-        {!moves.length && !error && <p>Sin movimientos desde ese mes.</p>}
+        {!moves.length && !error && (
+          <Empty
+            icon="actividad"
+            title="Nada en este período"
+            text="Prueba con otro mes o mira todo lo que se movió."
+            action={() => go("/actividad")}
+            actionLabel="Ver todo"
+          />
+        )}
         {cursor && <button onClick={more}>Ver más movimientos</button>}
       </section>
     </>
