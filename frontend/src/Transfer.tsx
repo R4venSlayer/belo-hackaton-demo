@@ -1180,6 +1180,15 @@ export function Tracking({ id, user }: { id: string; user: User }) {
                   }
                 />
               )}
+              {op.resumen.ahorro_banco_usd != null &&
+                op.resumen.ahorro_banco_usd > 0 && (
+                  <div className="line">
+                    <span>Ahorraste vs banco</span>
+                    <strong className="up">
+                      {money(op.resumen.ahorro_banco_usd, "USD")}
+                    </strong>
+                  </div>
+                )}
               {dest && (
                 <Line name={methods[dest.metodo]} value={dest.identificador} />
               )}

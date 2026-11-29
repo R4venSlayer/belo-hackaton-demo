@@ -162,6 +162,15 @@ def riesgo_dict(ev: EvaluacionRiesgo) -> dict:
     return d
 
 
+def _ahorro_banco(op: Operacion) -> Decimal | None:
+    """Diferencia entre la referencia bancaria y la comisión que pagó la persona."""
+    primera = op.evaluaciones.order_by("creado_en").first()
+    banco = primera.perfil_snapshot.get("banco_costo_usd") if primera else None
+    if banco is None:
+        return None
+    return max(Decimal("0"), Decimal(str(banco)) - op.comision_usd)
+
+
 def _parcial_maximo(ev: EvaluacionRiesgo) -> Decimal:
     promedio = ev.perfil_snapshot.get("promedio_usd")
     return min(PARCIAL_MAXIMO_USD, Decimal(str(promedio))).quantize(Decimal("0.01")) if promedio else PARCIAL_MAXIMO_USD
@@ -176,7 +185,8 @@ def detalle(op: Operacion) -> dict:
         "resumen": {"monto_usd": n(op.monto_usd), "comision_usd": n(op.comision_usd),
                     "total_debitado_usd": n(op.monto_usd + op.comision_usd), "monto_destino": n(op.monto_destino),
                     "moneda_destino": op.moneda_destino_id, "recarga_usd": n(primera.perfil_snapshot.get("recarga_usd", 0) if primera else 0),
-                    "ruta": op.ruta, "destinatario_id": str(op.destinatario_id)},
+                    "ruta": op.ruta, "destinatario_id": str(op.destinatario_id),
+                    "ahorro_banco_usd": n(_ahorro_banco(op)) if _ahorro_banco(op) is not None else None},
         # La clave es la del envío: permite confirmar desde otro dispositivo sin registro local.
         "clave_idempotencia": op.clave_idempotencia,
     }
@@ -246,7 +256,8 @@ def evaluar(usuario: Usuario, *, destinatario_id, monto_usd: Decimal, ruta: str 
         )
         recarga_usd = plan_recarga(usuario, cot.monto_usd + elegida.comision_usd)["usd"] if recargar else Decimal("0")
         _guardar_evaluacion(op, ev, perfil, {**comportamiento, "pego_identificador": pego},
-                            contexto={"solicitud": solicitud, "recarga_usd": str(recarga_usd)})
+                            contexto={"solicitud": solicitud, "recarga_usd": str(recarga_usd),
+                                      "banco_costo_usd": str(cot.referencia_costo_usd)})
     op.refresh_from_db()
     return detalle(op), True
 
@@ -323,8 +334,9 @@ def resultado_confirmacion(op: Operacion) -> dict:
     return {
         "operacion_id": str(op.id), "estado": op.estado, "completada_en": op.completada_en,
         "monto_usd": n(op.monto_usd), "comision_usd": n(op.comision_usd),
-        "total_debitado_usd": n(op.monto_usd + op.comision_usd), "monto_destino": n(op.monto_destino),
-        "moneda_destino": op.moneda_destino_id,
+        "total_debitado_usd": n(op.monto_usd + op.comision_usd),
+        "ahorro_banco_usd": n(_ahorro_banco(op)) if _ahorro_banco(op) is not None else None,
+        "monto_destino": n(op.monto_destino), "moneda_destino": op.moneda_destino_id,
         "recarga": {"operacion_id": str(conv.id), "usd": n(conv.monto_destino), "monto_local": n(conv.monto_origen)} if conv else None,
         "saldos": _saldos(op.usuario),
     }

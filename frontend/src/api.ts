@@ -181,6 +181,7 @@ export type Op = {
     monto_usd: number;
     comision_usd: number;
     total_debitado_usd?: number;
+    ahorro_banco_usd?: number | null;
     monto_destino: number;
     moneda_destino: string;
     ruta: string;

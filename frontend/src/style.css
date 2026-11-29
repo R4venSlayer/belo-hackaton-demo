@@ -2617,3 +2617,12 @@ textarea {
   color: var(--tinta-600);
   font-size: var(--t-body-s);
 }
+.verdict.probable_estafa > .kicker {
+  color: var(--negativo);
+}
+.verdict.dudoso > .kicker {
+  color: var(--aviso);
+}
+.verdict.sin_senales > .kicker {
+  color: var(--positivo);
+}

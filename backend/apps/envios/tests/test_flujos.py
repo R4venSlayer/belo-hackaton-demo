@@ -107,6 +107,7 @@ class FlujosTest(TestCase):
         op = self.post("envios/evaluar", datos, 201)
         self.assertEqual(op["riesgo"]["puntaje"], 0)
         self.assertEqual(op["resumen"]["total_debitado_usd"], 200.5)
+        self.assertEqual(op["resumen"]["ahorro_banco_usd"], 20.5)
         self.assertEqual(op["clave_idempotencia"], "primer-envio")
         self.assertEqual(self.post("envios/evaluar", datos, 201)["operacion_id"], op["operacion_id"])
         url = f"envios/{op['operacion_id']}/confirmar"
