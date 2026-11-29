@@ -47,6 +47,9 @@ services:
     environment:
       - RELOJ_DEMO=${RELOJ_DEMO:-}
     command: ["sh", "-c", "while true; do python manage.py cerrar_dia || true; sleep 3600; done"]
+    # La imagen de app trae un HEALTHCHECK HTTP al puerto 8000; el scheduler no sirve HTTP.
+    healthcheck:
+      disable: true
     depends_on:
       app:
         condition: service_healthy
