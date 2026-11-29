@@ -2,3 +2,4 @@ id,usuario_id,nombre,pais,moneda,relacion,metodo,identificador_enmascarado,ident
 5be6128e-18c2-4797-a142-ea7d17be3111,00000000-0000-4000-8000-00000000a1e1,Mamá,BO,BOB,familia,billetera,•••• 4567,f9f7875f19cc207ec018d10c91a8e6d59312964bea308ca10b3dfe07aec41401,2025-12-20T15:00:00Z,activo
 43b7a3a6-9a8d-4a03-980d-7b71d8f56413,00000000-0000-4000-8000-00000000a1e1,Carlos,PE,PEN,familia,cuenta_bancaria,•••• 7788,1f01965331412f1f25bb0588f8742a3ee593adbffe4ea1b0f2ce23af66d9a3ef,2026-05-28T15:00:00Z,activo
 759cde66-bacf-43d0-8b1f-9163ce9ff57f,00000000-0000-4000-8000-00000000a1e1,Diego,CL,CLP,amigo,billetera,•••• 5432,f2dfb31db1be28af28b2edd21f4179e417d57712492771375e12741de8865abe,2026-02-10T15:00:00Z,activo
+28c13091-444d-410b-bf87-e362cf8d446a,698c206f-e1a4-4e10-ad53-4dd0cf8ebc5a,Mamá,BO,BOB,familia,billetera,•••• 3210,4d4a92ed9b873b31e514a889ba64bafaf5aebf446bd826214c26f91ca75f1b53,2026-07-26T15:00:00Z,activo

@@ -12,9 +12,12 @@ import pytest
 import cargar_csv
 
 VALERIA = "00000000-0000-4000-8000-00000000a1e1"
-FILAS_SEMILLA = {"moneda": 8, "pais": 6, "categoria": 7, "comercio": 10, "tasa_cambio": 2920, "usuario": 1,
-                 "cuenta": 2, "dispositivo": 1, "destinatario": 3, "operacion": 144, "asiento": 153,
-                 "reporte_fraude": 0}
+FILAS_SEMILLA = {"moneda": 8, "pais": 6, "categoria": 9, "comercio": 10, "tasa_cambio": 2920, "usuario": 4,
+                 "cuenta": 8, "dispositivo": 4, "destinatario": 4, "operacion": 185, "asiento": 206,
+                 "reporte_fraude": 0,
+                 # Crédito e inversiones: Valeria + Jorge, Rosa y Martín (ml/personas_credito.py)
+                 "perfil_financiero": 4, "valor_cuota": 787, "evaluacion_credito": 1, "oferta_credito": 1,
+                 "credito": 1, "cuota": 6, "pago_credito": 2}
 
 
 def test_carga_la_semilla_completa(bd_semilla):

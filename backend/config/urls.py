@@ -17,6 +17,8 @@ api = [
     path("", include("apps.riesgo.urls")),
     path("", include("apps.ia.urls")),
     path("", include("apps.telegram.urls")),
+    path("", include("apps.credito.urls")),
+    path("", include("apps.inversiones.urls")),
 ]
 
 urlpatterns = [

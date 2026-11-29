@@ -27,12 +27,29 @@ services:
       context: ..
       dockerfile: backend/Dockerfile
     env_file: env/app.env
+    environment:
+      - RELOJ_DEMO=${RELOJ_DEMO:-}   # reloj de la demo (infra/reloj_demo.sh); vacío = reloj real
     depends_on:
       db:
         condition: service_healthy
     volumes:
       - ../ml/artefactos:/app/artefactos:ro
       - ../ml/data/semilla:/app/semilla:ro
+    restart: unless-stopped
+
+  # Cierre diario (docs/PLAN_CREDITO_E_INVERSIONES.md §9): cada hora, idempotente. Valor cuota al cierre del
+  # mercado, órdenes T+n, débitos automáticos, mora, ofertas vencidas y recordatorios por Telegram.
+  scheduler:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    env_file: env/app.env
+    environment:
+      - RELOJ_DEMO=${RELOJ_DEMO:-}
+    command: ["sh", "-c", "while true; do python manage.py cerrar_dia || true; sleep 3600; done"]
+    depends_on:
+      app:
+        condition: service_healthy
     restart: unless-stopped
 
   bot:
@@ -63,6 +80,8 @@ services:
       - ../db:/db:ro
       - ../ml/data/semilla:/semilla:ro
       - ../ml/generar_datos.py:/ml/generar_datos.py:ro   # set completo para el EXPLAIN (Hito 8)
+      - ../ml/personas_credito.py:/ml/personas_credito.py:ro   # lo importa generar_datos.py (fase C0)
+      - ../ml/data/referencia:/ml/data/referencia:ro            # calibración de los fondos
 
   web:
     build:

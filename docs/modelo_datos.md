@@ -89,7 +89,7 @@ En las tablas de abajo las columnas `creado_en` y `actualizado_en` se omiten cua
 **CATEGORIA** (MVP)
 | Columna | Tipo | Nulo | Descripción |
 |---|---|---|---|
-| codigo | VARCHAR(30) PK | No | `envios`, `arriendo`, `servicios`, `compras`, `suscripciones`, `ingresos`, `conversiones` |
+| codigo | VARCHAR(30) PK | No | `envios`, `arriendo`, `servicios`, `compras`, `suscripciones`, `ingresos`, `conversiones`, `credito`, `inversiones` |
 | nombre | VARCHAR(50) | No | Texto para mostrar |
 
 **COMERCIO** (MVP)
@@ -175,7 +175,7 @@ En las tablas de abajo las columnas `creado_en` y `actualizado_en` se omiten cua
 |---|---|---|---|
 | id | UUID PK | No | |
 | usuario | FK → USUARIO | No | |
-| tipo | VARCHAR(20) | No | `ingreso`, `envio`, `gasto`, `recarga`, `conversion` |
+| tipo | VARCHAR(20) | No | `ingreso`, `envio`, `gasto`, `recarga`, `conversion`, `desembolso`, `pago_credito`, `suscripcion`, `rescate` (los cuatro últimos: §3.8 y §3.9) |
 | estado | VARCHAR(20) | No | `pendiente`, `pausada`, `completada`, `cancelada`, `fallida` |
 | monto_origen | DECIMAL(20,6) | No | Siempre positivo |
 | moneda_origen | FK → MONEDA | No | |
@@ -290,7 +290,7 @@ Ejemplo: "Recargar 80,10 USD desde pesos y enviar 200,50 USD a Mamá" son 2 oper
 | id | UUID PK | No | |
 | usuario | FK → USUARIO | No | |
 | canal | VARCHAR(20) | No | `telegram`, `push`, `email` |
-| tipo | VARCHAR(30) | No | `envio_entregado`, `cobro_duplicado`, `pausa_lista` |
+| tipo | VARCHAR(30) | No | `envio_entregado`, `cobro_duplicado`, `pausa_lista`, `cuota_por_vencer`, `rescate_disponible` (los dos últimos: fase C4; el `CHECK` se reemplaza en `057_inversiones.sql`) |
 | payload | JSONB | No | |
 | estado | VARCHAR(20) | No | `pendiente`, `enviada`, `fallida` |
 | creado_en / enviada_en | TIMESTAMPTZ | | |
@@ -321,6 +321,188 @@ Ejemplo: "Recargar 80,10 USD desde pesos y enviar 200,50 USD a Mamá" son 2 oper
 - **En la lista de movimientos** el envío se muestra como `−(monto_usd + comision_usd)`, que es lo que salió del saldo.
 - **La "recarga desde pesos" de los mockups** es una operación `conversion` (pesos → USD) cuyo `operacion_padre` es el envío que la motivó.
 - **Rendimiento:** suma de `monto_destino` de conversiones a USD (lo guardado) frente a la suma de `monto_origen` en pesos (lo que habría quedado en pesos sin intereses).
+
+| Tipo de operación (crédito e inversiones) | Montos en `OPERACION` | Asientos |
+|---|---|---|
+| `desembolso` | `monto_origen` = monto del crédito; `monto_destino` = monto neto acreditado (sin otorgamiento ni impuestos), ambos en la moneda del crédito; `comision_usd` = otorgamiento + impuestos en USD | `+monto_destino` en la cuenta de esa moneda |
+| `pago_credito` | `monto_origen` = lo pagado, en la moneda del crédito | `−monto_origen`. La imputación (punitorio, interés, IVA, seguro, capital) va en `PAGO_CREDITO` |
+| `suscripcion` | `monto_origen` = lo que se invierte (USD); `comision_usd` = comisión de suscripción | `−(monto_origen + comision_usd)` en la cuenta USD |
+| `rescate` | `monto_origen` = valor bruto rescatado (USD); `comision_usd` = comisión de rescate | `+(monto_origen − comision_usd)` en la cuenta USD, el día de liquidación |
+
+- **Deuda y cuotapartes no son cuentas.** `CUENTA.saldo` no puede ser negativo, y `/me/saldo` suma todas las cuentas. El libro mayor registra solo la pata de efectivo.
+  - La deuda vive en `CREDITO` y `CUOTA`.
+  - Las inversiones viven en `ORDEN_FONDO` y `POSICION_FONDO`.
+  - La contabilidad de doble partida completa queda para el futuro (§3.3).
+- **En los resúmenes:**
+  - El desembolso **no** cuenta como "recibido".
+  - El pago de cuota no es "gastado". Su parte de intereses, IVA y seguro se informa como costo del crédito.
+  - Suscripciones y rescates son movimientos entre productos propios.
+
+### 3.8 Crédito (fase C0, `docs/PLAN_CREDITO_E_INVERSIONES.md` §5)
+
+**PERFIL_FINANCIERO**: perfil verificado por un asesor (KYC e ingresos) antes de usar la app. Uno por usuario.
+| Columna | Tipo | Nulo | Descripción |
+|---|---|---|---|
+| usuario | FK → USUARIO, PK | No | |
+| categoria_asesor | CHAR(1) | No | `A` a `E` |
+| ingreso_mensual_verificado | DECIMAL(20,6) | No | En `moneda_ingreso` |
+| moneda_ingreso | FK → MONEDA | No | Define la moneda del crédito: USD solo con ingresos en USD |
+| fuente_ingreso | VARCHAR(30) | No | `freelance_exterior`, `cuenta_propia`, `empleo`, `remesas`, `otro` |
+| obligaciones_mensuales | DECIMAL(20,6) | No | Otras deudas declaradas, en `moneda_ingreso` |
+| perfil_inversor | VARCHAR(12) | No | `conservador`, `moderado`, `agresivo` (test del inversor) |
+| verificado_por | VARCHAR(80) | No | Código del asesor (sintético) |
+| verificado_en / vigente_hasta | TIMESTAMPTZ | No | `vigente_hasta > verificado_en` |
+| creado_en / actualizado_en | TIMESTAMPTZ | No | |
+
+No hay columnas de segmento, nacionalidad, género ni edad: **no pueden usarse para puntuar**.
+
+**PARAMETRO_PAIS_CREDITO** (referencia, por país de residencia)
+| Columna | Tipo | Nulo | Descripción |
+|---|---|---|---|
+| pais | FK → PAIS, PK | No | |
+| iva_interes | DECIMAL(9,6) | No | Fracción sobre el interés (AR 0,21) |
+| impuesto_desembolso | DECIMAL(9,6) | No | Fracción del monto (CO GMF 0,004) |
+| tope_tea | DECIMAL(9,6) | Sí | Tope legal de la TEA (CO: tasa de usura). NULL = sin tope en el prototipo |
+| dias_arrepentimiento | SMALLINT | No | |
+| factor_punitorio | DECIMAL(9,6) | No | Punitorio = TNA × factor, con tope |
+| fuente | VARCHAR(200) | No | Origen del valor. Todos son de referencia y se validan antes de un piloto |
+
+**TARIFA_CREDITO** (referencia)
+| Columna | Tipo | Nulo | Descripción |
+|---|---|---|---|
+| id | UUID PK | No | |
+| producto | VARCHAR(20) | No | `personal`, `constructor` (garantizado con ahorro) |
+| categoria | CHAR(1) | No | `A` a `E` |
+| moneda | FK → MONEDA | No | |
+| tna | DECIMAL(9,6) | No | Tasa nominal anual |
+| comision_otorgamiento | DECIMAL(9,6) | No | Fracción del monto |
+| seguro_mensual | DECIMAL(9,6) | No | Seguro de saldo deudor, fracción mensual del saldo |
+| monto_min / monto_max | DECIMAL(20,6) | No | En `moneda` |
+| plazo_min_meses / plazo_max_meses | SMALLINT | No | |
+| garantia | DECIMAL(9,6) | Sí | Solo `constructor`: monto máximo = garantía × ahorro |
+| vigente_desde | TIMESTAMPTZ | No | |
+| **Único** | (producto, categoria, moneda, vigente_desde) | | |
+
+**EVALUACION_CREDITO**: cada cálculo de puntaje y límite, con sus factores. Queda para auditoría.
+| Columna | Tipo | Nulo | Descripción |
+|---|---|---|---|
+| id | UUID PK | No | |
+| usuario | FK → USUARIO | No | |
+| puntaje | SMALLINT | No | 0 a 1000 |
+| categoria | CHAR(1) | No | `A` a `E` |
+| factores | JSONB | No | `[{"factor", "puntos", "explicacion"}]` |
+| moneda | FK → MONEDA | No | |
+| ingreso_considerado / cuota_maxima / limite | DECIMAL(20,6) | No | En `moneda`. `limite` 0 = sin oferta |
+| producto | VARCHAR(20) | Sí | Producto que se puede ofrecer; NULL si no hay oferta |
+| version_reglas | VARCHAR(20) | No | |
+| creada_en | TIMESTAMPTZ | No | |
+
+**OFERTA_CREDITO**: condiciones firmes por 48 horas.
+| Columna | Tipo | Nulo | Descripción |
+|---|---|---|---|
+| id | UUID PK | No | |
+| evaluacion | FK → EVALUACION_CREDITO | No | |
+| usuario | FK → USUARIO | No | |
+| producto / moneda | | No | |
+| monto / plazo_meses | | No | |
+| tna / tea / cft | DECIMAL(9,6) | No | CFT = TIR anual de los flujos, con impuestos, IVA y seguro |
+| cuota | DECIMAL(20,6) | No | Primera cuota total |
+| total_a_pagar | DECIMAL(20,6) | No | |
+| otorgamiento / impuestos / monto_neto | DECIMAL(20,6) | No | `monto_neto = monto − otorgamiento − impuestos` |
+| cronograma | JSONB | No | Cuotas previstas |
+| estado | VARCHAR(20) | No | `ofrecida`, `aceptada`, `vencida`, `rechazada` |
+| vence_en / creada_en | TIMESTAMPTZ | No | |
+| clave_idempotencia | VARCHAR(64) | No | **Único** (usuario, clave_idempotencia) |
+
+**CREDITO**
+| Columna | Tipo | Nulo | Descripción |
+|---|---|---|---|
+| id | UUID PK | No | |
+| usuario | FK → USUARIO | No | |
+| oferta | FK → OFERTA_CREDITO, UNIQUE | No | |
+| producto / moneda / monto / plazo_meses / tna / tea / cft / cuota | | No | Copia de la oferta aceptada |
+| saldo_capital | DECIMAL(20,6) | No | Caché: `monto − Σ capital pagado`, entre 0 y `monto` |
+| estado | VARCHAR(20) | No | `vigente`, `en_mora`, `cancelado`, `arrepentido` |
+| operacion_desembolso | FK → OPERACION, UNIQUE | No | Operación `desembolso` |
+| cuenta_garantia / monto_garantia | | Sí | Solo `constructor` |
+| debito_automatico | BOOLEAN | No | Lo autoriza la persona; es una regla fija, no un agente |
+| otorgado_en | TIMESTAMPTZ | No | |
+| cancelado_en | TIMESTAMPTZ | Sí | |
+| creado_en / actualizado_en | TIMESTAMPTZ | No | |
+
+**CUOTA**
+| Columna | Tipo | Nulo | Descripción |
+|---|---|---|---|
+| id | UUID PK | No | |
+| credito | FK → CREDITO | No | |
+| numero | SMALLINT | No | **Único** (credito, numero) |
+| vencimiento | DATE | No | |
+| capital / interes / iva / seguro | DECIMAL(20,6) | No | Desglose del sistema francés |
+| punitorio | DECIMAL(20,6) | No | Lo devengado y registrado. Lo pendiente se calcula al consultar |
+| pagado | DECIMAL(20,6) | No | |
+| estado | VARCHAR(20) | No | `pendiente`, `pagada`, `vencida` |
+| pagada_en | TIMESTAMPTZ | Sí | Obligatoria si `pagada` |
+
+**PAGO_CREDITO**: imputación de cada pago.
+| Columna | Tipo | Nulo | Descripción |
+|---|---|---|---|
+| operacion | FK → OPERACION, PK | No | Operación `pago_credito` |
+| credito | FK → CREDITO | No | |
+| monto | DECIMAL(20,6) | No | |
+| imputacion | JSONB | No | `{"punitorio", "interes", "iva", "seguro", "capital", "cuotas": [...]}` |
+| creado_en | TIMESTAMPTZ | No | |
+
+### 3.9 Inversiones (fase C0, `docs/PLAN_CREDITO_E_INVERSIONES.md` §6)
+
+**FONDO** (referencia): fondos simulados, con nombres propios.
+| Columna | Tipo | Nulo | Descripción |
+|---|---|---|---|
+| codigo | VARCHAR(30) PK | No | `liquidez_usd`, `renta_fija_usd`, `acciones_ar_usd` |
+| nombre | VARCHAR(80) | No | |
+| tipo | VARCHAR(20) | No | `mercado_dinero`, `renta_fija`, `renta_variable` |
+| moneda | FK → MONEDA | No | USD |
+| riesgo | SMALLINT | No | 1 a 5 |
+| perfil_minimo | VARCHAR(12) | No | `conservador`, `moderado`, `agresivo` |
+| honorarios_anual | DECIMAL(9,6) | No | Ya descontados del valor cuota (informativo) |
+| comision_suscripcion / comision_rescate | DECIMAL(9,6) | No | Fracción del monto |
+| dias_rescate_penalizado | SMALLINT | No | Los rescates antes de estos días pagan `comision_rescate` |
+| dias_liquidacion | SMALLINT | No | T+n hábiles |
+| hora_corte / zona_horaria | TIME / VARCHAR(40) | No | |
+| minimo | DECIMAL(20,6) | No | |
+| categoria_referencia | VARCHAR(30) | No | Categoría de `ml/data/referencia/fondos_referencia.csv` |
+| descripcion | VARCHAR(300) | No | |
+| activo | BOOLEAN | No | |
+
+**VALOR_CUOTA**: serie diaria (días hábiles).
+| Columna | Tipo | Nulo | Descripción |
+|---|---|---|---|
+| fondo | FK → FONDO | No | |
+| fecha | DATE | No | **PK** (fondo, fecha) |
+| valor | DECIMAL(20,6) | No | |
+| fuente | VARCHAR(20) | No | `argentinadatos` (sigue la variación real de su categoría) o `modelo` |
+
+**ORDEN_FONDO**
+| Columna | Tipo | Nulo | Descripción |
+|---|---|---|---|
+| id | UUID PK | No | |
+| usuario / fondo | FK | No | |
+| tipo | VARCHAR(20) | No | `suscripcion`, `rescate` |
+| estado | VARCHAR(20) | No | `pendiente`, `concertada`, `liquidada`, `cancelada` |
+| monto | DECIMAL(20,6) | Sí | En USD. Suscripción: lo invertido, al pedir. Rescate: el valor bruto, al concertar |
+| cuotapartes / valor_cuota | DECIMAL(20,6) | Sí | Se fijan al concertar. En el rescate, las cuotapartes se piden desde el inicio |
+| comision | DECIMAL(20,6) | No | |
+| operacion | FK → OPERACION | Sí | Pata de efectivo: la suscripción al pedir, el rescate al liquidar |
+| solicitada_en | TIMESTAMPTZ | No | |
+| fecha_concertacion / fecha_liquidacion | DATE | Sí | |
+| clave_idempotencia | VARCHAR(64) | No | **Único** (usuario, clave_idempotencia) |
+
+**POSICION_FONDO**: caché, como `CUENTA.saldo`.
+| Columna | Tipo | Nulo | Descripción |
+|---|---|---|---|
+| usuario / fondo | FK | No | **PK** (usuario, fondo) |
+| cuotapartes | DECIMAL(20,6) | No | `≥ 0`. Es la Σ de cuotapartes de suscripciones liquidadas menos los rescates concertados |
+| costo_total | DECIMAL(20,6) | No | Para el costo promedio |
+| actualizado_en | TIMESTAMPTZ | No | |
 
 ---
 

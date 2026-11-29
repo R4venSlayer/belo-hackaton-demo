@@ -1,0 +1,2 @@
+id,usuario_id,oferta_id,producto,moneda,monto,plazo_meses,tna,tea,cft,cuota,saldo_capital,estado,operacion_desembolso_id,cuenta_garantia_id,monto_garantia,debito_automatico,otorgado_en,cancelado_en
+3805f907-6cd6-4193-8746-8f591b494e15,9b4e2c24-9479-41e6-8927-7d9b6e0d2648,e4855aa1-016b-4287-b008-05cca7f36ae9,personal,COP,700000.000000,6,0.220000,0.243597,0.276049,124966.090000,475091.550000,en_mora,e2add909-c521-4f2d-9c45-d539c03f3538,,,false,2026-08-18T15:00:00Z,

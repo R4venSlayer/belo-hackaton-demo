@@ -108,6 +108,19 @@ DROP TRIGGER IF EXISTS trg_preferencia_actualizado_en ON preferencia;
 CREATE TRIGGER trg_preferencia_actualizado_en
     BEFORE UPDATE ON preferencia FOR EACH ROW EXECUTE FUNCTION fn_actualizado_en();
 
+-- Crédito e inversiones (055 y 057)
+DROP TRIGGER IF EXISTS trg_perfil_financiero_actualizado_en ON perfil_financiero;
+CREATE TRIGGER trg_perfil_financiero_actualizado_en
+    BEFORE UPDATE ON perfil_financiero FOR EACH ROW EXECUTE FUNCTION fn_actualizado_en();
+
+DROP TRIGGER IF EXISTS trg_credito_actualizado_en ON credito;
+CREATE TRIGGER trg_credito_actualizado_en
+    BEFORE UPDATE ON credito FOR EACH ROW EXECUTE FUNCTION fn_actualizado_en();
+
+DROP TRIGGER IF EXISTS trg_posicion_fondo_actualizado_en ON posicion_fondo;
+CREATE TRIGGER trg_posicion_fondo_actualizado_en
+    BEFORE UPDATE ON posicion_fondo FOR EACH ROW EXECUTE FUNCTION fn_actualizado_en();
+
 -- ---------------------------------------------------------------------------
 -- fn_registrar_operacion(p_operacion, p_asientos): inserta la operación y sus asientos en la
 -- transacción de quien la llama (todo o nada). Así el backend no reparte la lógica contable.

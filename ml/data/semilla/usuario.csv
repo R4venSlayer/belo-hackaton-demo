@@ -1,2 +1,5 @@
 id,email,nombre,pais_residencia,segmento,fecha_registro,estado
 00000000-0000-4000-8000-00000000a1e1,valeria@demo.mandale.test,Valeria Rojas,AR,freelancer,2025-10-15T15:00:00Z,activo
+698c206f-e1a4-4e10-ad53-4dd0cf8ebc5a,jorge@demo.mandale.test,Jorge Mamani,AR,migrante,2026-07-25T15:00:00Z,activo
+09cb3942-43f5-4a85-bbc9-f87af668a617,rosa@demo.mandale.test,Rosa Quispe,BO,familia,2026-03-10T15:00:00Z,activo
+9b4e2c24-9479-41e6-8927-7d9b6e0d2648,martin@demo.mandale.test,Martín Castro,CO,freelancer,2026-01-15T15:00:00Z,activo

@@ -15,6 +15,10 @@ class Operacion(models.Model):
         GASTO = "gasto"
         RECARGA = "recarga"
         CONVERSION = "conversion"
+        DESEMBOLSO = "desembolso"
+        PAGO_CREDITO = "pago_credito"
+        SUSCRIPCION = "suscripcion"
+        RESCATE = "rescate"
 
     class Estado(models.TextChoices):
         PENDIENTE = "pendiente"

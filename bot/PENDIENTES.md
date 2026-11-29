@@ -17,3 +17,9 @@ Decisiones abiertas y coordinación con el backend.
 ## Contrato vigente
 
 La consulta de movimientos devuelve filas individuales y cursor, y las alertas agrupan los IDs de cobros duplicados. Rendimiento usa valor_hoy_local y pesos_usados. Los comandos pendientes deben consumir estos nombres de §5. El cliente debe presentar el mensaje de respaldo al recibir 503 de IA.
+
+## Crédito e inversiones (fase C4)
+
+- `/credito`: próxima cuota, mora y saldo de capital, con `GET /api/creditos`. `/inversiones`: posiciones y órdenes en curso, con `GET /api/me/inversiones`. Las dos son solo lectura y remiten a la app para pagar, invertir o rescatar.
+- **Los avisos no los manda el bot**: `cuota_por_vencer` y `rescate_disponible` los manda el backend por la API de Telegram (contrato §8.5).
+- **Sin verificar con Telegram real**: en este entorno no hay `TELEGRAM_TOKEN`. Solo se probó el formato de los textos con datos de ejemplo.
