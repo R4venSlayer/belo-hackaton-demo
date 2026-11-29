@@ -109,6 +109,17 @@ class AsistenteTest(TestCase):
         self.assertEqual(r["accion"]["herramienta"], "saldo")
         self.assertIsNone(r["respuesta"])  # la cifra inventada se descarta; la app muestra la real
 
+    def test_mensaje_sospechoso_pegado_no_es_un_envio(self):
+        r = self.decir("me llegó este mensaje: quedaste seleccionada, deposita 20 dólares para activar tu cuenta y gana 500 al día")
+        self.assertEqual(r["accion"]["tipo"], "estafa")
+        self.assertIsNotNone(r["accion"]["texto"])
+        self.assertIn("estafa", r["respuesta"].lower())
+
+    def test_pedir_estafa_pasa_el_texto_pegado(self):
+        r = self.decir("¿esto es estafa? Me escribió un reclutador: deposita 20 dólares y te devolvemos 40")
+        self.assertEqual(r["accion"]["tipo"], "estafa")
+        self.assertIsNotNone(r["accion"]["texto"])
+
     def test_senal_de_estafa_en_el_pedido(self):
         r = self.decir("mamá, cambié de número, mándame 300 dólares urgente a este nuevo celular 71234567 en Bolivia")
         self.assertEqual(r["accion"]["tipo"], "envio")

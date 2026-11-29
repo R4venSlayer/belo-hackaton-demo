@@ -121,6 +121,7 @@ def cotizar(usuario: Usuario, destinatario: Destinatario, monto: Decimal, modo: 
     rutas = []
     for r in cot.rutas:
         d = {"ruta": r.ruta, "comision_usd": n(r.comision_usd), "monto_destino": n(r.monto_destino),
+             "total_debitado_usd": n(cot.monto_usd + r.comision_usd),
              "llega_en": r.llega_en, "recomendada": r.recomendada}
         if not r.disponible:
             d["disponible"] = False
@@ -172,9 +173,12 @@ def detalle(op: Operacion) -> dict:
     d = {
         "operacion_id": str(op.id), "estado": op.estado,
         "riesgo": riesgo_dict(ev) if ev else None,
-        "resumen": {"monto_usd": n(op.monto_usd), "comision_usd": n(op.comision_usd), "monto_destino": n(op.monto_destino),
+        "resumen": {"monto_usd": n(op.monto_usd), "comision_usd": n(op.comision_usd),
+                    "total_debitado_usd": n(op.monto_usd + op.comision_usd), "monto_destino": n(op.monto_destino),
                     "moneda_destino": op.moneda_destino_id, "recarga_usd": n(primera.perfil_snapshot.get("recarga_usd", 0) if primera else 0),
                     "ruta": op.ruta, "destinatario_id": str(op.destinatario_id)},
+        # La clave es la del envío: permite confirmar desde otro dispositivo sin registro local.
+        "clave_idempotencia": op.clave_idempotencia,
     }
     if op.disponible_desde:
         d["disponible_desde"] = op.disponible_desde
@@ -318,7 +322,8 @@ def resultado_confirmacion(op: Operacion) -> dict:
     conv = op.hijas.filter(tipo="conversion").first()
     return {
         "operacion_id": str(op.id), "estado": op.estado, "completada_en": op.completada_en,
-        "monto_usd": n(op.monto_usd), "comision_usd": n(op.comision_usd), "monto_destino": n(op.monto_destino),
+        "monto_usd": n(op.monto_usd), "comision_usd": n(op.comision_usd),
+        "total_debitado_usd": n(op.monto_usd + op.comision_usd), "monto_destino": n(op.monto_destino),
         "moneda_destino": op.moneda_destino_id,
         "recarga": {"operacion_id": str(conv.id), "usd": n(conv.monto_destino), "monto_local": n(conv.monto_origen)} if conv else None,
         "saldos": _saldos(op.usuario),

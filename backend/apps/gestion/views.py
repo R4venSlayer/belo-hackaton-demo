@@ -115,8 +115,13 @@ class MovimientosView(GestionView):
         return Response({
             "movimientos": [{
                 "id": str(f["id"]), "fecha": f["fecha"], "tipo": f["tipo"], "estado": f["estado"], "categoria": f["categoria"],
-                "descripcion": f["descripcion"], "contraparte": f["contraparte"], "monto_usd": n(f["monto_usd"]),
-                "moneda": f["moneda"], "monto": n(f["monto"]), "alerta": f["alerta"],
+                "descripcion": f["descripcion"], "contraparte": f["contraparte"],
+                "contraparte_id": str(f["contraparte_id"]) if f["contraparte_id"] else None,
+                "monto_usd": n(f["monto_usd"]), "moneda": f["moneda"], "monto": n(f["monto"]),
+                "monto_destino": n(f["monto_destino"]) if f["monto_destino"] is not None else None,
+                "moneda_destino": f["moneda_destino"], "ruta": f["ruta"],
+                "operacion_padre_id": str(f["operacion_padre_id"]) if f["operacion_padre_id"] else None,
+                "alerta": f["alerta"],
             } for f in filas],
             "siguiente_cursor": _cursor(filas[-1]) if hay_mas and filas else None,
         })

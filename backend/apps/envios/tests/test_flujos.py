@@ -86,16 +86,28 @@ class FlujosTest(TestCase):
         self.assertEqual(get("rendimiento")["diferencia_pct"], 21.95)
         self.assertEqual(len(get("alertas")["alertas"][0]["operaciones"]), 2)
         pagina = get("movimientos?desde=2026-11-01&limite=1")
+        movimiento = pagina["movimientos"][0]
+        self.assertIn("contraparte_id", movimiento)
+        self.assertIn("monto_destino", movimiento)
+        self.assertIn("moneda_destino", movimiento)
+        self.assertIn("ruta", movimiento)
+        self.assertIn("operacion_padre_id", movimiento)
+        envio = get("movimientos?tipo=envio&limite=1")["movimientos"][0]
+        self.assertIsNotNone(envio["monto_destino"])
+        self.assertIn(envio["moneda_destino"], ("BOB", "PEN"))
         segunda = get("movimientos?limite=1&cursor=" + pagina["siguiente_cursor"])
         self.assertNotEqual(pagina["movimientos"][0]["id"], segunda["movimientos"][0]["id"])
 
     def test_envio(self):
         cot = self.post("envios/cotizar", {"destinatario_id": self.mama, "monto": 200})
         self.assertEqual(cot["referencia_banco_tradicional"]["costo_usd"], 21)
+        self.assertEqual(cot["rutas"][0]["total_debitado_usd"], 200.5)
         clave = {"clave_idempotencia": "primer-envio"}
         datos = {"destinatario_id": self.mama, "monto_usd": 200, **clave}
         op = self.post("envios/evaluar", datos, 201)
         self.assertEqual(op["riesgo"]["puntaje"], 0)
+        self.assertEqual(op["resumen"]["total_debitado_usd"], 200.5)
+        self.assertEqual(op["clave_idempotencia"], "primer-envio")
         self.assertEqual(self.post("envios/evaluar", datos, 201)["operacion_id"], op["operacion_id"])
         url = f"envios/{op['operacion_id']}/confirmar"
         self.assertEqual(self.post(url, clave)["saldos"]["USD"], 1741)
@@ -162,7 +174,9 @@ class FlujosTest(TestCase):
         self.assertTrue(self.bot.post("/api/telegram/desvincular").json()["desvinculado"])
         self.assertEqual(self.bot.post("/api/ia/interpretar", {"texto": "saldo"}).json()["error"], "no_vinculado")
         r = self.bot.post("/api/ia/analizar-estafa", {"texto": "hola"})
-        self.assertEqual((r.status_code, r.json()["error"]), (503, "servicio_no_disponible"))
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["veredicto"], "sin_senales")
+        self.assertEqual(r.json()["fuente"], "local")
         enlace = self.post("telegram/vincular", status=201)
         antes = timezone.now() - timedelta(minutes=11)  # ck_token_vigencia: expira_en > creado_en
         TokenVinculacion.objects.update(creado_en=antes, expira_en=antes + timedelta(minutes=10))

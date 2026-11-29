@@ -260,7 +260,8 @@ def analizar_estafa(texto: str) -> dict:
     local = _estafa_local(texto)
     crudo = g.generar_json(INSTRUCCIONES_ESTAFA, _aislar(texto), ESQUEMA_ESTAFA, max_tokens=512)
     if crudo is None or crudo.get("veredicto") not in VEREDICTOS:
-        raise ServicioNoDisponible()
+        # Sin LLM la regla local ya dio una respuesta útil: devolverla en vez de un 503.
+        return {**local, "fuente": "local"}
     senales = [s.strip()[:200] for s in (crudo.get("senales") or []) if isinstance(s, str) and s.strip()][:4]
     ia = {
         "veredicto": crudo["veredicto"],
@@ -270,9 +271,10 @@ def analizar_estafa(texto: str) -> dict:
     }
     # La IA nunca baja el veredicto de las reglas.
     if ORDEN[local["veredicto"]] > ORDEN[ia["veredicto"]]:
-        return {**local, "senales": local["senales"] + [s for s in ia["senales"] if s not in local["senales"]][:2]}
+        return {**local, "fuente": "local",
+                "senales": local["senales"] + [s for s in ia["senales"] if s not in local["senales"]][:2]}
     if not ia["tipo"]:
         ia["tipo"] = local["tipo"]
     if not ia["senales"]:
         ia["senales"] = local["senales"]
-    return ia
+    return {**ia, "fuente": "gemini"}
