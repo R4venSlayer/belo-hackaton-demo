@@ -123,9 +123,11 @@ contraseña en el login porque el build se hizo con `VITE_DEMO_PASSWORD`.
 
 El guion completo, con tiempos, fallbacks y las reglas para que el caso de 800 USD llegue a
 riesgo alto en vivo, está en [`DEMO-5MIN.md`](../DEMO-5MIN.md). Se ejecutó dos veces seguidas
-sobre la URL pública: el flujo de interacción toma ~17 s, con 200 USD → bajo (0) → comprobante
-con ahorro; 800 USD a contacto nuevo con cuenta pegada y 3 cambios de pestaña → **85 puntos**;
-pausa → cancelar → **“Protegiste 800,00 USD”**; Radar con **veredicto local** y fuente visible.
+sobre la URL pública y la semilla limpia: **17,2 s** y **16,9 s** de interacción, sin errores, con
+200 USD → bajo (0) → comprobante con ahorro de 20,50 USD; 800 USD a contacto nuevo, cuenta pegada
+y 3 cambios de pestaña → **85 puntos**; pausa 14:58 → cancelar → **“Protegiste 800,00 USD”**;
+Radar con **veredicto local** y fuente visible. La semilla muestra **41,00 USD** de ahorro del mes
+en Inicio antes de empezar.
 
 ## 7. Pendientes (no son de frontend)
 

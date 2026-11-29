@@ -81,6 +81,7 @@ class FlujosTest(TestCase):
         get = lambda ruta: self.app.get("/api/me/" + ruta).json()
         self.assertEqual(get("saldo")["total_usd"], 3105.36)
         self.assertEqual(get("resumen?mes=2026-11")["gastado"], 610)
+        self.assertGreater(get("resumen?mes=2026-11")["ahorro_banco_usd"], 0)
         self.assertEqual(get("por-destinatario?anio=2026&destinatario=Mamá")["total_usd"], 2200)
         self.assertEqual(get("gasto-por-categoria?mes=2026-11")["total"], 1010)
         self.assertEqual(get("rendimiento")["diferencia_pct"], 21.95)

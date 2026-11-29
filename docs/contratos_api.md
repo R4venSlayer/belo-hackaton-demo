@@ -203,9 +203,12 @@ Todos cuentan **solo operaciones `completada`**, salvo que se indique.
 ```json
 {"mes": "2026-11", "recibido": 2400.0, "n_recibidos": 2,
  "enviado": 400.0, "n_envios": 2, "gastado": 610.0, "n_gastos": 9,
- "comisiones": 1.0}
+ "comisiones": 1.0, "ahorro_banco_usd": 41.0}
 ```
 - `recibido` = ingresos; `enviado` = envíos **sin** comisión; `gastado` = gastos; `comisiones` = comisiones de envíos (sección 3.7 del modelo).
+- `ahorro_banco_usd` = suma de lo que la persona habría pagado de más usando la referencia bancaria
+  (15 USD + 3 % del monto) menos la comisión de Mándale, solo para envíos completados del mes.
+  Es una cifra calculada por el backend; el cliente no suma dinero.
 
 ### 5.3 `GET /api/me/movimientos`
 Parámetros: `desde`, `hasta` (fechas ISO), `tipo`, `categoria`, `limite`, `cursor`. Orden: más reciente primero.

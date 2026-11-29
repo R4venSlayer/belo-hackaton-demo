@@ -34,7 +34,7 @@ from apps.riesgo.models import EvaluacionRiesgo
 from apps.riesgo.reglas import PARCIAL_MAXIMO_USD, VERSION_REGLAS, Evaluacion, Perfil, evaluar as evaluar_riesgo
 from apps.telegram import avisos
 
-from .dominio.cotizacion import Cotizacion, cotizar as cotizar_rutas, q
+from .dominio.cotizacion import BANCO_FIJO_USD, BANCO_SPREAD, Cotizacion, cotizar as cotizar_rutas, q
 from .dominio.paises import PAISES
 
 VIGENCIA_PENDIENTE = timedelta(minutes=30)
@@ -166,9 +166,10 @@ def _ahorro_banco(op: Operacion) -> Decimal | None:
     """Diferencia entre la referencia bancaria y la comisión que pagó la persona."""
     primera = op.evaluaciones.order_by("creado_en").first()
     banco = primera.perfil_snapshot.get("banco_costo_usd") if primera else None
-    if banco is None:
-        return None
-    return max(Decimal("0"), Decimal(str(banco)) - op.comision_usd)
+    # Las operaciones de la semilla no tienen el snapshot; se usa la misma referencia
+    # bancaria del producto (15 USD + 3 % del monto).
+    referencia = Decimal(str(banco)) if banco is not None else BANCO_FIJO_USD + op.monto_usd * BANCO_SPREAD
+    return max(Decimal("0"), referencia - op.comision_usd)
 
 
 def _parcial_maximo(ev: EvaluacionRiesgo) -> Decimal:

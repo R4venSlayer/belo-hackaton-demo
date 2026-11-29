@@ -251,6 +251,7 @@ type Mes = {
   gastado: number;
   n_gastos: number;
   comisiones: number;
+  ahorro_banco_usd?: number;
 };
 type Destino = {
   destinatario_id: string;
@@ -436,6 +437,16 @@ function Home({
               <small>{resumen.n_gastos} gastos</small>
             </div>
           </div>
+          {(resumen.ahorro_banco_usd || 0) > 0 && (
+            <p className="savingLine">
+              <Icon name="escudo" size={16} />
+              <span>
+                Ahorraste{" "}
+                <strong>{money(resumen.ahorro_banco_usd || 0, "USD")}</strong>{" "}
+                frente a un banco este mes
+              </span>
+            </p>
+          )}
         </section>
       )}
       {destinos.length > 0 && (

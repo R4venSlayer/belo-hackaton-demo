@@ -18,7 +18,7 @@
 |---|---|---|---|
 | 1 | 0:00 | Inicio: saldo, cuentas, “Este mes”, ahorro y alerta de cobro duplicado | “Valeria es freelancer en Buenos Aires. Cobra en dólares y le manda plata a su mamá en Bolivia.” |
 | 2 | 0:30 | Enviar → Mamá → **200 USD** → cotización: **“Te descontamos 200,50 USD”**, tasa 6,8559, **“Ahorras 20,50 USD vs banco”** | “Elige a quién y cuánto. Un banco cobra ~21 USD y tarda 2 a 3 días; acá son 0,50 USD y segundos.” |
-| 3 | 1:20 | Riesgo **bajo · 0 puntos** → confirmar → comprobante **“El dinero llegó”**, **“Ahorraste vs banco 20,50 USD”**, referencia corta | “Mándale revisa 11 señales antes de mover un peso. Acá no hay nada raro.” |
+| 3 | 1:20 | Riesgo **bajo · 0 puntos** → confirmar → comprobante **“El dinero llegó”**, **“Ahorraste vs banco 20,50 USD”**, referencia corta. En Inicio, “Este mes” suma el ahorro del mes | “Mándale revisa 11 señales antes de mover un peso. Acá no hay nada raro.” |
 | 4 | 2:00 | Enviar otro → **Nuevo destinatario** → Chile, cuenta pegada, **800 USD**, salir y volver 3 veces → riesgo **alto (75–95)** | “Ahora el caso que duele: alguien nuevo, cuatro veces el monto habitual y una cuenta pegada.” |
 | 5 | 3:00 | Pantalla de riesgo: **“Riesgo alto”**, señales, **Esperar 15 minutos** → pausa con contador | “No la bloqueamos: le damos 15 minutos para pensarlo, la opción de mandar solo 100 o cancelar.” |
 | 6 | 3:40 | Cancelar → **“Protegiste 800,00 USD”** → Analizar el mensaje | “Si cancela, no se movió nada: protegiste 800 dólares.” |
@@ -41,3 +41,10 @@
 - Reglas locales + Gemini opcional: la app nunca queda muda.
 - PWA instalable, icono propio, modo oscuro, sin scroll horizontal a 360/390.
 - `npm test` (9), `manage.py test apps` (48) y axe sin violaciones en 12 pantallas.
+
+## Validación del guion
+
+Ejecutado **dos veces seguidas** sobre la URL pública, con la semilla limpia
+(saldo 3.105,36 USD; 2 envíos en noviembre): **17,2 s** y **16,9 s** de interacción, sin errores
+de consola. Resultados: total 200,50 USD y ahorro 20,50 USD; riesgo alto **85 puntos**; pausa
+14:58; “Protegiste 800,00 USD”; Radar `probable_estafa` con `fuente: "local"`.

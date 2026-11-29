@@ -2626,3 +2626,21 @@ textarea {
 .verdict.sin_senales > .kicker {
   color: var(--positivo);
 }
+.savingLine {
+  display: flex;
+  align-items: center;
+  gap: var(--e-2);
+  margin: var(--e-3) 0 0;
+  padding: var(--e-2) var(--e-3);
+  border-radius: var(--r-input);
+  background: var(--tinte-positivo);
+  color: var(--positivo);
+  font-size: var(--t-body-s);
+}
+.savingLine svg {
+  flex-shrink: 0;
+}
+.savingLine strong {
+  color: var(--positivo);
+  font-variant-numeric: tabular-nums;
+}
