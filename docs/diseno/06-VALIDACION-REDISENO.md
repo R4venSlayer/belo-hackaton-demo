@@ -24,7 +24,7 @@ stack (React 19 + Vite) ni tocar el backend:
 | Estados | Skeletons con la forma final, vacíos compuestos, banner sin conexión y acciones de dinero deshabilitadas |
 | PWA | Icono de marca 192/512 + maskable, manifest completo, theme color de papel |
 | Tema | Oscuro con tokens, switch Auto/Claro/Oscuro persistido |
-| Pruebas | 9 pruebas de formato con el runner nativo de Node |
+| Pruebas | 17 pruebas con el runner nativo de Node: formato y decisiones del envío |
 
 ---
 
@@ -34,7 +34,7 @@ stack (React 19 + Vite) ni tocar el backend:
 |---|---|---|
 | Tipos | `npm run typecheck` | ✅ |
 | Build | `npm run build` | ✅ (≈294 KiB precache) |
-| Pruebas | `npm test` | ✅ 9/9 |
+| Pruebas | `npm test` | ✅ 17/17 |
 | Accesibilidad | axe-core 4.12 con `wcag2a, wcag2aa, wcag21a, wcag21aa` | ✅ **0 violaciones** en 12 pantallas + Inicio oscuro |
 | Targets | Altura de todo control interactivo | ✅ **0 elementos <44 px** en las pantallas auditadas (checkbox excluido: su label es el target) |
 | Ancho | `scrollWidth` vs `clientWidth` en 360 y 390 | ✅ sin scroll horizontal en Inicio, Actividad, Envío, Radar y Análisis |
@@ -116,7 +116,7 @@ El mismo ciclo incluyó los cambios de backend que impedían la demo (commit `c0
 | Todo envío marcaba "dispositivo nuevo" | Dispositivo de demo fijo sembrado como confiable (R4 ya no suma) |
 | El ahorro solo se veía en la cotización | El comprobante muestra **"Ahorraste vs banco"** (20,50 USD en el envío de 200) |
 
-Pruebas: **48 de backend** y **9 de frontend** en verde. El despliegue público es
+Pruebas: **48 de backend** y **17 de frontend** en verde. El despliegue público es
 **https://mandale.trebollabs.com** (túnel de Cloudflare a Caddy en 8095, persistido con
 LaunchAgent y contenedor `--restart unless-stopped`). El acceso del jurado muestra la
 contraseña en el login porque el build se hizo con `VITE_DEMO_PASSWORD`.
