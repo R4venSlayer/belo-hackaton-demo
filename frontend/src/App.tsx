@@ -425,6 +425,7 @@ function Home({
 export default function App() {
   const [draft, setDraft] = useState<MessageDraft | null>(null);
   const [path, setPath] = useState(location.pathname),
+    [search, setSearch] = useState(location.search),
     [user, setUser] = useState<User | null>(null),
     [ready, setReady] = useState(false),
     [error, setError] = useState("");
@@ -447,6 +448,7 @@ export default function App() {
     const nav = () => {
         if (location.pathname !== "/enviar/mensaje") setDraft(null);
         setPath(location.pathname);
+        setSearch(location.search);
       },
       expired = () => {
         setDraft(null);
@@ -531,9 +533,9 @@ export default function App() {
         ) : path === "/dinero" ? (
           <Money />
         ) : path === "/credito" ? (
-          <Credit />
+          <Credit key={search} />
         ) : path === "/inversiones" ? (
-          <Invest />
+          <Invest key={search} />
         ) : path === "/seguridad" ? (
           <Safety />
         ) : path === "/ajustes" ? (

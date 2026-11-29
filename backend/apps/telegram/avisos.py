@@ -60,3 +60,45 @@ def notificar_envio_entregado(operacion) -> None:
         Notificacion.objects.filter(pk=noti.pk).update(estado="enviada" if ok else "fallida", enviada_en=timezone.now() if ok else None)
 
     transaction.on_commit(mandar)
+
+
+def _avisar(usuario_id, tipo: str, payload: dict, texto: str) -> None:
+    """Registra el aviso y lo manda después del commit, si hay vínculo activo. Nunca rompe la operación."""
+    vinculo = VinculoTelegram.objects.filter(usuario_id=usuario_id, activo=True).first()
+    if not vinculo:
+        return
+    noti = Notificacion.objects.create(usuario_id=usuario_id, canal="telegram", tipo=tipo, estado="pendiente",
+                                       payload=payload)
+
+    def mandar():
+        ok = enviar(vinculo.chat_id, texto)
+        Notificacion.objects.filter(pk=noti.pk).update(estado="enviada" if ok else "fallida",
+                                                       enviada_en=timezone.now() if ok else None)
+
+    transaction.on_commit(mandar)
+
+
+def _ocultar(usuario_id) -> bool:
+    from apps.cuentas.models import Preferencia
+
+    return Preferencia.objects.filter(usuario_id=usuario_id, ocultar_montos_telegram=True).exists()
+
+
+def notificar_cuota_por_vencer(cuota) -> None:
+    """Recordatorio del día anterior al vencimiento (lo dispara el cierre diario, fase C5)."""
+    credito = cuota.credito
+    monto = "•••" if _ocultar(credito.usuario_id) else formato_monto(cuota.total, credito.moneda_id)
+    debito = " Se debita sola de tu cuenta." if credito.debito_automatico else " Págala desde la app."
+    _avisar(credito.usuario_id, "cuota_por_vencer",
+            {"credito_id": str(credito.id), "cuota": cuota.numero, "vencimiento": cuota.vencimiento.isoformat(),
+             "monto": str(cuota.total), "moneda": credito.moneda_id},
+            f"Tu cuota {cuota.numero} de {credito.plazo_meses} ({monto}) vence mañana.{debito}")
+
+
+def notificar_rescate_disponible(orden) -> None:
+    """Cuando un rescate se liquida y la plata ya está en la cuenta USD."""
+    neto = orden.monto - orden.comision
+    monto = "•••" if _ocultar(orden.usuario_id) else formato_monto(neto, "USD")
+    _avisar(orden.usuario_id, "rescate_disponible",
+            {"orden_id": str(orden.id), "fondo": orden.fondo_id, "monto": str(neto)},
+            f"Tu rescate de {orden.fondo.nombre} ya está disponible: {monto} en tu cuenta.")

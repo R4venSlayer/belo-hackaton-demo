@@ -8,6 +8,7 @@ from pathlib import Path
 from django.conf import settings
 from django.utils import timezone
 
+from apps.operaciones.models import Operacion
 from apps.referencia import consultas
 
 from .reglas import Perfil
@@ -35,6 +36,8 @@ def armar_perfil(usuario_id, destinatario, huella_hash: str | None) -> Perfil:
         # Sin filas = dispositivo nuevo; con fila, cuenta como conocido solo si es confiable (R4).
         fila = consultas.una("dispositivo_es_conocido", usuario_id=usuario_id, huella_hash=huella_hash)
         disp = bool(fila and fila["confiable"])
+    desembolso = (Operacion.objects.filter(usuario_id=usuario_id, tipo="desembolso", estado="completada")
+                  .order_by("-fecha").values_list("fecha", flat=True).first())
     return Perfil(
         n_envios=p.get("n_envios") or 0,
         promedio_usd=p.get("promedio_usd"),
@@ -44,6 +47,7 @@ def armar_perfil(usuario_id, destinatario, huella_hash: str | None) -> Perfil:
         minutos_desde_alta=int((timezone.now() - destinatario.fecha_alta).total_seconds() // 60),
         total_24h_destinatario_usd=Decimal(total_24h),
         dispositivo_conocido=disp,
+        horas_desde_desembolso=round((timezone.now() - desembolso).total_seconds() / 3600, 2) if desembolso else None,
     )
 
 

@@ -158,8 +158,13 @@ function TermsView({ t }: { t: Terms }) {
 function Simulator({ profile, done }: { profile: Profile; done: () => void }) {
   const t = profile.tarifa!;
   const step = profile.limite >= 100000 ? 10000 : profile.limite >= 1000 ? 50 : 1;
-  const [amount, setAmount] = useState(Math.min(profile.limite, Math.max(t.monto_min, profile.limite / 2)));
-  const [term, setTerm] = useState(Math.min(t.plazo_max_meses, Math.max(t.plazo_min_meses, 6)));
+  // El asistente puede abrir la pantalla con ?monto=&plazo= (§9.4): se acota a la tarifa y al límite.
+  const pedido = new URLSearchParams(location.search);
+  const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+  const [amount, setAmount] = useState(
+    clamp(Number(pedido.get("monto")) || profile.limite / 2, t.monto_min, profile.limite),
+  );
+  const [term, setTerm] = useState(clamp(Number(pedido.get("plazo")) || 6, t.plazo_min_meses, t.plazo_max_meses));
   const [sim, setSim] = useState<Terms>(),
     [error, setError] = useState(""),
     [offer, setOffer] = useState<Offer>(),

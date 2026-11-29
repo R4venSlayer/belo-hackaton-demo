@@ -290,7 +290,7 @@ Ejemplo: "Recargar 80,10 USD desde pesos y enviar 200,50 USD a Mamá" son 2 oper
 | id | UUID PK | No | |
 | usuario | FK → USUARIO | No | |
 | canal | VARCHAR(20) | No | `telegram`, `push`, `email` |
-| tipo | VARCHAR(30) | No | `envio_entregado`, `cobro_duplicado`, `pausa_lista` |
+| tipo | VARCHAR(30) | No | `envio_entregado`, `cobro_duplicado`, `pausa_lista`, `cuota_por_vencer`, `rescate_disponible` (los dos últimos: fase C4; el `CHECK` se reemplaza en `057_inversiones.sql`) |
 | payload | JSONB | No | |
 | estado | VARCHAR(20) | No | `pendiente`, `enviada`, `fallida` |
 | creado_en / enviada_en | TIMESTAMPTZ | | |

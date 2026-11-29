@@ -483,7 +483,15 @@ Una persona tiene como máximo un chat activo: **vincular un chat nuevo desactiv
 ```
 
 ### 8.5 Avisos (interno, no es endpoint)
-El backend llama a la API de Telegram (`sendMessage`) cuando un envío se completa, si hay vínculo activo. Se registra en `notificacion`. Plantilla: *"Tu envío a {destinatario} fue entregado: recibió {monto_destino} {moneda}."* Respeta `ocultar_montos_telegram`.
+El backend llama a la API de Telegram (`sendMessage`) si hay vínculo activo. Cada aviso se registra en `notificacion` y respeta `ocultar_montos_telegram`.
+
+| `tipo` | Cuándo | Plantilla |
+|---|---|---|
+| `envio_entregado` | Un envío se completa | *"Tu envío a {destinatario} fue entregado: recibió {monto_destino} {moneda}."* |
+| `cuota_por_vencer` | El día anterior al vencimiento de una cuota (lo dispara el cierre diario, fase C5) | *"Tu cuota {n} de {plazo} ({monto}) vence mañana."*, más "Se debita sola de tu cuenta." o "Págala desde la app." |
+| `rescate_disponible` | Un rescate se liquida | *"Tu rescate de {fondo} ya está disponible: {monto} en tu cuenta."* |
+
+El bot también consulta, solo lectura: `/credito` (próxima cuota, mora y saldo de capital, con `GET /api/creditos`) e `/inversiones` (posiciones y órdenes en curso, con `GET /api/me/inversiones`). Para pagar, invertir o rescatar remite a la app.
 
 ---
 
@@ -506,6 +514,11 @@ El LLM **solo** elige herramienta y parámetros. No calcula cifras.
 | `movimientos` | `GET /api/me/movimientos` | `limite`, `categoria` |
 | `rendimiento` | `GET /api/me/rendimiento` | — |
 | `por_destinatario` | `GET /api/me/por-destinatario` | `destinatario`, `anio` |
+| `credito_perfil` | `GET /api/credito/perfil` (§13) | — |
+| `simular_credito` | `POST /api/credito/simular` (§13; solo la PWA) | `monto`, `plazo_meses` (solo si los dijo la persona) |
+| `mis_creditos` | `GET /api/creditos` (§13) | — |
+| `fondos` | `GET /api/fondos` (§14) | — |
+| `mis_inversiones` | `GET /api/me/inversiones` (§14) | — |
 
 Error `503 servicio_no_disponible` si el LLM falla; el bot responde con la sugerencia de comandos.
 La PWA lo usa en el chat del asistente con el mismo formato: después llama al endpoint de la tabla y arma la respuesta con esas cifras.
@@ -541,7 +554,9 @@ Los campos desconocidos son nulos. `fuente` es `gemini` o `local` (respaldo de r
 
 ### 9.4 `POST /api/ia/asistente` (PWA con JWT)
 
-Chat del asistente de la app. Recibe la conversación y el borrador en curso; responde y propone **una** acción. El backend agrega el contexto de la cuenta **sin cifras** (nombre, contactos, Telegram) y los datos del producto (países, rutas, comisiones, pausas).
+Chat del asistente de la app. Recibe la conversación y el borrador en curso; responde y propone **una** acción.
+- **Contexto de la cuenta**, que agrega el backend **sin cifras**: nombre, contactos, Telegram, si tiene perfil verificado, el perfil inversor, si el crédito está al día, en mora o no existe, y si tiene inversiones.
+- **Datos del producto**: países, rutas, comisiones, pausas, conceptos de crédito y fondos con su riesgo y costos.
 ```json
 // entrada (hasta 40 mensajes; se usan los últimos 12; el último es de la persona)
 {"mensajes": [{"rol": "persona", "texto": "quiero enviar 200 mil a mama"},
@@ -558,9 +573,14 @@ Chat del asistente de la app. Recibe la conversación y el borrador en curso; re
  "faltan": [], "opciones": [], "senal": null, "fuente": "gemini"}
 ```
 - `accion.tipo`:
-  - `consulta`: lleva `herramienta` y `parametros` de §9.1. La app pide las cifras al endpoint correspondiente y las muestra.
+  - `consulta`: lleva `herramienta` y `parametros` de §9.1. La app pide las cifras al endpoint correspondiente y las muestra. En `simular_credito`, la app muestra la simulación y ofrece "Revisar en Crédito" (`/credito?monto=&plazo=`, precargado); no se pide nada.
   - `envio`: lleva `borrador`, `faltan` y `opciones`.
-  - `pantalla`: lleva `pantalla`, que es `inicio | enviar | historial | dinero | seguridad | ajustes`.
+  - `pantalla`: lleva `pantalla`, que es `inicio | enviar | historial | dinero | seguridad | ajustes | credito | inversiones`.
+  - `inversion`: borrador de orden en `accion.inversion` = `{fondo, nombre, tipo: "suscripcion" | "rescate", monto, fuera_de_perfil}`.
+    - El fondo tiene que existir y `monto` va solo si la persona lo escribió; si no, es `null`.
+    - Con `fuera_de_perfil: true`, la respuesta advierte el riesgo.
+    - La app abre Inversiones precargada (`/inversiones?fondo=&tipo=&monto=`) y la persona confirma ahí, con la advertencia de perfil de §14.
+    - Si el fondo no existe, la acción pasa a `pantalla: inversiones`.
   - `estafa`: lleva `texto`, que es el mensaje pegado o `null`. La app lo analiza con §9.2.
   - `ninguna`.
 - `borrador`: lo valida el backend, nunca la IA.
@@ -574,6 +594,7 @@ Chat del asistente de la app. Recibe la conversación y el borrador en curso; re
 - La IA no cita cifras de la cuenta. Si `respuesta` trae un número que no dijo la persona ni sale de los datos del producto, se descarta.
 - Con un borrador completo (`faltan: []`), la app muestra un resumen. Si la persona lo acepta, abre el formulario de §7, donde ella cotiza y confirma.
 - **El asistente nunca cotiza, evalúa ni confirma envíos.** Tampoco guarda la conversación.
+- **Tampoco solicita, acepta ni paga créditos, ni suscribe ni rescata fondos.** No recomienda fondos más riesgosos que el perfil inversor ni promete rendimientos.
 - Si Gemini no responde, contesta un asistente local de reglas con el mismo formato (`fuente: "local"`).
 - Solo la PWA: el bot recibe `403 prohibido`.
 

@@ -127,8 +127,13 @@ function OrderForm({ fund, holding, profile, done }: {
   profile: string | null;
   done: () => void;
 }) {
-  const [type, setType] = useState<"suscripcion" | "rescate">("suscripcion"),
-    [amount, setAmount] = useState(""),
+  // Borrador del asistente (§9.4): ?fondo=&tipo=&monto=. Solo precarga; la persona confirma.
+  const pedido = new URLSearchParams(location.search);
+  const propio = pedido.get("fondo") === fund.codigo;
+  const [type, setType] = useState<"suscripcion" | "rescate">(
+    propio && pedido.get("tipo") === "rescate" && holding ? "rescate" : "suscripcion",
+  ),
+    [amount, setAmount] = useState(propio ? pedido.get("monto") || "" : ""),
     [all, setAll] = useState(false),
     [sim, setSim] = useState<Simulation>(),
     [risk, setRisk] = useState(false),
@@ -249,7 +254,7 @@ export function Invest() {
   const [funds, setFunds] = useState<Fund[]>([]),
     [profile, setProfile] = useState<string | null>(null),
     [mine, setMine] = useState<Holdings>(),
-    [open, setOpen] = useState<string | null>(null),
+    [open, setOpen] = useState<string | null>(new URLSearchParams(location.search).get("fondo")),
     [error, setError] = useState(""),
     [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -258,6 +263,8 @@ export function Invest() {
       .then(([f, m]) => {
         if (!live) return;
         setFunds(f.fondos);
+        const pedido = new URLSearchParams(location.search).get("fondo");
+        if (pedido) setTimeout(() => document.getElementById("fondo-" + pedido)?.scrollIntoView({ block: "start" }), 50);
         setProfile(f.perfil_inversor);
         setMine(m);
         setError("");
@@ -320,7 +327,7 @@ export function Invest() {
         {funds.map((f) => {
           const holding = mine?.posiciones.find((p) => p.fondo === f.codigo);
           return (
-            <section className={"panel fund" + (open === f.codigo ? " open" : "")} key={f.codigo}>
+            <section id={"fondo-" + f.codigo} className={"panel fund" + (open === f.codigo ? " open" : "")} key={f.codigo}>
               <div className="sectionTitle">
                 <h2>{f.nombre}</h2>
                 <Risk level={f.riesgo} />

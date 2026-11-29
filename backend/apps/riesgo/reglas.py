@@ -1,4 +1,4 @@
-"""Motor de riesgo reglas-v1 (R1–R11). Explicable, determinista y con fricción proporcional.
+"""Motor de riesgo reglas-v2 (R1–R12). Explicable, determinista y con fricción proporcional.
 
 Se guarda en mandale.evaluacion_riesgo: reglas_cumplidas = [{"regla", "puntos"}], senales_texto = frases que ve
 la persona (docs/contratos_api.md §7.3). Niveles: bajo < 30 ≤ medio < 70 ≤ alto.
@@ -16,6 +16,7 @@ la persona (docs/contratos_api.md §7.3). Niveles: bajo < 30 ≤ medio < 70 ≤ 
 | R9 | Pegó el número de cuenta en vez de elegir un contacto | 20 |
 | R10 | Propósito frecuente en estafas: trabajo, inversión o "me lo pidieron por mensaje" | 30 |
 | R11 | Probabilidad del modelo XGBoost (riesgo.joblib) | 0–25 |
+| R12 | Envío a un destinatario nuevo dentro de las 24 h de un desembolso de crédito (patrón de cuenta tomada) | 25 |
 
 Con la semilla de Valeria: 200 USD a Mamá = 0 (bajo); 800 USD a alguien agregado hace minutos, con la cuenta
 pegada y 3 cambios de pestaña = 85 (alto), como en el contrato.
@@ -28,7 +29,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from apps.envios.dominio.destinatario import sin_tildes
 
-VERSION_REGLAS = "reglas-v1"
+VERSION_REGLAS = "reglas-v2"
 UMBRAL_MEDIO, UMBRAL_ALTO = 30, 70
 PROPOSITOS = ["familia", "compra", "servicio", "trabajo", "inversion", "pedido_por_mensaje"]
 PROPOSITOS_RIESGOSOS = {"trabajo": "trabajo", "inversion": "una inversión", "pedido_por_mensaje": "un pedido que te llegó por mensaje"}
@@ -104,6 +105,7 @@ class Perfil:
     minutos_desde_alta: int | None = None
     total_24h_destinatario_usd: Decimal = Decimal("0")
     dispositivo_conocido: bool | None = None  # None = no se informó X-Dispositivo
+    horas_desde_desembolso: float | None = None  # último desembolso de crédito (R12); None = no hay
 
     def a_dict(self) -> dict:
         return {
@@ -111,6 +113,7 @@ class Perfil:
             "umbral_usd": str(self.umbral_usd), "paises_conocidos": self.paises_conocidos,
             "destinatario_conocido": self.destinatario_conocido, "minutos_desde_alta": self.minutos_desde_alta,
             "total_24h_destinatario_usd": str(self.total_24h_destinatario_usd), "dispositivo_conocido": self.dispositivo_conocido,
+            "horas_desde_desembolso": self.horas_desde_desembolso,
         }
 
 
@@ -185,6 +188,11 @@ def evaluar(
         puntos = max(0, min(25, round(float(probabilidad_modelo) * 25)))
         if puntos:
             suma("R11", puntos, "El modelo de riesgo ve este envío como atípico para tu historial.")
+
+    h = perfil.horas_desde_desembolso
+    if h is not None and h < 24 and not perfil.destinatario_conocido:
+        suma("R12", 25, "Recibiste un crédito hace menos de un día y lo envías a alguien nuevo: así suele empezar el "
+                        "robo de una cuenta. Verifica que fuiste tú quien pidió el crédito.")
 
     puntaje = min(100, sum(r["puntos"] for r in reglas))
     nivel = nivel_para(puntaje)

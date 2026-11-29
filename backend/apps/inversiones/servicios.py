@@ -293,6 +293,9 @@ def _liquidar(orden: OrdenFondo) -> None:
         fecha=ahora, completada_en=ahora)
     asentar(op, orden.usuario.cuenta("USD"), orden.monto - orden.comision)
     OrdenFondo.objects.filter(pk=orden.pk).update(estado="liquidada", operacion=op)
+    from apps.telegram import avisos
+
+    avisos.notificar_rescate_disponible(orden)
 
 
 def procesar(usuario: Usuario | None = None) -> int:

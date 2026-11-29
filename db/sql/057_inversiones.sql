@@ -73,6 +73,12 @@ CREATE TABLE IF NOT EXISTS orden_fondo (
                                            AND fecha_concertacion IS NOT NULL AND fecha_liquidacion IS NOT NULL
                                            AND fecha_liquidacion >= fecha_concertacion))
 );
+-- Avisos nuevos por Telegram (fase C4): cuota por vencer y rescate disponible. El CHECK de 050 se reemplaza aquí
+-- para que las bases existentes también lo tomen.
+ALTER TABLE notificacion DROP CONSTRAINT IF EXISTS ck_notificacion_tipo;
+ALTER TABLE notificacion ADD CONSTRAINT ck_notificacion_tipo CHECK (tipo IN (
+    'envio_entregado', 'cobro_duplicado', 'pausa_lista', 'cuota_por_vencer', 'rescate_disponible'));
+
 CREATE INDEX IF NOT EXISTS ix_orden_fondo_usuario ON orden_fondo (usuario_id, solicitada_en DESC);
 CREATE INDEX IF NOT EXISTS ix_orden_fondo_pendientes ON orden_fondo (estado, fecha_liquidacion)
     WHERE estado IN ('pendiente', 'concertada');

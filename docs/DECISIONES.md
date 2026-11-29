@@ -178,7 +178,10 @@ misma operación" si coinciden `clave_idempotencia` y estos datos: `tipo`, `mont
 ### D8. `notificacion.tipo`: cerrado
 
 **Decisión.** Se mantienen `envio_entregado`, `cobro_duplicado` y `pausa_lista` con `CHECK`. Un tipo nuevo se
-agrega primero al modelo y después al `CHECK`. Sin cambios.
+agrega primero al modelo y después al `CHECK`.
+
+**Actualización (fase C4).** Se agregaron `cuota_por_vencer` y `rescate_disponible`, primero en `docs/modelo_datos.md`
+§3.5 y después en el `CHECK` (`db/sql/057_inversiones.sql`).
 
 ### D9. Sin `DELETE` para `mandale_app`
 

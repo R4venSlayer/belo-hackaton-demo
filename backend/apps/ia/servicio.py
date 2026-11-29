@@ -28,7 +28,9 @@ MONEDAS = ["USD", "ARS", "BOB", "BRL", "CLP", "COP", "PEN"]
 PAISES = ["AR", "BO", "BR", "CL", "CO", "PE"]
 NIVELES = ["bajo", "medio", "alto"]
 TIPOS_ESTAFA = ["falso_familiar", "falso_reclutador", "inversion_falsa", "cuenta_tomada", "falso_vendedor", "falso_soporte"]
-HERRAMIENTAS = ["resumen_mes", "saldo", "movimientos", "rendimiento", "por_destinatario"]
+HERRAMIENTAS = ["resumen_mes", "saldo", "movimientos", "rendimiento", "por_destinatario",
+                # Crédito e inversiones (§13, §14): solo lectura o simulación, nunca operan
+                "credito_perfil", "simular_credito", "mis_creditos", "fondos", "mis_inversiones"]
 VEREDICTOS = ["probable_estafa", "dudoso", "sin_senales"]
 
 AISLAMIENTO = (
@@ -151,8 +153,10 @@ ESQUEMA_CONSULTA = {
         "destinatario": g.nullable({"type": "string"}),
         "categoria": g.nullable({"type": "string"}),
         "limite": g.nullable({"type": "integer"}),
+        "monto": g.nullable({"type": "number"}),
+        "plazo_meses": g.nullable({"type": "integer"}),
     },
-    "required": ["herramienta", "mes", "anio", "destinatario", "limite", "categoria"],
+    "required": ["herramienta", "mes", "anio", "destinatario", "limite", "categoria", "monto", "plazo_meses"],
 }
 
 
@@ -166,10 +170,17 @@ Elige la herramienta que responde la pregunta, sin calcular cifras:
 - rendimiento: si le sirvió ahorrar en dólares.
 - por_destinatario (destinatario, anio): cuánto le mandó a alguien en un año. destinatario como lo nombra la persona, con
   mayúscula inicial y sin "mi" ("mi mamá" → "Mamá").
+- credito_perfil: cuánto le prestan, su límite o por qué.
+- simular_credito (monto, plazo_meses): cuánto pagaría por un crédito; usa solo los números que dijo la persona.
+- mis_creditos: su próxima cuota, cuánto debe o si tiene una cuota vencida.
+- fondos: qué fondos de inversión hay y cuánto rindieron.
+- mis_inversiones: cómo van sus inversiones.
 Si la pregunta no corresponde a ninguna, herramienta = null. "Este mes" = {hoy:%Y-%m}; "este año" = {hoy.year}."""
 
 
-PARAMETROS = {"resumen_mes": ["mes"], "saldo": [], "movimientos": ["limite", "categoria"], "rendimiento": [], "por_destinatario": ["destinatario", "anio"]}
+PARAMETROS = {"resumen_mes": ["mes"], "saldo": [], "movimientos": ["limite", "categoria"], "rendimiento": [],
+              "por_destinatario": ["destinatario", "anio"], "credito_perfil": [], "simular_credito": ["monto", "plazo_meses"],
+              "mis_creditos": [], "fondos": [], "mis_inversiones": []}
 
 
 def _limpiar_parametros(herramienta: str | None, crudo: dict) -> dict:
@@ -183,6 +194,10 @@ def _limpiar_parametros(herramienta: str | None, crudo: dict) -> dict:
         elif k == "anio" and isinstance(v, int) and 2000 <= v <= 2100:
             p[k] = v
         elif k == "limite" and isinstance(v, int) and 1 <= v <= 100:
+            p[k] = v
+        elif k == "monto" and isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v < 1e9:
+            p[k] = round(float(v), 2)
+        elif k == "plazo_meses" and isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 60:
             p[k] = v
         elif k in ("destinatario", "categoria") and isinstance(v, str) and v.strip():
             p[k] = v.strip()[:80]

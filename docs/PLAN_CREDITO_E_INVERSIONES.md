@@ -1,7 +1,7 @@
 # Mándale: crédito e inversiones para personas sin historial
 
 > Plan de implementación sobre lo que ya existe (modelo de datos v2, libro mayor, motor de riesgo, asistente, PWA y bot).
-> Estado: implementadas C0 (modelo y semilla), C1 (motor de crédito, `backend/apps/credito`), C2 (motor de inversiones, `backend/apps/inversiones`) y C3 (pantallas de la PWA). Pendientes C4 y C5.
+> Estado: implementadas C0 (modelo y semilla), C1 (motor de crédito, `backend/apps/credito`), C2 (motor de inversiones, `backend/apps/inversiones`) C3 (pantallas de la PWA) y C4 (IA, bot y riesgo: R12 en `reglas-v2`). Pendiente C5.
 > Todo es simulado: no hay dinero real, ni datos reales de personas, ni valores negociables reales.
 
 ---

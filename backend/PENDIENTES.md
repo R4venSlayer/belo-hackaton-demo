@@ -77,3 +77,14 @@ Implementado en `apps/inversiones` (contrato §14) y en el comando `publicar_val
 - **Sin cancelación de órdenes**: el estado `cancelada` existe en el modelo, pero el contrato no tiene endpoint para cancelar.
 - **Impuesto sobre la ganancia**: 0 % en el MVP. Falta el parámetro por país (plan §6.2).
 - **Procesamiento perezoso**: hasta el cierre diario de C5, las órdenes se conciertan y liquidan al consultar o con `publicar_valores_cuota`.
+
+## IA, bot y riesgo (fase C4)
+
+- **R12** (`reglas-v2`): un envío a un destinatario nuevo dentro de las 24 h de un desembolso suma 25 puntos. `horas_desde_desembolso` queda en `perfil_snapshot`. Las evaluaciones anteriores conservan `reglas-v1`.
+- **Asistente (§9.4)**:
+  - Nuevas herramientas de consulta (§9.1): `credito_perfil`, `simular_credito`, `mis_creditos`, `fondos` y `mis_inversiones`.
+  - Nueva acción `inversion` (borrador validado) y nuevas pantallas `credito` e `inversiones`.
+  - El contexto suma estados sin cifras; los datos de los fondos salen de la tabla `fondo`.
+- **Avisos**: `rescate_disponible` se manda al liquidar un rescate. `cuota_por_vencer` está implementado, pero lo dispara el cierre diario de la fase C5.
+- **Pendiente**: la fricción del motor de riesgo al **aceptar** un crédito (dispositivo nuevo, cuenta tomada) todavía no está. R12 protege el paso siguiente: sacar la plata con un envío.
+- La PWA precarga Crédito (`?monto=&plazo=`) e Inversiones (`?fondo=&tipo=&monto=`) desde los botones del chat, aunque la persona ya esté en esa pantalla.
