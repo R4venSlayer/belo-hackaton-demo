@@ -141,7 +141,7 @@ def cotizar(usuario: Usuario, destinatario: Destinatario, monto: Decimal, modo: 
              "total_debitado_usd": n(cot.monto_usd + r.comision_usd),
              "llega_en": r.llega_en, "recomendada": r.recomendada,
              "comision_origen": n(r.comision_origen), "debito_origen": n(r.debito_origen),
-             "costo_total_usd": n(r.costo_total_usd)}
+             "costo_total_usd": n(r.costo_total_usd), "ahorro_banco_usd": n(r.ahorro_banco_usd)}
         if not r.disponible:
             d["disponible"] = False
         if r.avisos:
@@ -219,13 +219,19 @@ def riesgo_dict(ev: EvaluacionRiesgo) -> dict:
 
 
 def _ahorro_banco(op: Operacion) -> Decimal | None:
-    """Diferencia entre la referencia bancaria y la comisión que pagó la persona."""
+    """Diferencia entre la referencia bancaria y lo que pagó la persona (mínimo 0).
+
+    Envíos evaluados con el cálculo de M2/M3 (tienen tasa_origen en el snapshot): se resta el costo total
+    (comisión + cambio), igual que en la cotización. Operaciones de la semilla o anteriores: solo la comisión.
+    """
     primera = op.evaluaciones.order_by("creado_en").first()
-    banco = primera.perfil_snapshot.get("banco_costo_usd") if primera else None
+    snap = primera.perfil_snapshot if primera else {}
+    banco = snap.get("banco_costo_usd")
     # Las operaciones de la semilla no tienen el snapshot; se usa la misma referencia
     # bancaria del producto (15 USD + 3 % del monto).
     referencia = Decimal(str(banco)) if banco is not None else BANCO_FIJO_USD + op.monto_usd * BANCO_SPREAD
-    return max(Decimal("0"), referencia - op.comision_usd)
+    costo = costo_total_usd_de(op) if snap.get("tasa_origen") else op.comision_usd
+    return max(Decimal("0"), referencia - costo)
 
 
 def _parcial_maximo(ev: EvaluacionRiesgo) -> Decimal:
@@ -248,6 +254,10 @@ def detalle(op: Operacion) -> dict:
         # La clave es la del envío: permite confirmar desde otro dispositivo sin registro local.
         "clave_idempotencia": op.clave_idempotencia,
     }
+    # Sin localStorage en la PWA: la fecha de la cotización y su vencimiento (30 min, §7.1) los da la API.
+    d["creado_en"] = op.fecha
+    if op.estado == "pendiente":
+        d["vence_en"] = op.fecha + VIGENCIA_PENDIENTE
     if op.disponible_desde:
         d["disponible_desde"] = op.disponible_desde
     if op.completada_en:

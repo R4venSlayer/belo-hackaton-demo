@@ -410,14 +410,15 @@ No crea nada. Calcula rutas, costos y si hace falta recargar.
  "costo_total_usd": {"total": 3.5, "comision_usd": 0.5, "cambio_usd": 3.0},
  "rutas": [
    {"ruta": "dolar_digital_qr", "comision_usd": 0.5, "monto_destino": 1371.12, "llega_en": "minutos", "recomendada": true,
-    "total_debitado_usd": 200.5, "comision_origen": 0.5, "debito_origen": 200.5, "costo_total_usd": 3.5},
+    "total_debitado_usd": 200.5, "comision_origen": 0.5, "debito_origen": 200.5, "costo_total_usd": 3.5, "ahorro_banco_usd": 17.5},
    {"ruta": "transferencia_bancaria", "comision_usd": 4.0, "monto_destino": 1371.12, "llega_en": "1 día", "recomendada": false,
-    "total_debitado_usd": 204.0, "comision_origen": 4.0, "debito_origen": 204.0, "costo_total_usd": 7.0}],
+    "total_debitado_usd": 204.0, "comision_origen": 4.0, "debito_origen": 204.0, "costo_total_usd": 7.0, "ahorro_banco_usd": 14.0}],
  "saldo_usd": 120.4, "saldo_origen": 120.4,
  "recarga": {"necesaria": true, "usd": 80.1, "desde_moneda": "ARS", "monto_local": 112140.0, "tasa": 1400.0},
  "referencia_banco_tradicional": {"costo_usd": 21.0, "llega_en": "2 a 3 días", "supuesto": true}}
 ```
 - Rutas y comisiones salen del proveedor simulado (capa adaptadora). `referencia_banco_tradicional` es un supuesto del prototipo.
+- `ahorro_banco_usd` (por ruta, opcional) = `referencia_banco_tradicional.costo_usd − costo_total_usd` de la ruta, mínimo 0. Lo calcula el backend: la PWA lo muestra sin restar nada. `resumen.ahorro_banco_usd` (7.3, 7.9) usa la misma regla.
 - `total_debitado_usd` (por ruta) = `monto_usd + comision_usd`, el débito expresado en USD. Con origen USD es igual a
   `debito_origen`; con otro origen, `debito_origen` es lo que sale de la cuenta (en su moneda).
 - `tasa` (campo existente) = `tasa_aplicada`: unidades de la moneda destino por cada unidad de la moneda de origen, ya con el margen.
@@ -521,6 +522,7 @@ Solo en nivel alto. Ejecuta ya una parte y deja el resto en pausa.
 ### 7.9 `GET /api/envios/{id}`
 Estado actual, resumen y última evaluación (mismo formato que 7.3 con `estado` actualizado). Sirve para retomar una pausa.
 Incluye en `resumen` los campos opcionales de 7.3 (`moneda_origen`, `monto_origen`, `debito_origen`, `costo_total_usd`).
+Campos opcionales nuevos: `creado_en` (cuándo se cotizó y evaluó) y, solo en `pendiente`, `vence_en` (`creado_en` + 30 min, §7.1). Así la PWA no guarda nada del envío en el navegador.
 Incluye `clave_idempotencia` para que la persona pueda confirmar la operación desde otro dispositivo
 sin depender del `localStorage` del navegador donde la creó.
 

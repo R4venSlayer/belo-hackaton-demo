@@ -112,7 +112,7 @@ class FlujosTest(TestCase):
         op = self.post("envios/evaluar", datos, 201)
         self.assertEqual(op["riesgo"]["puntaje"], 0)
         self.assertEqual(op["resumen"]["total_debitado_usd"], 200.5)
-        self.assertEqual(op["resumen"]["ahorro_banco_usd"], 20.5)
+        self.assertEqual(op["resumen"]["ahorro_banco_usd"], 17.5)  # 21 − costo total 3,50 (antes 21 − comisión 0,50)
         self.assertEqual(op["clave_idempotencia"], "primer-envio")
         self.assertEqual(self.post("envios/evaluar", datos, 201)["operacion_id"], op["operacion_id"])
         url = f"envios/{op['operacion_id']}/confirmar"
@@ -259,6 +259,8 @@ class MultimonedaTest(TestCase):
                          ("ARS", D("142.857143"), D("979.37"), D("700"), D("200700"), D("2.64")))
         self.assertEqual(c["costo_total_usd"], {"total": D("2.64"), "comision_usd": D("0.5"), "cambio_usd": D("2.14")})
         self.assertEqual((c["saldo_origen"], c["recarga"]["necesaria"]), (D("1629400"), False))  # DM1
+        # Ahorro frente al banco por ruta, calculado en el backend: referencia 15 + 3 % × 142.857143 = 19.29 − 2.64
+        self.assertEqual(qr["ahorro_banco_usd"], D("16.65"))
 
     def test_ars_a_bob_de_punta_a_punta(self):
         datos = {"destinatario_id": self.mama, "moneda_origen": "ARS", "monto_origen": 200000,
@@ -294,6 +296,20 @@ class MultimonedaTest(TestCase):
         self.assertEqual(self.saldos(), {"USD": D("1941.5"), "ARS": D("1428700")})
         asientos = Asiento.objects.filter(operacion_id=op["operacion_id"])
         self.assertEqual([a.monto for a in asientos], [D("-200700")])
+
+    def test_detalle_trae_creado_en_y_vence_en(self):
+        """La PWA ya no guarda envíos en localStorage: el vencimiento del pendiente (30 min, §7.1) lo da la API."""
+        from datetime import datetime
+
+        op = self.enviar("envios/evaluar", {"destinatario_id": self.mama, "monto_usd": 50,
+                                            "clave_idempotencia": "vence"}, 201)
+        d = self.leer(self.app.get(f"/api/envios/{op['operacion_id']}"))
+        creado = datetime.fromisoformat(d["creado_en"].replace("Z", "+00:00"))
+        vence = datetime.fromisoformat(d["vence_en"].replace("Z", "+00:00"))
+        self.assertEqual((vence - creado).total_seconds(), 30 * 60)
+        self.assertEqual(d["clave_idempotencia"], "vence")
+        self.leer(self.hasta_confirmar(op, "vence"))
+        self.assertNotIn("vence_en", self.leer(self.app.get(f"/api/envios/{op['operacion_id']}")))
 
     def test_saldo_insuficiente_en_ars(self):
         datos = {"destinatario_id": self.mama, "moneda_origen": "ARS", "monto_origen": 1629000, "recargar": True,

@@ -57,6 +57,7 @@ class Ruta:
     comision_origen: Decimal = Decimal("0")  # la comisión en la moneda de origen
     debito_origen: Decimal = Decimal("0")    # monto_origen + comision_origen: lo que sale de la cuenta
     costo_total_usd: Decimal = Decimal("0")  # comision_usd + cambio_usd
+    ahorro_banco_usd: Decimal = Decimal("0")  # referencia del banco − costo_total_usd (mínimo 0)
 
 
 @dataclass
@@ -118,7 +119,9 @@ def cotizar(
         qr.disponible = False
         qr.avisos.append({"codigo": "limite_pix_nocturno",
                           "texto": "De 20 h a 6 h muchos bancos en Brasil limitan cada Pix a R$ 1.000. Envíalo desde las 6:00 o divídelo."})
+    referencia = q(BANCO_FIJO_USD + monto_usd * BANCO_SPREAD)
     for r in (qr, banco):
+        r.ahorro_banco_usd = max(Decimal("0"), referencia - (r.comision_usd + cambio_usd))
         r.comision_origen = q(r.comision_usd * tasa_origen, dec_origen)
         r.debito_origen = monto_origen + r.comision_origen
         r.costo_total_usd = r.comision_usd + cambio_usd
@@ -126,6 +129,6 @@ def cotizar(
         if r.disponible:
             r.recomendada = True  # la más barata disponible (las rutas están ordenadas por comisión)
             break
-    return Cotizacion(monto_usd, p["moneda"], q(tasa_aplicada, 6), [qr, banco], q(BANCO_FIJO_USD + monto_usd * BANCO_SPREAD),
+    return Cotizacion(monto_usd, p["moneda"], q(tasa_aplicada, 6), [qr, banco], referencia,
                       moneda_origen=moneda_origen, monto_origen=monto_origen, tasa_mercado=tasa_mercado,
                       tasa_aplicada=tasa_aplicada, cambio_usd=cambio_usd)

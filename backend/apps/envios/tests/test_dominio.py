@@ -102,6 +102,14 @@ class CotizacionTest(SimpleTestCase):
         c = cotiza("3", "USD", "BO")  # 3 × 0,015 = 0,045 → 0,05 (no 0,04)
         self.assertEqual((c.cambio_usd, c.ruta(None).costo_total_usd), (D("0.05"), D("0.55")))
 
+    def test_ahorro_frente_al_banco_por_ruta_con_el_costo_total(self):
+        """Ahorro = referencia del banco (21) − costo total de la ruta (comisión + cambio), nunca negativo."""
+        c = cotiza("200", "USD", "BO")
+        self.assertEqual({r.ruta: r.ahorro_banco_usd for r in c.rutas},
+                         {"dolar_digital_qr": D("17.50"), "transferencia_bancaria": D("14.00")})
+        c = cotiza("1", "USD", "BO")  # referencia 15.03; costo QR 0.52
+        self.assertEqual(c.ruta("dolar_digital_qr").ahorro_banco_usd, D("14.51"))
+
     def test_referencia_del_banco_tradicional_no_cambia(self):
         self.assertEqual(cotiza("200", "USD", "BO").referencia_costo_usd, D("21"))
 

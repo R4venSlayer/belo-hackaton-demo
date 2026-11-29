@@ -12,8 +12,6 @@ import {
   Op,
   paths,
   Quote,
-  records,
-  remember,
   states,
   User,
 } from "./api";
@@ -77,15 +75,16 @@ export function Send({
   draft: MessageDraft | null;
 }) {
   const online = useOnline();
-  const oldId = new URLSearchParams(location.search).get("revisar"),
-    prev = records(user.id).find((x) => x.id === oldId);
+  const oldId = new URLSearchParams(location.search).get("revisar");
+  // Envío a recotizar (?revisar=<id>): sus datos salen de GET /api/envios/{id}.
+  const [prev, setPrev] = useState<Op | null>(null);
   const [countries, setCountries] = useState<Country[]>([]),
     [book, setBook] = useState<Dest[]>([]),
     [country, setCountry] = useState(draft ? draft.datos.pais || "" : ""),
     [dest, setDest] = useState<Dest | null>(null);
   // Fase 1 (¿a quién?) y fase 2 (¿cuánto?) de la misma pantalla. La fase 3 es `quote`.
   const [phase, setPhase] = useState<"quien" | "cuanto">(
-    draft || prev || new URLSearchParams(location.search).get("destinatario")
+    draft || oldId || new URLSearchParams(location.search).get("destinatario")
       ? "cuanto"
       : "quien",
   );
@@ -97,7 +96,7 @@ export function Send({
     // Otras cuentas que cubren el envío cuando la elegida no alcanza (cotizadas por la API)
     [others, setOthers] = useState<{ moneda: string; quote: Quote }[]>([]);
   const [amount, setAmount] = useState(
-      draft ? amountInput(draft.datos.monto) : prev?.amount || "",
+      draft ? amountInput(draft.datos.monto) : "",
     ),
     [name, setName] = useState(draft?.datos.nombre || ""),
     [account, setAccount] = useState(draft?.datos.clave || ""),
@@ -115,9 +114,7 @@ export function Send({
       ? draft.datos.moneda === "USD" || !draft.datos.moneda
         ? "envia"
         : "recibe"
-      : prev?.modo === "recibe"
-        ? "recibe"
-        : "envia",
+      : "envia",
   );
   const [quote, setQuote] = useState<Quote | null>(null),
     [route, setRoute] = useState(""),
@@ -166,8 +163,9 @@ export function Send({
       api<{ cuentas: { moneda: string; saldo: number }[] }>("/me/saldo").catch(
         () => sinSaldo,
       ),
+      oldId ? api<Op>("/envios/" + oldId).catch(() => null) : Promise.resolve(null),
     ])
-      .then(([c, d, h, s]) => {
+      .then(([c, d, h, s, anterior]) => {
         if (!live) return;
         setCountries(c.paises);
         setDecimales(c.monedas);
@@ -180,9 +178,16 @@ export function Send({
         setAccounts(s.cuentas);
         // Borrador del asistente: si trae moneda_pago de una cuenta propia, se preselecciona; si no, USD.
         setOrigin(origenInicial(s.cuentas, draft?.datos.moneda_pago));
+        if (anterior) {
+          // Recotizar: mismo destinatario, misma cuenta de origen y mismo monto enviado.
+          setPrev(anterior);
+          setOrigin(anterior.resumen.moneda_origen || "USD");
+          setMode("envia");
+          setAmount(amountInput(anterior.resumen.monto_origen ?? anterior.resumen.monto_usd));
+        }
         const wanted =
           draft?.destinatario_id ||
-          prev?.dest ||
+          anterior?.resumen.destinatario_id ||
           new URLSearchParams(location.search).get("destinatario");
         const initial = d.destinatarios.find((x) => x.id === wanted);
         if (initial) {
@@ -199,7 +204,7 @@ export function Send({
     return () => {
       live = false;
     };
-  }, [retry, prev?.dest, draft?.destinatario_id]);
+  }, [retry, oldId, draft?.destinatario_id]);
   const currency =
     countries.find((p) => p.codigo === country)?.moneda_local || "—";
   const selectedDest = book.find((d) => d.id === selected),
@@ -346,17 +351,6 @@ export function Send({
           pego_cuenta: pasted && created.current === dest.id,
           cambios_pestana: tabs.current },
         clave_idempotencia: key.current,
-      });
-      remember(user.id, {
-        id: op.operacion_id,
-        key: key.current,
-        date: new Date().toISOString(),
-        amount,
-        modo: mode,
-        dest: dest.id,
-        requested: quote.rutas.find((r) => r.ruta === route)?.monto_destino,
-        old: quote.monto_usd,
-        oldFee: quote.rutas.find((r) => r.ruta === route)?.comision_usd,
       });
       go("/envios/" + op.operacion_id, true);
     } catch (e) {
@@ -730,10 +724,18 @@ export function Send({
               {prev && (
                 <p className="info">
                   Cotización actualizada. Antes:{" "}
-                  {prev.old !== undefined ? money(prev.old, "USD") : "—"} más{" "}
-                  {money(prev.oldFee || 0, "USD")} de comisión. Ahora:{" "}
-                  {money(quote.monto_usd, "USD")} más{" "}
-                  {chosen ? money(chosen.comision_usd, "USD") : "—"}.
+                  {money(
+                    prev.resumen.debito_origen ?? prev.resumen.total_debitado_usd,
+                    prev.resumen.moneda_origen || "USD",
+                  )}{" "}
+                  en total. Ahora:{" "}
+                  {chosen
+                    ? money(
+                        chosen.debito_origen ?? chosen.total_debitado_usd,
+                        quote.moneda_origen || "USD",
+                      )
+                    : "—"}
+                  .
                 </p>
               )}
               {quote.rutas.map((r) => (
@@ -794,19 +796,10 @@ export function Send({
               />
               {chosen && quote.referencia_banco_tradicional && (
                 <p className="savings">
-                  {quote.referencia_banco_tradicional.costo_usd >
-                  (chosen.costo_total_usd ?? chosen.comision_usd) ? (
+                  {(chosen.ahorro_banco_usd ?? 0) > 0 ? (
                     <>
                       <strong>
-                        Ahorras{" "}
-                        {money(
-                          Math.round(
-                            (quote.referencia_banco_tradicional.costo_usd -
-                              (chosen.costo_total_usd ?? chosen.comision_usd)) *
-                              100,
-                          ) / 100,
-                          "USD",
-                        )}
+                        Ahorras {money(chosen.ahorro_banco_usd, "USD")}
                       </strong>{" "}
                       frente a una transferencia bancaria internacional
                     </>
@@ -963,8 +956,7 @@ export function Tracking({ id, user }: { id: string; user: User }) {
     [outcome, setOutcome] = useState("");
   const lock = useRef(false),
     partKey = useRef(crypto.randomUUID()),
-    confirmKey = useRef(crypto.randomUUID()),
-    rec = records(user.id).find((x) => x.id === id);
+    confirmKey = useRef(crypto.randomUUID());
   async function refresh() {
     const [o, d] = await Promise.all([
       api<Op>("/envios/" + id),
@@ -989,7 +981,7 @@ export function Tracking({ id, user }: { id: string; user: User }) {
           action === "confirmar"
             ? {
                 clave_idempotencia:
-                  rec?.key || op?.clave_idempotencia || confirmKey.current,
+                  op?.clave_idempotencia || confirmKey.current,
               }
             : action === "proposito"
               ? { proposito: purpose }
@@ -1067,9 +1059,9 @@ export function Tracking({ id, user }: { id: string; user: User }) {
   }
   const stale =
     expired ||
-    (rec &&
-      op?.estado === "pendiente" &&
-      now - Date.parse(rec.date) >= 30 * 60 * 1000);
+    (op?.estado === "pendiente" &&
+      Boolean(op.vence_en) &&
+      now >= Date.parse(op.vence_en as string));
   async function partial(amount?: number) {
     if (lock.current || !op?.riesgo) return;
     const value =
@@ -1114,7 +1106,7 @@ export function Tracking({ id, user }: { id: string; user: User }) {
     }
   }
   async function requote() {
-    if (!rec || lock.current) return;
+    if (lock.current) return;
     lock.current = true;
     setBusy(true);
     setError("");
@@ -1174,18 +1166,6 @@ export function Tracking({ id, user }: { id: string; user: User }) {
             <h2 className="big">
               {money(op.resumen.monto_destino, op.resumen.moneda_destino)}
             </h2>
-            {pending &&
-              rec?.requested !== undefined &&
-              Math.abs(rec.requested - op.resumen.monto_destino) >
-                Math.max(0.25, Math.abs(rec.requested) * 0.005) && (
-                <p className="info">
-                  Pediste {money(rec.requested, op.resumen.moneda_destino)}. Al
-                  evaluar el envío, el proveedor actualizó el monto que recibirá{" "}
-                  {dest?.nombre || "el destinatario"} a{" "}
-                  {money(op.resumen.monto_destino, op.resumen.moneda_destino)}.
-                  Revisa este importe antes de confirmar.
-                </p>
-              )}
 
             {op.estado === "cancelada" && (
               <div className="protected">
@@ -1400,13 +1380,8 @@ export function Tracking({ id, user }: { id: string; user: User }) {
                   <Icon name="copiar" size={18} />
                 </button>
               </div>
-              {pending && rec && (
-                <Line
-                  name="Confirmar antes de"
-                  value={time(
-                    new Date(Date.parse(rec.date) + 1800000).toISOString(),
-                  )}
-                />
+              {pending && op.vence_en && (
+                <Line name="Confirmar antes de" value={time(op.vence_en)} />
               )}
             </div>
             {op.estado === "fallida" && (

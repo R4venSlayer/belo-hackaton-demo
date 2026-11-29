@@ -153,6 +153,7 @@ export type Route = {
   comision_origen?: number;
   debito_origen?: number;
   costo_total_usd?: number;
+  ahorro_banco_usd?: number; // referencia del banco − costo total, calculado en el backend
 };
 export type Quote = {
   monto_usd: number;
@@ -179,6 +180,8 @@ export type Op = {
   clave_idempotencia?: string;
   disponible_desde?: string;
   completada_en?: string;
+  creado_en?: string; // §7.9: cuándo se cotizó
+  vence_en?: string; // §7.9: solo en pendiente (creado_en + 30 min)
   riesgo: null | {
     pedir_proposito: boolean;
     nivel: string;
@@ -204,31 +207,15 @@ export type Op = {
     costo_total_usd?: number;
   };
 };
-export type RecordInfo = {
-  id: string;
-  key: string;
-  date: string;
-  amount: string;
-  dest: string;
-  old?: number;
-  oldFee?: number;
-  requested?: number;
-  modo?: string;
-};
-export function records(user: string): RecordInfo[] {
+// Sin localStorage para envíos ni montos: el historial, los pendientes y los pausados salen de la API.
+// Borra lo que versiones anteriores dejaron guardado en este navegador.
+export function limpiarAlmacenamientoAnterior() {
   try {
-    return JSON.parse(localStorage.getItem("mandale.envios." + user) || "[]");
+    for (const k of Object.keys(localStorage))
+      if (k === "mandale.ultimo" || k.startsWith("mandale.envios.")) localStorage.removeItem(k);
   } catch {
-    return [];
+    // Sin storage: no hay nada que limpiar.
   }
-}
-export function remember(user: string, rec: RecordInfo) {
-  localStorage.setItem(
-    "mandale.envios." + user,
-    JSON.stringify(
-      [rec, ...records(user).filter((x) => x.id !== rec.id)].slice(0, 50),
-    ),
-  );
 }
 // Formato regional en un solo módulo (montos, tasas, fechas). Se reexporta para no cambiar
 // los imports existentes.

@@ -46,9 +46,8 @@
 - **Cotización:** "Pagas 200.700,00 ARS · llegan 979,37 BOB · costo total 2,64 USD (comisión 0,50 USD + cambio
   2,14 USD)". Cada ruta muestra su `costo_total_usd`; el tipo de cambio es "1 ARS = 0,004897 BOB". El resumen lateral
   muestra débito, monto y comisión en la moneda de origen, más el costo total en USD.
-- **Ahorro frente al banco:** ahora resta `costo_total_usd` de la ruta (antes, solo la comisión). Ojo: esa resta la hace
-  el cliente, como ya la hacía antes; el contrato pide no hacer aritmética de dinero en la PWA. **Pregunta:** ¿se
-  agrega `ahorro_banco_usd` a la cotización (§7.2) para que la calcule el backend?
+- **Ahorro frente al banco:** lo calcula el backend (`ahorro_banco_usd` por ruta, §7.2); la PWA lo muestra sin restar
+  nada (resuelto en M6).
 - **No alcanza:** si `saldo_origen` < `debito_origen`, se avisa y se ofrecen primero las otras cuentas que sí cubren el
   envío. La PWA no calcula el débito: pide a la API la cotización desde cada otra cuenta (`modo: recibe`, mismo monto
   de destino) y compara `saldo_origen` con `debito_origen`. La recarga solo aparece con origen USD (la API devuelve
@@ -77,7 +76,58 @@
 - **Sin verificar en el navegador:** la pantalla con la sesión iniciada. El agente no tiene acceso a `DEMO_PASSWORD`;
   hace falta que alguien inicie sesión en el navegador para revisar el selector, la cotización y el aviso de saldo.
   El token sigue solo en memoria.
-- **Ya existía, fuera de M5 (pregunta):** la PWA guarda en `localStorage` referencias de envíos con montos
-  (`mandale.envios.<usuario>`, en `src/api.ts::remember`) y el último saldo y ahorro (`mandale.ultimo`, en
-  `src/ultimo.ts`). M5 no agrega nada a `localStorage`. ¿Se quitan esos dos para cumplir "no guardar montos ni envíos
-  en localStorage"?
+- **`localStorage`:** resuelto en M6 (ver abajo).
+
+## M6 de docs/PLAN_MULTIMONEDA.md: verificación (29-11-2026)
+
+### Preguntas resueltas antes de M6
+- **Ahorro frente al banco:** la cotización trae `ahorro_banco_usd` por ruta (contrato §7.2) = referencia del banco −
+  `costo_total_usd`, mínimo 0, calculado en el backend. La PWA lo muestra tal cual. `resumen.ahorro_banco_usd` del envío
+  usa la misma regla: 200 USD a Mamá → 17,50 USD (antes 20,50, que restaba solo la comisión). Las operaciones de la
+  semilla, sin snapshot, siguen restando solo la comisión.
+- **`localStorage`:** se quitaron `mandale.envios.<usuario>` y `mandale.ultimo` (se borró `src/ultimo.ts`). Al abrir la
+  app se borran esas claves si quedaron de antes (`limpiarAlmacenamientoAnterior`). Quedan solo la huella aleatoria del
+  dispositivo (`mandale.dispositivo`, regla R4) y el tema (`mandale-tema`): ninguna tiene montos ni envíos.
+  - Recotizar (`/enviar?revisar=<id>`) carga el envío anterior con `GET /api/envios/{id}`.
+  - Confirmar usa la `clave_idempotencia` del detalle.
+  - El vencimiento del pendiente y "Confirmar antes de" usan `vence_en`, un campo nuevo y opcional de §7.9 que da el
+    backend (`creado_en` + 30 min).
+  - Los pausados ya venían de `GET /api/envios?estado=pausada`.
+  - Se quitó el aviso "Pediste X, ahora llega Y": dependía del monto guardado en el navegador y de una resta en el
+    cliente. Con M2 y M3 la evaluación usa el mismo cálculo que la cotización.
+  - Sin red, la pantalla de inicio ya no muestra el último saldo conocido.
+
+### Pruebas (todas en verde)
+- Backend: 126 de 126, con crédito e inversiones. Incluye las 9 de cifras de la §12 y A1/A2, y los 2 casos de riesgo
+  de la §12 (puntaje 0 bajo; 85 alto). Nuevas: ahorro por ruta (dominio y API), y `creado_en`/`vence_en` en el detalle.
+- `db/`: 214 de 214. `verificar.py`: 6 de 6.
+- Frontend: 24 de 24; `tsc --noEmit` y `vite build` sin errores (en `node:22-alpine`).
+
+### Recorrido en el navegador (lo hace una persona con la sesión de Valeria)
+Antes de empezar, la base debe estar en su estado inicial: `sh db/herramientas/reiniciar_demo.sh`.
+1. Entrar como Valeria en `http://localhost`. Inicio: saldo USD 1.941,50 y ARS 1.629.400,00.
+2. **USD por defecto.** Enviar → Mamá → "Pagar desde": debe estar marcada la cuenta USD. Monto 200 → Continuar.
+   - Esperado: "Pagas 200,50 USD · llegan 1.371,12 BOB · costo total 3,50 USD (comisión 0,50 USD + cambio 3,00 USD)",
+     "1 USD = 6,8556 BOB" y "Ahorras 17,50 USD".
+   - Volver con "Editar datos", sin confirmar.
+3. **Cambiar de cuenta vuelve a cotizar.** Con la cotización a la vista, elegir la cuenta ARS. Debe cotizar de nuevo con
+   el mismo monto de destino (1.371,12 BOB) y mostrar el débito en ARS.
+4. **Desde ARS.** Nuevo envío → Mamá → "Pagar desde" ARS → "Envía ARS" → 200.000 → Continuar.
+   - Esperado: "Pagas 200.700,00 ARS · llegan 979,37 BOB · costo total 2,64 USD (comisión 0,50 + cambio 2,14)",
+     "1 ARS = 0,004897 BOB" y ninguna casilla de recarga.
+   - En el resumen lateral: "Te descontamos 200.700,00 ARS".
+5. Continuar a confirmación → confirmar (si pide el propósito, elegir "Familia").
+   - Esperado: en el seguimiento, "Te descontamos 200.700,00 ARS", "Equivale a 142,86 USD enviados" y "Costo total
+     2,64 USD".
+6. **Saldos.** Inicio: ARS 1.428.700,00 y USD 1.941,50 sin cambios.
+7. **Historial.** Actividad: el envío aparece como −200.700,00 ARS.
+8. **Mi dinero.** El "enviado" del mes suma 142,86 USD más que antes del envío.
+9. **No alcanza.** Nuevo envío → Mamá → ARS → 1.700.000 → Continuar.
+   - Esperado: "No te alcanza en tu cuenta ARS. Puedes pagar desde otra cuenta:" con un botón "Pagar desde USD (…)".
+   - Al tocarlo, la cotización pasa a USD con el mismo monto de destino. Sin confirmar.
+10. **Formato.** Un envío a Colombia o Chile muestra los pesos sin decimales (por ejemplo, 800.000 COP).
+11. **Sin localStorage.** En las herramientas del navegador (Application → Local Storage) solo deben quedar
+    `mandale.dispositivo` y `mandale-tema`. Después de "Salir", no queda ningún monto ni envío.
+12. **Recotizar.** Dejar un envío pendiente más de 30 minutos, o abrir uno vencido: debe aparecer "La cotización venció"
+    y "Actualizar cotización" debe abrir Enviar con el mismo destinatario, la misma cuenta y el mismo monto.
+13. Al terminar: `sh db/herramientas/reiniciar_demo.sh` para dejar la demo como al principio.
