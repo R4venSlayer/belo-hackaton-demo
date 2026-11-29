@@ -1,3 +1,4 @@
+import { Activity } from "./Activity";
 import { ClipboardAction, type MessageDraft } from "./ClipboardAction";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import {
@@ -257,40 +258,41 @@ type Alerta = {
 };
 function Home({
   user,
-  all,
   onDraft,
 }: {
   user: User;
-  all: boolean;
   onDraft: (draft: MessageDraft) => void;
 }) {
   const [rows, setRows] = useState<Row[]>([]),
     [balance, setBalance] = useState<number>(),
-    [cursor, setCursor] = useState<string | null>(null),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true),
     [retry, setRetry] = useState(0);
-  const nextLock = useRef(false);
-  // §7.10 (D3): los envíos en pausa no son movimientos; se avisan aparte en el inicio.
   const [paused, setPaused] = useState<
-    { id: string; destinatario: { alias: string } | null; monto_origen: number; moneda_origen: string }[]
+    {
+      id: string;
+      destinatario: { alias: string } | null;
+      monto_origen: number;
+      moneda_origen: string;
+    }[]
   >([]);
-  const [cuentas, setCuentas] = useState<{ moneda: string; saldo: number }[]>(
-    [],
-  );
+  const [cuentas, setCuentas] = useState<
+    { moneda: string; saldo: number }[]
+  >([]);
   const [tasa, setTasa] = useState<[string, number] | null>(null);
   const [resumen, setResumen] = useState<Mes | null>(null);
   const [destinos, setDestinos] = useState<Destino[]>([]);
   const [rendimiento, setRendimiento] = useState<Rendimiento | null>(null);
   const [alertas, setAlertas] = useState<Alerta[]>([]);
+
   useEffect(() => {
     api<{ resultados: typeof paused }>("/envios?estado=pausada")
       .then((r) => setPaused(r.resultados))
       .catch(() => setPaused([]));
   }, [user.id, retry]);
+
   // Las secciones del inicio cargan por separado: si falla una, las demás viven.
   useEffect(() => {
-    if (all) return;
     let live = true;
     Promise.all([
       api<Mes>("/me/resumen").catch(() => null),
@@ -309,41 +311,35 @@ function Home({
     return () => {
       live = false;
     };
-  }, [user.id, all, retry]);
-  async function page(c: string | null) {
-    const r = await api<{
-      movimientos: { id: string; fecha: string; contraparte: string }[];
-      siguiente_cursor: string | null;
-    }>(
-      "/me/movimientos?tipo=envio&limite=" +
-        (all ? 12 : 4) +
-        (c ? "&cursor=" + encodeURIComponent(c) : ""),
-    );
-    const list = await Promise.all(
-      r.movimientos.map(async (m) => ({
-        ...m,
-        nombre: m.contraparte,
-        op: await api<Op>("/envios/" + m.id),
-      })),
-    );
-    return { list, cursor: r.siguiente_cursor };
-  }
+  }, [user.id, retry]);
+
   useEffect(() => {
     let live = true;
     setLoading(true);
     setError("");
     (async () => {
-      const [s, p, d] = await Promise.all([
+      const [s, lista, d] = await Promise.all([
         api<{
           cuentas: { moneda: string; saldo: number }[];
           tasa_usada: Record<string, number>;
         }>("/me/saldo"),
-        page(null),
+        (async () => {
+          const r = await api<{
+            movimientos: { id: string; fecha: string; contraparte: string }[];
+          }>("/me/movimientos?tipo=envio&limite=4");
+          return Promise.all(
+            r.movimientos.map(async (m) => ({
+              ...m,
+              nombre: m.contraparte,
+              op: await api<Op>("/envios/" + m.id),
+            })),
+          );
+        })(),
         api<{ destinatarios: Dest[] }>("/destinatarios"),
       ]);
-      const more = await Promise.all(
+      const locales = await Promise.all(
         records(user.id)
-          .filter((x) => !p.list.some((y) => y.id === x.id))
+          .filter((x) => !lista.some((y) => y.id === x.id))
           .map(async (x) => {
             try {
               const op = await api<Op>("/envios/" + x.id);
@@ -368,11 +364,10 @@ function Home({
         const primeraTasa = Object.entries(s.tasa_usada || {})[0];
         if (primeraTasa) setTasa(primeraTasa as [string, number]);
         setRows(
-          [...more.filter((x): x is Row => !!x), ...p.list].sort(
+          [...locales.filter((x): x is Row => !!x), ...lista].sort(
             (a, b) => Date.parse(b.fecha) - Date.parse(a.fecha),
           ),
         );
-        setCursor(p.cursor);
       }
     })()
       .catch((e) => {
@@ -384,71 +379,47 @@ function Home({
     return () => {
       live = false;
     };
-  }, [user.id, all, retry]);
-  async function next() {
-    if (nextLock.current || !cursor) return;
-    nextLock.current = true;
-    setLoading(true);
-    try {
-      const p = await page(cursor);
-      setRows((old) => [
-        ...old,
-        ...p.list.filter((x) => !old.some((y) => y.id === x.id)),
-      ]);
-      setCursor(p.cursor);
-      setError("");
-    } catch (e) {
-      setError(message(e));
-    } finally {
-      setLoading(false);
-      nextLock.current = false;
-    }
-  }
+  }, [user.id, retry]);
+
   const pending = paused.length
     ? null
     : rows.find((x) => x.op.estado === "pendiente");
   return (
     <>
       <div className="heading">
-        <div className="kicker">{all ? "Movimientos" : "Mi billetera"}</div>
-        <h1>
-          {all
-            ? "Actividad"
-            : "Hola, " + user.nombre.split(" ")[0] + "."}
-        </h1>
+        <div className="kicker">Mi billetera</div>
+        <h1>Hola, {user.nombre.split(" ")[0]}.</h1>
       </div>
-      {!all && (
-        <section className="balance">
-          <div>
-            <span>Saldo disponible</span>
-            <h2 aria-live="polite" aria-atomic="true">
-              {balance === undefined ? (
-                <Sk className="skBalance" />
-              ) : (
-                money(balance, "USD")
-              )}
-            </h2>
-            <div className="balanceMeta">
-              {cuentas
-                .filter((c) => c.moneda !== "USD")
-                .map((c) => (
-                  <span key={c.moneda}>{money(c.saldo, c.moneda)}</span>
-                ))}
-              {tasa && (
-                <span>
-                  1 USD = {rate(tasa[1])} {tasa[0]}
-                </span>
-              )}
-            </div>
-            <div className="send-actions">
-              <button className="primary" onClick={() => go("/enviar")}>
-                Enviar dinero
-              </button>
-            </div>
+      <section className="balance">
+        <div>
+          <span>Saldo disponible</span>
+          <h2 aria-live="polite" aria-atomic="true">
+            {balance === undefined ? (
+              <Sk className="skBalance" />
+            ) : (
+              money(balance, "USD")
+            )}
+          </h2>
+          <div className="balanceMeta">
+            {cuentas
+              .filter((c) => c.moneda !== "USD")
+              .map((c) => (
+                <span key={c.moneda}>{money(c.saldo, c.moneda)}</span>
+              ))}
+            {tasa && (
+              <span>
+                1 USD = {rate(tasa[1])} {tasa[0]}
+              </span>
+            )}
           </div>
-          <Art />
-        </section>
-      )}
+          <div className="send-actions">
+            <button className="primary" onClick={() => go("/enviar")}>
+              Enviar dinero
+            </button>
+          </div>
+        </div>
+        <Art />
+      </section>
       {paused.length > 0 && (
         <button className="resume" onClick={() => go("/envios/" + paused[0].id)}>
           <Icon name="reloj" size={18} /> Tienes{" "}
@@ -466,13 +437,11 @@ function Home({
           <Icon name="reloj" size={18} /> Retomar envío a {pending.nombre}
         </button>
       )}
-      {!all && (
-        <div className="homeActions">
-          <ClipboardAction onDraft={onDraft} />
-          <button onClick={() => go("/enviar")}>Destinatarios</button>
-        </div>
-      )}
-      {!all && resumen && (
+      <div className="homeActions">
+        <ClipboardAction onDraft={onDraft} />
+        <button onClick={() => go("/enviar")}>Destinatarios</button>
+      </div>
+      {resumen && (
         <section className="panel homeSection">
           <div className="sectionTitle">
             <h2>Este mes</h2>
@@ -502,7 +471,7 @@ function Home({
           </div>
         </section>
       )}
-      {!all && destinos.length > 0 && (
+      {destinos.length > 0 && (
         <section className="panel homeSection">
           <div className="sectionTitle">
             <h2>A quién le mandaste</h2>
@@ -522,7 +491,7 @@ function Home({
           ))}
         </section>
       )}
-      {!all && rendimiento && rendimiento.guardado_usd > 0 && (
+      {rendimiento && rendimiento.guardado_usd > 0 && (
         <section className="panel homeSection">
           <div className="kicker">Ahorro</div>
           <h2 className="yieldTitle">
@@ -539,34 +508,27 @@ function Home({
           </button>
         </section>
       )}
-      {!all &&
-        alertas.map((a) => (
-          <div className="banner alert" key={a.comercio + a.mes} role="status">
-            <Icon name="alerta" size={18} />
-            <div>
-              <strong>Cobro duplicado</strong>
-              <p>
-                {a.comercio} te cobró {a.veces} veces {money(a.monto, "USD")} en{" "}
-                {mesLabel(a.mes, "short")}.
-              </p>
-            </div>
-            <button className="link" onClick={() => go("/analisis")}>
-              Ver movimientos
-            </button>
+      {alertas.map((a) => (
+        <div className="banner alert" key={a.comercio + a.mes} role="status">
+          <Icon name="alerta" size={18} />
+          <div>
+            <strong>Cobro duplicado</strong>
+            <p>
+              {a.comercio} te cobró {a.veces} veces {money(a.monto, "USD")} en{" "}
+              {mesLabel(a.mes, "short")}.
+            </p>
           </div>
-        ))}
+          <button className="link" onClick={() => go("/analisis")}>
+            Ver movimientos
+          </button>
+        </div>
+      ))}
       <section className="history" aria-busy={loading}>
         <div className="sectionTitle">
-          <h2>{all ? "Todo lo que se movió" : "Últimos envíos"}</h2>
-          {all ? (
-            <button className="link" onClick={() => go("/analisis")}>
-              Ver análisis
-            </button>
-          ) : (
-            <button className="link" onClick={() => go("/actividad")}>
-              Ver actividad
-            </button>
-          )}
+          <h2>Últimos envíos</h2>
+          <button className="link" onClick={() => go("/actividad")}>
+            Ver actividad
+          </button>
         </div>
         <Notice text={error} />
         {error && (
@@ -577,10 +539,10 @@ function Home({
             <span className="srOnly" role="status">
               Cargando tus envíos…
             </span>
-            <SkeletonRows n={all ? 6 : 3} />
+            <SkeletonRows n={3} />
           </>
         ) : (
-          (all ? rows : rows.slice(0, 3)).map((x) => (
+          rows.slice(0, 3).map((x) => (
             <button
               className="row"
               key={x.id}
@@ -608,28 +570,18 @@ function Home({
         {!loading && !error && !rows.length && (
           <div className="empty">
             <Icon name="enviar" size={28} />
-            <strong>
-              {all ? "Todavía no hay movimientos" : "Tu primer envío"}
-            </strong>
-            <p>
-              {all
-                ? "Cuando mandes o recibas dinero, lo ves acá."
-                : "Cuando mandes dinero, el envío aparece acá."}
-            </p>
+            <strong>Tu primer envío</strong>
+            <p>Cuando mandes dinero, el envío aparece acá.</p>
             <button className="primary" onClick={() => go("/enviar")}>
               Enviar dinero
             </button>
           </div>
         )}
-        {all && cursor && (
-          <button disabled={loading} onClick={next}>
-            Ver más envíos
-          </button>
-        )}
       </section>
     </>
   );
 }
+
 export default function App() {
   const [draft, setDraft] = useState<MessageDraft | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
@@ -792,6 +744,8 @@ export default function App() {
           <Entry done={identify} />
         ) : path === "/enviar" || (path === "/enviar/mensaje" && draft) ? (
           <Send key={path + location.search} user={user} draft={draft} />
+        ) : path === "/actividad" ? (
+          <Activity />
         ) : path === "/analisis" ? (
           <Money />
         ) : path === "/radar" ? (
@@ -802,9 +756,8 @@ export default function App() {
           <Tracking key={path} id={path.slice(8)} user={user} />
         ) : (
           <Home
-            key={path === "/actividad" ? "actividad" : "inicio"}
+            key="inicio"
             user={user}
-            all={path === "/actividad"}
             onDraft={(value) => {
               setDraft(value);
               go("/enviar/mensaje");

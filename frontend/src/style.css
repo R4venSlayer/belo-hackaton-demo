@@ -2328,3 +2328,106 @@ textarea {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   user-select: all;
 }
+
+/* Actividad: filtros, días y detalle en sheet */
+.filters {
+  display: flex;
+  gap: var(--e-2);
+  margin: 0 0 var(--e-3);
+  padding-bottom: var(--e-1);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.filters::-webkit-scrollbar {
+  display: none;
+}
+.filterChip {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 var(--e-4);
+  border: 1px solid var(--linea);
+  border-radius: var(--r-accion);
+  background: var(--superficie);
+  color: var(--tinta-900);
+  font-size: var(--t-body-s);
+  font-weight: 600;
+}
+.filterChip.on {
+  background: var(--tinta-900);
+  border-color: var(--tinta-900);
+  color: var(--papel);
+}
+.filterChip:hover:not(:disabled) {
+  background: var(--tinte-neutro);
+}
+.filterChip.on:hover:not(:disabled) {
+  background: var(--tinta-900);
+}
+.dayTitle {
+  margin: var(--e-4) 0 var(--e-1);
+  color: var(--tinta-600);
+  font-size: var(--t-label);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.activityRow .alertBadge {
+  color: var(--aviso);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.activityRow > svg {
+  flex-shrink: 0;
+  color: var(--tinta-400);
+}
+.sheet {
+  width: min(480px, 100%);
+  max-height: 90dvh;
+  margin: auto auto 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sheet) var(--r-sheet) 0 0;
+  background: var(--superficie);
+  color: var(--tinta-900);
+  box-shadow: var(--sombra-sheet);
+  overflow: auto;
+}
+.sheet::backdrop {
+  background: rgb(20 18 14 / 0.45);
+}
+.sheet > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--e-3);
+  padding: var(--e-5);
+  border-bottom: 1px solid var(--linea);
+  background: var(--superficie);
+}
+.sheet > header h2 {
+  margin: var(--e-1) 0 0;
+  font-family: var(--fuente-display);
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+.sheetBody {
+  padding: var(--e-5);
+}
+.sheetBody .primary {
+  width: 100%;
+  margin-top: var(--e-4);
+}
+.filters {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+.activityRow .value {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.activityRow .value strong {
+  white-space: nowrap;
+}
+.activityRow .recipient {
+  min-width: 0;
+}
