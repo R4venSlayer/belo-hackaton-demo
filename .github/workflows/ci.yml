@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Frontend · tests y build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - run: npm run build
+
+  backend:
+    name: Backend · 48 pruebas
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: mandale
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 10s
+          --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      # XGBoost necesita OpenMP; el artefacto del modelo no se versiona (solo reglas en CI).
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgomp1
+      - run: pip install -r backend/requirements.txt
+      - name: Pruebas de las apps
+        working-directory: backend
+        env:
+          DJANGO_SECRET_KEY: ci-only-secret-key
+          JWT_SIGNING_KEY: ci-only-jwt-signing-key
+          DJANGO_DEBUG: "false"
+          DJANGO_ALLOWED_HOSTS: localhost,testserver
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/mandale
+          DATABASE_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/mandale
+          POSTGRES_APP_PASSWORD: ci-app-password
+          DEMO_PASSWORD: ci-demo-password
+          SERVICE_KEY: ci-service-key-0123456789abcdef
+          TELEGRAM_TOKEN: ""
+          GEMINI_API_KEY: ""
+          INTEGRACIONES_OFFLINE: "true"
+          SEMILLA_PATH: ${{ github.workspace }}/ml/data/semilla
+          MODELO_PATH: ${{ github.workspace }}/ml/artefactos/riesgo.joblib
+          LOG_LEVEL: WARNING
+        run: python manage.py test apps --noinput
