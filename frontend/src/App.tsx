@@ -24,6 +24,7 @@ import { Money } from "./Money";
 import { Safety } from "./Safety";
 import { Settings } from "./Settings";
 import { Sk, SkeletonRows } from "./Skeleton";
+import { aplicarTema, temaGuardado, type Tema } from "./tema";
 import { useOnline } from "./useOnline";
 import { Send, Tracking } from "./Transfer";
 import "./tokens.css";
@@ -444,7 +445,9 @@ function Home({
       {resumen && (
         <section className="panel homeSection">
           <div className="sectionTitle">
-            <h2>Este mes</h2>
+            <h2>
+              Este mes <span className="sectionMeta">· USD</span>
+            </h2>
             <button className="link" onClick={() => go("/analisis")}>
               Ver análisis
             </button>
@@ -455,18 +458,18 @@ function Home({
               <strong>{money(resumen.recibido, "")}</strong>
               <small>
                 {resumen.n_recibidos}{" "}
-                {resumen.n_recibidos === 1 ? "ingreso" : "ingresos"} · USD
+                {resumen.n_recibidos === 1 ? "ingreso" : "ingresos"}
               </small>
             </div>
             <div>
               <span>Enviaste</span>
               <strong>{money(resumen.enviado, "")}</strong>
-              <small>{resumen.n_envios} envíos · USD</small>
+              <small>{resumen.n_envios} envíos</small>
             </div>
             <div>
               <span>Gastaste</span>
               <strong>{money(resumen.gastado, "")}</strong>
-              <small>{resumen.n_gastos} gastos · USD</small>
+              <small>{resumen.n_gastos} gastos</small>
             </div>
           </div>
         </section>
@@ -587,6 +590,7 @@ export default function App() {
   const [chatOpen, setChatOpen] = useState(false);
   const online = useOnline();
   const [lastSeen, setLastSeen] = useState(() => new Date());
+  const [tema, setTema] = useState<Tema>(() => temaGuardado());
   const chatButton = useRef<HTMLButtonElement>(null);
   const wasChatOpen = useRef(false);
   const [path, setPath] = useState(() => {
@@ -661,6 +665,19 @@ export default function App() {
   useEffect(() => {
     if (online) setLastSeen(new Date());
   }, [online]);
+  useEffect(() => {
+    aplicarTema(tema);
+    try {
+      localStorage.setItem("mandale-tema", tema);
+    } catch {
+      // Sin persistencia: el tema igual se aplica en esta sesión.
+    }
+    if (tema !== "auto") return;
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const cambio = () => aplicarTema("auto");
+    media.addEventListener("change", cambio);
+    return () => media.removeEventListener("change", cambio);
+  }, [tema]);
   // El envío es un flujo de atención completa: sin tab bar ni asistente.
   const sendFlow = path.startsWith("/enviar") || path.startsWith("/envio");
   // El asistente es un panel del shell, no un FAB que tape contenido: se cierra al cambiar de pantalla.
@@ -751,7 +768,12 @@ export default function App() {
         ) : path === "/radar" ? (
           <Safety />
         ) : path === "/perfil" ? (
-          <Settings user={user} onExit={() => void exit()} />
+          <Settings
+            user={user}
+            onExit={() => void exit()}
+            tema={tema}
+            onTema={setTema}
+          />
         ) : path.startsWith("/envios/") || path.startsWith("/envio/") ? (
           <Tracking key={path} id={path.slice(8)} user={user} />
         ) : (

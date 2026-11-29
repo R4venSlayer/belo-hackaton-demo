@@ -2540,3 +2540,41 @@ textarea {
 .verdict.sin_senales .riskDot {
   background: var(--positivo);
 }
+
+/* Modo oscuro: superficies y contrastes que los tokens no resuelven solos */
+.segmented.tres {
+  grid-template-columns: repeat(3, 1fr);
+}
+[data-tema="oscuro"] .primary,
+[data-tema="oscuro"] .bubble.me,
+[data-tema="oscuro"] .balance .primary,
+[data-tema="oscuro"] .paste-dialog .primary {
+  color: #14120e;
+}
+[data-tema="oscuro"] .balance,
+[data-tema="oscuro"] .entryHero {
+  background: #0f0d0a;
+  color: var(--tinta-900);
+}
+[data-tema="oscuro"] .balance span,
+[data-tema="oscuro"] .balanceMeta,
+[data-tema="oscuro"] .balanceMeta span {
+  color: #cfc3b2;
+}
+[data-tema="oscuro"] .balance h2,
+[data-tema="oscuro"] .entryHero h1 {
+  color: var(--tinta-900);
+}
+[data-tema="oscuro"] .segmented button.on {
+  background: var(--tinta-900);
+  color: var(--papel);
+}
+[data-tema="oscuro"] input,
+[data-tema="oscuro"] select,
+[data-tema="oscuro"] textarea {
+  color-scheme: dark;
+}
+[data-tema="oscuro"] .sheet::backdrop,
+[data-tema="oscuro"] .paste-dialog::backdrop {
+  background: rgb(0 0 0 / 0.6);
+}

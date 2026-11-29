@@ -2,12 +2,23 @@ import { FormEvent, useEffect, useState } from "react";
 import { api, date, message, User } from "./api";
 import { Notice } from "./App";
 import { countryName, time } from "./formato";
+import type { Tema } from "./tema";
 
 // §5.8 preferencias y §8.1, 8.2, 8.4 vinculación de Telegram.
 type Prefs = { ocultar_montos_telegram: boolean; umbral_alerta_usd: number | null; idioma: string };
 type Link = { vinculado: boolean; desde: string | null };
 
-export function Settings({ user, onExit }: { user: User; onExit: () => void }) {
+export function Settings({
+  user,
+  onExit,
+  tema,
+  onTema,
+}: {
+  user: User;
+  onExit: () => void;
+  tema: Tema;
+  onTema: (t: Tema) => void;
+}) {
   const [prefs, setPrefs] = useState<Prefs>(),
     [limit, setLimit] = useState(""),
     [tg, setTg] = useState<Link>(),
@@ -173,6 +184,33 @@ export function Settings({ user, onExit }: { user: User; onExit: () => void }) {
               )}
             </>
           )}
+        </section>
+        <section className="panel">
+          <h2>Tema</h2>
+          <div
+            className="segmented tres"
+            role="group"
+            aria-label="Tema de la app"
+          >
+            {(
+              [
+                ["auto", "Auto"],
+                ["claro", "Claro"],
+                ["oscuro", "Oscuro"],
+              ] as [Tema, string][]
+            ).map(([valor, label]) => (
+              <button
+                key={valor}
+                type="button"
+                className={tema === valor ? "on" : ""}
+                aria-pressed={tema === valor}
+                onClick={() => onTema(valor)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <small>Auto sigue el tema del teléfono.</small>
         </section>
         <section className="panel">
           <h2>Preferencias</h2>
