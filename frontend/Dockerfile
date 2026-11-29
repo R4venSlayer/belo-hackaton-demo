@@ -12,6 +12,9 @@ ENV VITE_API_URL=$VITE_API_URL
 # Vacío = la pantalla de acceso no muestra ninguna contraseña.
 ARG VITE_DEMO_PASSWORD=
 ENV VITE_DEMO_PASSWORD=$VITE_DEMO_PASSWORD
+# Dispositivo fijo de la demo, ya sembrado como confiable en la base.
+ARG VITE_DISPOSITIVO_DEMO=
+ENV VITE_DISPOSITIVO_DEMO=$VITE_DISPOSITIVO_DEMO
 RUN npm run build
 
 # Etapa 2: servir con Caddy

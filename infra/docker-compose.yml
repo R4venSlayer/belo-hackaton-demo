@@ -70,6 +70,7 @@ services:
       args:
         # Pista de acceso para el jurado; infra/desplegar.sh la toma de env/app.env.
         VITE_DEMO_PASSWORD: ${VITE_DEMO_PASSWORD:-}
+        VITE_DISPOSITIVO_DEMO: ${VITE_DISPOSITIVO_DEMO:-}
     environment:
       - DOMINIO=${DOMINIO:-:80}   # sin secretos; se toma de infra/.env
     ports:

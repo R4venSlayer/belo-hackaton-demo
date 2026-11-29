@@ -11,7 +11,11 @@ if [ -z "$DEMO_PASSWORD" ]; then
   exit 1
 fi
 
+# UUID fijo del dispositivo de demo; su hash está sembrado como confiable.
+DEMO_DEVICE_ID="${DEMO_DEVICE_ID:-f47ac10b-58cc-4372-a567-0e02b2c3d479}"
+
 VITE_DEMO_PASSWORD="$DEMO_PASSWORD" \
+VITE_DISPOSITIVO_DEMO="$DEMO_DEVICE_ID" \
   docker compose -f docker-compose.yml -f compose.local.yml build web
 docker compose -f docker-compose.yml -f compose.local.yml up -d web app
 
