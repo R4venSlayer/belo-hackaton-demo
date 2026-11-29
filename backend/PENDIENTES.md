@@ -102,3 +102,73 @@ Implementado en `apps/inversiones` (contrato §14) y en el comando `publicar_val
 - **Pendiente**: un débito automático sin saldo solo queda en el log. Falta avisarle a la persona por Telegram, con un tipo de notificación nuevo que hay que documentar primero (D8).
 - **Pendiente**: el contenedor `scheduler` usa el `entrypoint.sh` de `app`, que también aplica los scripts de la base al arrancar. Es idempotente, pero repite el trabajo de `app`.
 - **Pendiente**: avanzar el reloj deja en la base los valores cuota y los estados de esas fechas. Para volver atrás hay que restaurar la semilla con `db/herramientas/reiniciar_demo.sh`.
+## Fase 1 del plan de ajustes (backend/PLAN.md §6)
+
+### Paso 1.1: cifras de la §12 y pruebas de A1 y A2 (28-11-2026)
+
+`apps/gestion/tests/test_cifras_valeria.py`. Montos comparados con `Decimal` (`json.loads(parse_float=Decimal)`).
+Suite completa: 54 pruebas, **51 pasan y 3 fallan** (las de A1 y A2, como se esperaba).
+
+| Prueba | Resultado | Causa |
+|---|---|---|
+| `test_saldo` (USD 1941.5 · ARS 1629400 · 3105.36) | ✅ Pasa | — |
+| `test_resumen_noviembre` (2400/2 · 400/2 · 610/9 · 1.0) | ✅ Pasa | — |
+| `test_por_destinatario_mama` (2200 · 11 · 5.5) | ✅ Pasa | — |
+| `test_gasto_por_categoria_noviembre` (1010 y sus 5 categorías) | ✅ Pasa | — |
+| `test_rendimiento` (500 · 574000 · 700000 · +21.95 %) | ✅ Pasa | — |
+| `test_alertas` (Música streaming, 11.99 × 2) | ✅ Pasa | — |
+| `test_a1_cotizar_no_registra_la_tasa_en_vivo_en_tasa_cambio` | ❌ Falla (2921 ≠ 2920) | `proveedor/tasas.py::_registrar` inserta la tasa en vivo de BOB (ExchangeRate-API) en `mandale.tasa_cambio` al cotizar a Mamá |
+| `test_a1_cotizar_en_pesos_no_cambia_saldo_ni_rendimiento` | ❌ Falla (total 2877.94 ≠ 3105.36) | Con el reloj en diciembre, la tasa ARS en vivo (~1.745) queda como la última fila y `v_tasa_vigente` (D1) la toma para el saldo y el rendimiento |
+| `test_a2_resumen_sin_mes_en_diciembre_devuelve_noviembre` | ❌ Falla (`2026-12`, todo en 0) | `gestion/views.py::mes_param` usa el mes del calendario cuando falta `mes` |
+
+**Lo que encontré al investigar A1** (precisa la descripción de `PLAN.md` §2):
+- Cotizar a **Mamá** (BOB) no cambia las cifras de la §12: solo guarda una fila de BOB, y Valeria no tiene cuenta en BOB.
+  Por eso la primera prueba de A1 mira `tasa_cambio` y no el saldo.
+- El saldo y el rendimiento cambian solo cuando se cotiza a un destinatario en **ARS** y la fila en vivo queda
+  **después** del último punto de la serie (30-11-2026). Hoy (28-11) la fila nueva queda antes del 30-11 y
+  `v_tasa_vigente` sigue en 1400; desde el 1-12 cualquier cotización en ARS rompe el 3105.36 y el +21.95 %. Por eso la
+  segunda prueba fija el reloj en el 5-12-2026.
+- `apps/proveedor/tests.py::test_tasa_en_vivo_se_registra_en_tasa_cambio` verifica hoy lo contrario de A1. En el
+  paso 1.2 hay que cambiarla para que verifique que la tasa en vivo **no** se guarda.
+- El mercado se simula parcheando `apps.proveedor.integraciones.mercado.obtener_json`. El resto de las
+  integraciones sigue con `INTEGRACIONES_OFFLINE=True`, así que no se llama a internet.
+
+### Paso 1.2: A1 resuelto, tasas de la demo deterministas (29-11-2026)
+
+- `apps/proveedor/tasas.py`: las tasas en vivo **ya no se escriben** en `mandale.tasa_cambio` (se borró `_registrar`);
+  quedan solo en la caché del proveedor. La tasa de la base es la última de la serie, sin `vigente_desde <= ahora`
+  (D1, misma regla que `v_tasa_vigente`).
+- Nueva variable `TASAS_EN_VIVO` (por defecto `false`, en `settings.py` y `infra/env/app.env.example`):
+  - con `false`, la cotización usa la tasa de la base y no consulta el mercado;
+  - con `true`, usa CriptoYa → ExchangeRate-API → base, y lo indica en `fuente_tasa` sin guardarla.
+- Márgenes sin cambios (`SPREAD_SIN_MERCADO`, `MARGEN`): van en M2 de `docs/PLAN_MULTIMONEDA.md`.
+
+| Prueba | Antes | Ahora |
+|---|---|---|
+| `gestion`: `test_a1_cotizar_no_registra_la_tasa_en_vivo_en_tasa_cambio` | ❌ | ✅ |
+| `gestion`: `test_a1_cotizar_en_pesos_no_cambia_saldo_ni_rendimiento` | ❌ | ✅ |
+| `proveedor`: `test_tasa_en_vivo_se_registra_en_tasa_cambio` → `test_tasa_en_vivo_no_se_guarda_en_tasa_cambio` | exigía guardar | ✅ exige no guardar |
+| `proveedor`: `test_sin_tasas_en_vivo_usa_la_ultima_de_la_base` (nueva: sin red y ARS 1400) | — | ✅ |
+| `gestion`: `test_a2_resumen_sin_mes_en_diciembre_devuelve_noviembre` | ❌ | ❌ (paso 1.3) |
+
+- Las dos pruebas de A1 ahora llevan `@override_settings(TASAS_EN_VIVO=True)`: el caso que protegen es cotizar con el
+  mercado en vivo. `test_si_criptoya_cae_usa_referencia` y `test_sin_red_usa_la_tasa_vigente_de_la_base` también,
+  porque prueban la cadena en vivo.
+- Suite: backend 59 pruebas, 58 pasan y 1 falla (A2, esperado); `db/` 186 en verde.
+
+### Paso 1.3: A2 resuelto, mes por defecto = último mes con movimientos (29-11-2026)
+
+- `db/consultas/consultas.sql`: consulta nueva `ultimo_mes_con_movimientos` (primer día del mes, en UTC, de la
+  operación completada más reciente; `NULL` si no hay). Sin cambios en tablas, columnas ni vistas.
+- `apps/gestion/views.py::mes_param(request, usuario_id)`: sin `mes`, usa esa consulta; si es `NULL`, el mes actual.
+  Con `mes` explícito, igual que antes. Aplica a `resumen` y `gasto-por-categoria`. `alertas` no usa `mes_param`
+  (devuelve todos los meses): sin cambios.
+- Contrato §5.2 (y una línea en §5.4): "por defecto, el último mes con movimientos de la persona".
+- Pruebas nuevas en `db/tests/test_vistas.py`: Valeria → 2026-11-01; sin operaciones completadas → `NULL`; las
+  pendientes no cuentan y el mes es el de UTC (1-12 02:00 UTC → diciembre).
+
+| Prueba | Antes | Ahora |
+|---|---|---|
+| `gestion`: `test_a2_resumen_sin_mes_en_diciembre_devuelve_noviembre` | ❌ (`2026-12`, todo en 0) | ✅ |
+
+- Suite: backend 59 de 59 en verde; `db/` 189 (186 + 3 nuevas) en verde. **Las 9 pruebas de la §12 y de A1/A2 pasan.**

@@ -201,3 +201,46 @@ docker compose --profile pruebas run --rm pruebas_db             # 179 pruebas d
 docker compose exec app python db/herramientas/verificar.py      # 6 chequeos de integridad
 curl http://localhost/api/salud                                  # {"ok":true}
 ```
+
+## 7. Envíos desde cualquier moneda (`docs/PLAN_MULTIMONEDA.md`): preguntas abiertas tras M0
+
+M0 (contrato) quedó hecho: campos opcionales de la sección 4 del plan en `docs/contratos_api.md` §3, §5.3 y §7.0 a §7.9,
+y DM1 a DM4 en `docs/DECISIONES.md` §5. La §12 del contrato no cambió. Antes de M1 conviene responder:
+
+1. **Nombres de los hitos.** El plan los llama B1 a B6 y no tiene M0; las instrucciones hablan de M0 a M6 (sin M5).
+   Para M0 se tomó "llevar la sección 4 del plan al contrato". ¿M1 = B1 (cálculo puro), M2 = B2, M3 = B3, M4 = B4 y
+   M6 = B6? ¿B5 (asistente y borrador) queda fuera o es otro hito?
+2. **Redondeo de `costo_total_usd` y `cambio_usd`.** El plan no lo dice; los casos de referencia muestran 2 decimales
+   (2,64; 3,50). ¿2 decimales, redondeo normal (mitad hacia arriba)?
+3. **¿De qué ruta es `costo_total_usd`?** En el contrato quedó a nivel de la respuesta, para la ruta recomendada (cada
+   ruta trae su `comision_origen` y `debito_origen`). ¿Se quiere también por ruta?
+4. **Campo existente `tasa`.** Hoy es la tasa neta del proveedor por USD. En el contrato quedó igual a
+   `tasa_aplicada` (con origen USD significa lo mismo). Con otro origen pasa a ser "por unidad de la moneda de
+   origen". ¿Correcto, o `tasa` debe quedar siempre por USD?
+5. **Dependencia de A1.** El plan exige la fase 1 de `backend/PLAN.md` (tasas desde la base) antes de B2. Hoy solo está
+   el paso 1.1 (pruebas); A1 y A2 siguen sin corregir. ¿Se hace la fase 1 antes de M2?
+6. **Cambio de cifra visible.** Con un solo margen de 1,5 %, 200 USD a Mamá pasan de 1.392 BOB (ejemplo anterior del
+   contrato) o 1.371,19 BOB (cálculo actual del backend, doble margen) a 1.371,12 BOB. Avisar al equipo de la PWA y del bot.
+
+### Respuestas (29-11-2026) — preguntas resueltas
+
+Fuente: `docs/PLAN_MULTIMONEDA.md` (versión con hitos M0 a M6; la versión B1 a B6 era un borrador que quedó en disco
+por error).
+
+1. ✅ **Hitos.** La versión correcta del plan tiene M0 a M6. Equivalencia con el borrador: B1 = **M2**, B2 + B3 = **M3**,
+   B4 se reemplaza por **M1** (la corrección de movimientos va en `v_movimiento`, en `db/`), B5 = **M4** (el asistente
+   sí entra), B6 = **M6**. **M5** es la PWA. M0 se interpretó bien, pero le faltan dos filas que el borrador no tenía:
+   §5.3 (en envíos, `monto` y `moneda` de la cuenta de origen, comisión incluida) y §9.3/§9.4 (`moneda_pago`,
+   opcional). Agregarlas antes de M1.
+2. ✅ **Redondeo.** `cambio_usd` a 2 decimales, mitad hacia arriba (`ROUND_HALF_UP`), y
+   `costo_total_usd = comision_usd + cambio_usd`, para que la suma coincida con lo que se muestra.
+3. ✅ **Por ruta: sí.** Cada ruta trae su `costo_total_usd` (con 200 USD: QR 3,50 y bancaria 7,00). El de primer nivel
+   se mantiene como el de la ruta recomendada, por compatibilidad.
+4. ✅ **`tasa` = `tasa_aplicada` es correcto:** unidades de la moneda destino por 1 unidad de la moneda de origen. Con
+   origen USD significa lo mismo que hoy. Dejarlo escrito en el contrato §7.2.
+5. ✅ **Sí: primero la fase 1** de `backend/PLAN.md` (pasos 1.2 a 1.4: A1, A2 y A3). Después, lo pendiente de M0, M1 y M2.
+6. ✅ **Aviso enviado al equipo** de la PWA y el bot: 200 USD a Mamá muestran 1.371,12 BOB cuando el backend aplique M2;
+   actualizar textos y pruebas con 1.392 o 1.371,19.
+
+Agregado a M3: `Usuario.cuenta()` hoy usa `get_or_create` y crea cuentas vacías al cotizar. Separarla en `cuenta()`
+(solo busca; `400 datos_invalidos` si no existe) y `cuenta_o_crear()` (solo para acreditar), con su prueba.

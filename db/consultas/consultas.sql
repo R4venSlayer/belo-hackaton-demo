@@ -171,3 +171,11 @@ WHERE usuario_id = %(usuario_id)s
   AND moneda_destino IN ('USD', 'USDT')
   AND moneda_origen = %(moneda_origen)s
   AND fecha >= %(desde)s;
+
+
+-- name: ultimo_mes_con_movimientos
+-- Mes por defecto de resumen y gasto por categoría (backend/PLAN.md, A2): primer día del mes, en UTC, de la
+-- operación completada más reciente de la persona. Sin operaciones completadas: NULL. Usa ix_operacion_usuario_fecha.
+SELECT date_trunc('month', MAX(fecha) AT TIME ZONE 'UTC')::date AS mes
+FROM mandale.operacion
+WHERE usuario_id = %(usuario_id)s AND estado = 'completada';

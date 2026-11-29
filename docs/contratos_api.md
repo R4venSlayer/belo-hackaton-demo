@@ -163,7 +163,7 @@ Formato único (lo produce el manejador de excepciones de DRF del proyecto):
 | 403 | `no_vinculado` | Chat de Telegram sin vincular |
 | 403 | `prohibido` | El recurso es de otro usuario o el bot intenta una operación |
 | 404 | `no_encontrado`, `usuario_no_existe` | |
-| 409 | `saldo_insuficiente` | No alcanza el saldo y no se pidió recarga (o la recarga tampoco alcanza) |
+| 409 | `saldo_insuficiente` | No alcanza el saldo y no se pidió recarga (o la recarga tampoco alcanza). `detalles.faltan_usd` siempre; además `detalles.faltan` y `detalles.moneda` con lo que falta en la moneda de la cuenta de origen (opcionales, ver 7.0) |
 | 409 | `falta_proposito` | Riesgo medio: se intenta confirmar sin responder el propósito |
 | 409 | `en_pausa` | Riesgo alto: se intenta confirmar antes de `disponible_desde` |
 | 409 | `estado_invalido` | Acción no permitida en el estado actual (ej. confirmar algo cancelado) |
@@ -204,7 +204,7 @@ Todos cuentan **solo operaciones `completada`**, salvo que se indique.
 `saldo_usd` usa la tasa vigente (`v_tasa_vigente`). `total_usd` = suma de `saldo_usd`.
 
 ### 5.2 `GET /api/me/resumen?mes=2026-11`
-`mes` opcional; por defecto, el mes actual.
+`mes` opcional; por defecto, el último mes con movimientos de la persona (el de su operación completada más reciente, en UTC; si no tiene ninguna, el mes actual). Así la pantalla no sale vacía al empezar un mes.
 ```json
 {"mes": "2026-11", "recibido": 2400.0, "n_recibidos": 2,
  "enviado": 400.0, "n_envios": 2, "gastado": 610.0, "n_gastos": 9,
@@ -239,6 +239,7 @@ Parámetros: `desde`, `hasta` (fechas ISO), `tipo`, `categoria`, `limite`, `curs
   una recarga o conversión con su operación principal. Esta ampliación es aditiva (§0).
 - `monto_usd` y `monto` **con signo**: positivo entra, negativo sale. En envíos incluye la comisión (lo que salió del saldo).
 - `alerta`: `cobro_duplicado` o `null`.
+- **En envíos, `monto` y `moneda` son los de la cuenta de origen (7.0), comisión incluida:** lo que salió de esa cuenta. 200000 ARS a Mamá con comisión de 0,50 USD → `monto` −200700, `moneda` `ARS`. `monto_usd` sigue siendo el equivalente en USD (−143.357143). Los envíos desde USD no cambian (−200.5 USD).
 - Las conversiones aparecen como una sola fila con `monto` en la moneda de destino y `descripcion` "Conversión ARS → USD".
 
 ### 5.4 `GET /api/me/gasto-por-categoria?mes=2026-11`
@@ -249,6 +250,7 @@ Parámetros: `desde`, `hasta` (fechas ISO), `tipo`, `categoria`, `limite`, `curs
                 {"categoria": "suscripciones", "total": 54.0}]}
 ```
 Incluye envíos (sin comisión) y gastos; no incluye conversiones ni recargas.
+`mes` opcional; por defecto, el último mes con movimientos de la persona (igual que 5.2).
 
 ### 5.5 `GET /api/me/por-destinatario?anio=2026`
 Parámetro opcional `destinatario` (nombre como lo guardó la persona, sin distinguir mayúsculas, o UUID).
@@ -335,6 +337,37 @@ suma R4 y pide la confirmación extra. Respuesta: `{"id": "…", "confiable": fa
 
 ## 7. Módulo 2: envío seguro
 
+### 7.0 Moneda de origen y cálculo (`docs/PLAN_MULTIMONEDA.md`, DM1 a DM4)
+
+La persona puede pagar desde cualquiera de sus cuentas con el campo **opcional** `moneda_origen`. **Sin `moneda_origen`, el
+origen es USD y todo funciona como antes.** Las tasas salen de `v_tasa_vigente` (unidades por 1 USD; USD = 1) y todo se
+calcula con `Decimal`:
+
+```
+tasa_mercado    = tasa_destino / tasa_origen
+tasa_aplicada   = tasa_mercado × (1 − 0,015)   si origen ≠ destino;  tasa_mercado si son iguales (DM4)
+monto_destino   = monto_origen × tasa_aplicada        a los decimales de la moneda destino
+monto_usd       = monto_origen / tasa_origen          6 decimales
+comision_origen = comision_usd × tasa_origen          a los decimales de la moneda origen (DM2)
+debito_origen   = monto_origen + comision_origen
+cambio_usd      = monto_usd × (1 − tasa_aplicada / tasa_mercado)   2 decimales, mitad hacia arriba (ROUND_HALF_UP)
+costo_total_usd = comision_usd + cambio_usd                         2 decimales; suma exacta de lo que se muestra
+```
+- El margen se aplica **una sola vez**. `monto_destino` se calcula con la tasa sin redondear; `tasa_aplicada` se informa
+  con 6 decimales solo como referencia.
+- Modo `recibe`: `monto_origen = monto_destino / tasa_aplicada`, redondeado **hacia arriba** a los decimales de la moneda origen.
+- El destinatario recibe en la moneda de su país (DM3). La recarga solo existe con origen USD (DM1).
+- El riesgo, el resumen y el gasto por destinatario siguen usando `monto_usd`.
+
+| Caso (ruta QR, comisión 0,50 USD) | Paga | Llega | Débito | `monto_usd` | `costo_total_usd` |
+|---|---|---|---|---|---|
+| USD → BOB, 200 USD | 200 USD | 1371.12 BOB | 200.50 USD | 200.000000 | 3.50 |
+| ARS → BOB, 200000 ARS | 200000 ARS | 979.37 BOB | 200700 ARS | 142.857143 | 2.64 |
+| ARS → ARS, 100000 ARS | 100000 ARS | 100000 ARS | 100700 ARS | 71.428571 | 0.50 |
+| COP → BOB, 800000 COP | 800000 COP | 1371.12 BOB | 802000 COP | 200.000000 | 3.50 |
+
+Tasas de los casos: ARS 1400, BOB 6.96, COP 4000.
+
 ### 7.1 Flujo y estados
 
 ```
@@ -367,22 +400,32 @@ Una operación `pendiente` que no se confirma en 30 minutos se considera vencida
 No crea nada. Calcula rutas, costos y si hace falta recargar.
 ```json
 // entrada
-{"destinatario_id": "…", "monto": 200, "modo": "envia"}
-// "modo": "envia" = monto en USD que sale; "recibe" = monto en la moneda del destinatario
+{"destinatario_id": "…", "monto": 200, "modo": "envia", "moneda_origen": "USD"}
+// "modo": "envia" = monto que sale, en la moneda de origen; "recibe" = monto en la moneda del destinatario
+// "moneda_origen" (opcional, por defecto "USD"): cuenta desde la que se paga. Si la persona no tiene esa cuenta: 400 datos_invalidos
 
-// salida 200
-{"monto_usd": 200.0, "moneda_destino": "BOB", "tasa": 6.96,
+// salida 200 (200 USD a Mamá; BOB 6.96)
+{"monto_usd": 200.0, "moneda_destino": "BOB", "tasa": 6.8556,
+ "moneda_origen": "USD", "tasa_mercado": 6.96, "tasa_aplicada": 6.8556,
+ "costo_total_usd": {"total": 3.5, "comision_usd": 0.5, "cambio_usd": 3.0},
  "rutas": [
-   {"ruta": "dolar_digital_qr", "comision_usd": 0.5, "monto_destino": 1392.0,
-    "total_debitado_usd": 200.5, "llega_en": "minutos", "recomendada": true},
-   {"ruta": "transferencia_bancaria", "comision_usd": 4.0, "monto_destino": 1392.0,
-    "total_debitado_usd": 204.0, "llega_en": "1 día", "recomendada": false}],
- "saldo_usd": 120.4,
+   {"ruta": "dolar_digital_qr", "comision_usd": 0.5, "monto_destino": 1371.12, "llega_en": "minutos", "recomendada": true,
+    "total_debitado_usd": 200.5, "comision_origen": 0.5, "debito_origen": 200.5, "costo_total_usd": 3.5},
+   {"ruta": "transferencia_bancaria", "comision_usd": 4.0, "monto_destino": 1371.12, "llega_en": "1 día", "recomendada": false,
+    "total_debitado_usd": 204.0, "comision_origen": 4.0, "debito_origen": 204.0, "costo_total_usd": 7.0}],
+ "saldo_usd": 120.4, "saldo_origen": 120.4,
  "recarga": {"necesaria": true, "usd": 80.1, "desde_moneda": "ARS", "monto_local": 112140.0, "tasa": 1400.0},
  "referencia_banco_tradicional": {"costo_usd": 21.0, "llega_en": "2 a 3 días", "supuesto": true}}
 ```
 - Rutas y comisiones salen del proveedor simulado (capa adaptadora). `referencia_banco_tradicional` es un supuesto del prototipo.
-- `recarga.usd` = lo que falta para cubrir monto + comisión de la ruta recomendada.
+- `total_debitado_usd` (por ruta) = `monto_usd + comision_usd`, el débito expresado en USD. Con origen USD es igual a
+  `debito_origen`; con otro origen, `debito_origen` es lo que sale de la cuenta (en su moneda).
+- `tasa` (campo existente) = `tasa_aplicada`: unidades de la moneda destino por cada unidad de la moneda de origen, ya con el margen.
+- **Campos nuevos, todos opcionales** (7.0): `moneda_origen`, `tasa_mercado`, `tasa_aplicada`, `costo_total_usd` (con su
+  desglose `comision_usd` y `cambio_usd`, para la ruta recomendada), `saldo_origen` (saldo de la cuenta de origen) y, por
+  ruta, `comision_origen` y `debito_origen` en la moneda de origen.
+- `recarga.usd` = lo que falta para cubrir monto + comisión de la ruta recomendada. Solo con origen USD (DM1); con otro
+  origen, `recarga.necesaria` es `false`.
 
 ### 7.3 `POST /api/envios/evaluar`
 Crea la operación en estado `pendiente` y su `evaluacion_riesgo`. No mueve plata.
@@ -408,6 +451,10 @@ Crea la operación en estado `pendiente` y su `evaluacion_riesgo`. No mueve plat
              "monto_destino": 2960.0, "moneda_destino": "PEN", "recarga_usd": 0.0},
  "clave_idempotencia": "5b6f…"}
 ```
+- **Campos nuevos opcionales** (7.0). Entrada: `moneda_origen` y `monto_origen` (monto en esa moneda); si llega solo
+  `monto_usd`, el origen es USD, como antes. La idempotencia compara también `moneda_origen`. En `resumen`:
+  `moneda_origen`, `monto_origen`, `debito_origen` y `costo_total_usd`. `monto_usd` sigue siendo el equivalente en USD
+  y es el que usa el motor de riesgo.
 - `senales` del frontend: `pego_cuenta` (evento de pegar en el campo de cuenta) y `cambios_pestana` (cambios de visibilidad desde que se abrió "Enviar").
 - `dispositivo` sale del encabezado `X-Dispositivo`.
 - `riesgo.opciones` según nivel: bajo → `["confirmar", "cancelar"]`; medio → `["responder_proposito", "cancelar"]`; alto → `["cancelar", "esperar", "parcial"]`.
@@ -437,6 +484,9 @@ Ejecuta el envío (y la recarga, si se pidió) en **una sola transacción**.
  "saldos": {"USD": 0.0, "ARS": 1629400.0}}
 ```
 Errores: `409 falta_proposito`, `409 en_pausa` (con `detalles.disponible_desde`), `409 saldo_insuficiente`, `409 estado_invalido`.
+- **Campos nuevos opcionales** (7.0): los mismos de `resumen` en 7.3 (`moneda_origen`, `monto_origen`, `debito_origen`,
+  `costo_total_usd`). El débito sale **solo** de la cuenta de `moneda_origen`; `saldos` trae las cuentas que cambiaron.
+  Si no alcanza: `409 saldo_insuficiente` con `detalles.faltan` y `detalles.moneda` (además de `faltan_usd`).
 Si la persona tiene Telegram vinculado, el backend envía el aviso "Tu envío fue entregado".
 
 ### 7.6 `POST /api/envios/{id}/esperar`
@@ -458,6 +508,8 @@ Solo en nivel alto. Ejecuta ya una parte y deja el resto en pausa.
 ```
 - El parcial es una operación nueva con `operacion_padre_id` = la original. La original reduce su monto y queda `pausada`.
 - Error `400 datos_invalidos` si `monto_usd` > `monto_parcial_max_usd`.
+- **Campos nuevos opcionales** (7.0): `monto_origen` y `moneda_origen` en `parcial` y en `resto`. La entrada no cambia:
+  `monto_usd` sigue siendo el límite en USD; la parte se cobra en la moneda de origen.
 
 ### 7.8 `POST /api/envios/{id}/cancelar`
 ```json
@@ -468,6 +520,7 @@ Solo en nivel alto. Ejecuta ya una parte y deja el resto en pausa.
 
 ### 7.9 `GET /api/envios/{id}`
 Estado actual, resumen y última evaluación (mismo formato que 7.3 con `estado` actualizado). Sirve para retomar una pausa.
+Incluye en `resumen` los campos opcionales de 7.3 (`moneda_origen`, `monto_origen`, `debito_origen`, `costo_total_usd`).
 Incluye `clave_idempotencia` para que la persona pueda confirmar la operación desde otro dispositivo
 sin depender del `localStorage` del navegador donde la creó.
 
@@ -582,9 +635,12 @@ La PWA lo usa en el chat del asistente con el mismo formato: después llama al e
 Prepara un borrador editable a partir de un mensaje recibido. Entrada: `{"texto": "Envíame 450 mil pesos a Colombia, mi llave es @maria"}` (1 a 4000 caracteres).
 
 ```json
-{"datos":{"monto":450000,"moneda":"COP","pais":"CO","nombre":null,"clave":"@maria","proposito":null},
+{"datos":{"monto":450000,"moneda":"COP","pais":"CO","nombre":null,"clave":"@maria","proposito":null,"moneda_pago":null},
  "senal":null,"fuente":"local","respuesta":null}
 ```
+
+`moneda_pago` (opcional, campo nuevo): la cuenta desde la que se paga, que la PWA usa como `moneda_origen` en §7.2. Solo
+puede ser una moneda en la que la persona tiene cuenta y que nombró en el mensaje; si no, `null` (origen USD, como antes).
 
 Los campos desconocidos son nulos. `fuente` es `gemini` o `local` (respaldo de reglas). La señal opcional incluye `nivel`, `tipo`, `explicacion` y `pregunta`. El mensaje solo se procesa en la petición. La interpretación no registra destinatarios ni operaciones. El usuario revisa los datos antes de cotizar y confirmar mediante §6–7.
 
@@ -599,13 +655,13 @@ Chat del asistente de la app. Recibe la conversación y el borrador en curso; re
               {"rol": "asistente", "texto": "¿El monto es en dólares (USD) o en BOB?"},
               {"rol": "persona", "texto": "son 300 soles para Carlos"}],
  "borrador": {"monto": 200000, "moneda": null, "pais": "BO", "destinatario_id": "…", "nombre": "Mamá",
-              "clave": null, "proposito": null}}
+              "clave": null, "proposito": null, "moneda_pago": null}}
 
 // salida 200
 {"respuesta": "Perfecto, actualizo el envío para Carlos.",
  "accion": {"tipo": "envio"},
  "borrador": {"monto": 300.0, "moneda": "PEN", "pais": "PE", "destinatario_id": "…", "nombre": "Carlos",
-              "clave": null, "proposito": null},
+              "clave": null, "proposito": null, "moneda_pago": null},
  "faltan": [], "opciones": [], "senal": null, "fuente": "gemini"}
 ```
 - `accion.tipo`:
@@ -624,6 +680,10 @@ Chat del asistente de la app. Recibe la conversación y el borrador en curso; re
   - `moneda` tiene que ser USD o la moneda del país destino, y la persona tiene que haberla nombrado; nunca se supone.
   - Una moneda local fija el país: "es en COP" cambia a Colombia y busca de nuevo el contacto.
   - Una `clave` nueva tiene que aparecer literalmente en lo que escribió la persona.
+  - `moneda_pago` (opcional, campo nuevo): la cuenta desde la que se paga (§9.3). Solo una moneda en la que la persona
+    tiene cuenta y que nombró; una moneda sin cuenta se pregunta, nunca se supone. Con `moneda_pago`, el monto puede
+    estar en esa moneda: "Mándale 200 mil pesos argentinos a mi mamá" → `monto` 200000, `moneda` `ARS`,
+    `moneda_pago` `ARS`, `pais` `BO`.
 - `faltan`: los datos que faltan, en orden (`monto`, `destinatario`, `pais`, `moneda`). Si hay alguno, `respuesta` pregunta solo el primero.
 - `opciones`: los contactos posibles cuando el nombre es ambiguo.
 - `senal`: las señales de estafa que las reglas encuentran en el pedido.
