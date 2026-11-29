@@ -46,6 +46,7 @@ export function money(
 
 /** Tasa de cambio con 2-4 decimales: "6,8559" (sin moneda). */
 export function rate(value: number | string | null | undefined): string {
+  if (value === null || value === undefined || value === "") return "—";
   const n = Number(value);
   if (!Number.isFinite(n)) return "—";
   return decimal(n, 2, Math.abs(n) >= 100 ? 2 : 4);
@@ -53,6 +54,7 @@ export function rate(value: number | string | null | undefined): string {
 
 /** Porcentaje con 2 decimales y coma: "21,95 %". Sin el signo: lo pone quien lo muestra. */
 export function percent(value: number | string | null | undefined): string {
+  if (value === null || value === undefined || value === "") return "—";
   const n = Number(value);
   if (!Number.isFinite(n)) return "—";
   return decimal(n, 2, 2) + " %";
